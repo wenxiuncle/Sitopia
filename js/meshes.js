@@ -613,8 +613,13 @@ function cityMaskLines() {
   return lines.join("\n");
 }
 
+// 没接放映厅调光的那一片材质共用这只 uniform，值恒为 1。
+const UNIT_DIM = { value: 1 };
+// 不吃幕布反光的材质共用这只 uniform，值恒为 0：厅里那摊反光只给地面和观影台。
+const NO_WASH = { value: 0 };
+
 // 顶点前缀里已经声明了 normal，这里不再声明。
-function patchSunShader(shader, shared, role) {
+function patchSunShader(shader, shared, role, extra) {
   const useCast = !!(role && role.cast && role.cast.value > 0.5);
   const useLamps = !!(role && role.lamps && role.lamps.value > 0.5);
   shader.uniforms.uSunDir = role.dir || shared.dir;
@@ -639,6 +644,22 @@ function patchSunShader(shader, shared, role) {
   shader.uniforms.uArtY = shared.artY;
   shader.uniforms.uArtSeam = shared.artSeam;
   shader.uniforms.uFootFill = role.footFill || shared.artFill;
+  // 放映厅熄灯时按材质压低整块光。别的厅没有这只 uniform，默认 1。
+  shader.uniforms.uHallDim = (extra && extra.dim) || UNIT_DIM;
+  // 幕布反光只给厅里该吃它的面：地面、观影台。别的材质不传就恒为 0，
+  // 免得整间厅连幕布边上那堵墙一起被刷亮。
+  shader.uniforms.uScreenK = (extra && extra.screenK) || NO_WASH;
+  // 整馆只有一块地面，厅里那块得单独压；厅外的地面一点不受影响。
+  shader.uniforms.uHallFloor = (extra && extra.hallFloor) || UNIT_DIM;
+  shader.uniforms.uScreenPos = shared.screenPos;
+  shader.uniforms.uScreenN = shared.screenN;
+  shader.uniforms.uScreenGlow = shared.screenGlow;
+  shader.uniforms.uScreenHalf = shared.screenHalf;
+  // 同一个幕布反光，三种面按三种份量给：地面/观影台吃整份（`uScreenBase`，默认 1），
+  // 东西侧墙和天棚各吃一小份，靠各自材质显式传进来。没传就是 0，一点都不吃。
+  shader.uniforms.uScreenBase = { value: extra && extra.screenBase !== undefined ? extra.screenBase : 1 };
+  shader.uniforms.uScreenSide = { value: (extra && extra.screenSide) || 0 };
+  shader.uniforms.uScreenLid = { value: (extra && extra.screenLid) || 0 };
   if (sunIndexLoops) {
     shader.uniforms.uLampN = { value: LAMPS_PER_FLOOR };
     shader.uniforms.uCityN = { value: CITY_SHADOW_MAX };
@@ -755,7 +776,54 @@ function patchSunShader(shader, shared, role) {
         shade *= mix(1.0, uShade, mask);
       }
     }
-    outgoingLight *= sunTint * shade;`,
+    outgoingLight *= sunTint * shade;
+    outgoingLight *= uHallDim;
+    // 全馆共用一块地面。放映厅熄灯时，只压厅里这一片，厅外的走道照旧。
+    if (uHallFloor < 0.999) {
+      bool inHallFloor = vSunW.x > uArtBox.x && vSunW.x < uArtBox.y &&
+        vSunW.z > uArtBox.z && vSunW.z < uArtBox.w &&
+        vSunW.y > uArtY.x - 0.5 && vSunW.y < uArtY.y;
+      if (inHallFloor) outgoingLight *= uHallFloor;
+    }
+    // 放映厅幕布把画面打在厅里。只在厅内那只盒子里算，别把整栋楼刷亮。
+    if (uScreenGlow.r + uScreenGlow.g + uScreenGlow.b > 0.0005) {
+      bool inHall = vSunW.x > uArtBox.x && vSunW.x < uArtBox.y &&
+        vSunW.z > uArtBox.z && vSunW.z < uArtBox.w &&
+        vSunW.y > uArtY.x && vSunW.y < uArtY.y;
+      if (inHall) {
+        vec3 toScreen = uScreenPos - vSunW;
+        float screenD2 = max(dot(toScreen, toScreen), 0.09);
+        vec3 screenDir = toScreen * inversesqrt(screenD2);
+        float screenFace = max(dot(nrm, screenDir), 0.0);
+        // 幕布面朝厅里，点从厅内往幕布看的方向正好跟它相反。
+        float screenFront = smoothstep(-0.15, 0.35, -dot(screenDir, uScreenN));
+        // 21 米宽、12 米高的幕布不是点光：余弦别压到二次，衰减也放缓成 1/d，
+        // 观影台靠后那几排还留得下一层亮，不是只有幕布脚下一圈。
+        float screenWash = (0.35 + 0.65 * screenFace) * screenFront / (1.0 + 0.22 * sqrt(screenD2));
+        // 东西侧墙和天棚要另算。它们离幕布中心永远有十七八米，按中心算出来只是一层
+        // 死板的均匀亮，看不出"靠幕布那头更亮"。所以先取幕布这块 21×12 矩形上离它
+        // 最近的一点（x、y 各自夹进幕布范围内，z 就是幕布面），再按到那一点的距离收：
+        // 侧墙靠幕布那头约 7 米，往门厅走能到 24 米，差三倍多，梯度才出得来。
+        vec3 nearPt = vec3(
+          clamp(vSunW.x, -uScreenHalf.x, uScreenHalf.x),
+          clamp(vSunW.y, uScreenPos.y - uScreenHalf.y, uScreenPos.y + uScreenHalf.y),
+          uScreenPos.z
+        );
+        vec3 nearDir = nearPt - vSunW;
+        float nearD2 = max(dot(nearDir, nearDir), 0.16);
+        float nearD = sqrt(nearD2);
+        vec3 nearN = nearDir / nearD;
+        // 侧墙只认法线朝 ±x 的面：幕布自己那堵墙和门墙是 ±z，不吃这一份。分母里的
+        // 0.25 是把 1/d 收快一点，好让"近的那头亮、往门厅走越来越淡"看得出来。
+        float wallK = uScreenSide * step(0.6, abs(nrm.x)) * (0.35 + 0.65 * max(dot(nrm, nearN), 0.0)) / (1.0 + 0.25 * nearD);
+        // 天棚只认朝下的法线。它受的本来就是擦着幕布上沿漏过去的那点光，按距离平方
+        // 收，幕布头上有一小片、往厅里几米就退干净；贴着幕布那条缝先压一压，
+        // 不然两片几何相交的地方会亮成一根白线。
+        float lidK = uScreenLid * max(-nrm.y, 0.0) * smoothstep(0.0, 1.5, nearD) / (1.0 + 0.02 * nearD2);
+        outgoingLight += uScreenGlow * (0.35 + 2.2 * diffuseColor.rgb) *
+          (uScreenBase * screenWash + wallK + lidK) * uScreenK;
+      }
+    }`,
   );
   if (fragment === shader.fragmentShader) throw new Error("阳光片元着色器没有对上");
   shader.fragmentShader = `uniform vec3 uSunDir;
@@ -781,6 +849,16 @@ uniform vec4 uArtBox;
 uniform vec2 uArtY;
 uniform vec4 uArtSeam;
 uniform float uFootFill;
+uniform float uHallDim;
+uniform float uScreenK;
+uniform float uHallFloor;
+uniform vec3 uScreenPos;
+uniform vec3 uScreenN;
+uniform vec3 uScreenGlow;
+uniform vec2 uScreenHalf;
+uniform float uScreenBase;
+uniform float uScreenSide;
+uniform float uScreenLid;
 varying vec3 vSunN;
 varying vec3 vSunW;
 float segDist(vec2 p, vec2 a, vec2 b) {
@@ -841,8 +919,8 @@ float volumeMask(vec2 p, vec2 dir, vec2 lo, vec2 hi, float roof) {
 ` + fragment;
 }
 
-export function attachSun(material, shared, role) {
-  material.onBeforeCompile = (shader) => patchSunShader(shader, shared, role);
+export function attachSun(material, shared, role, extra) {
+  material.onBeforeCompile = (shader) => patchSunShader(shader, shared, role, extra);
   material.customProgramCacheKey = () => "museum-sun-24" + sunVariant(role);
 }
 
@@ -3005,8 +3083,9 @@ function footlightRig(lamps) {
 }
 
 // 放映厅天棚。板的范围仍在 layout.js。深灰平板，不再铺星空。
-function darkCeiling(list) {
-  const mat = new THREE.MeshBasicMaterial({
+function darkCeiling(list, mat) {
+  // 材料可以由外面给（博物馆给的是本厅专用的那块顶棚材质，熄灯只暗这一厅）；不传就现建一块。
+  const m = mat || new THREE.MeshBasicMaterial({
     color: 0x0f0e0e,
     fog: false,
     side: THREE.DoubleSide,
@@ -3021,7 +3100,7 @@ function darkCeiling(list) {
     const w = slab.maxX - slab.minX;
     const d = slab.maxZ - slab.minZ;
     if (w < 0.2 || d < 0.2) continue;
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), m);
     mesh.name = "art-ceiling";
     mesh.rotation.x = CEIL_TILT;
     mesh.position.set((slab.minX + slab.maxX) / 2, slab.minY, (slab.minZ + slab.maxZ) / 2);
@@ -3031,6 +3110,8 @@ function darkCeiling(list) {
     mesh.renderOrder = 1;
     root.add(mesh);
   }
+  // 开演时这块顶棚也跟着暗下去，交给放映厅那一组调。
+  root.userData.ceilingMat = m;
   return root;
 }
 
@@ -3057,7 +3138,12 @@ function artSpotRig(spots) {
   }
   const root = new THREE.Group();
   root.name = "art-spots";
-  root.add(commit(shade), commit(lamp));
+  const shadeMesh = commit(shade);
+  const lampMesh = commit(lamp);
+  root.add(shadeMesh, lampMesh);
+  // 开演时只关灯心，灯罩留着，看着像灯灭而不是灯被拆走。灯罩本身跟着厅一起暗下去。
+  root.userData.lamp = lampMesh;
+  root.userData.shade = shadeMesh;
   return root;
 }
 
@@ -3280,6 +3366,440 @@ function viewingStandMeshes(stand, mats) {
   return root.children.length ? root : null;
 }
 
+// ---- 二楼放映间：机器、投光口和大屏上那束光 ----
+
+const BEAM_VERT = `
+varying vec3 vWorld;
+void main() {
+  vec4 world = modelMatrix * vec4(position, 1.0);
+  vWorld = world.xyz;
+  gl_Position = projectionMatrix * viewMatrix * world;
+}`;
+
+// 一束从投光口张到画面四角的体积光。只画体积里的雾，不加亮幕布本身。
+// 亮度和衰减照参考站那套：每步 1/(0.5+d²)，逆光看最亮，白得一尘不染。
+const BEAM_FRAG = `
+uniform vec4 uPlane[5];
+uniform vec3 uLens;
+uniform vec3 uTint;
+uniform vec4 uRect;
+uniform float uScreenZ;
+uniform float uLevel;
+uniform float uTime;
+uniform float uSteps;
+uniform float uGain;
+uniform float uPulse;
+varying vec3 vWorld;
+
+float beamHash(vec3 p) {
+  p = fract(p * 0.3183099 + vec3(0.1));
+  p *= 17.0;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+float beamNoise(vec3 x) {
+  vec3 i = floor(x);
+  vec3 f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(beamHash(i), beamHash(i + vec3(1.0, 0.0, 0.0)), f.x),
+        mix(beamHash(i + vec3(0.0, 1.0, 0.0)), beamHash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+    mix(mix(beamHash(i + vec3(0.0, 0.0, 1.0)), beamHash(i + vec3(1.0, 0.0, 1.0)), f.x),
+        mix(beamHash(i + vec3(0.0, 1.0, 1.0)), beamHash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y),
+    f.z);
+}
+
+void main() {
+  vec3 rayO = cameraPosition;
+  vec3 rayD = normalize(vWorld - rayO);
+  float tIn = 0.0;
+  float tOut = 1e5;
+  for (int i = 0; i < 5; i++) {
+    vec3 planeN = uPlane[i].xyz;
+    float den = dot(planeN, rayD);
+    float off = dot(planeN, rayO) + uPlane[i].w;
+    if (den > 1e-5) tOut = min(tOut, -off / den);
+    else if (den < -1e-5) tIn = max(tIn, -off / den);
+    else if (off > 0.0) discard;
+  }
+  tIn = max(tIn, 0.0);
+  if (tOut <= tIn + 0.02) discard;
+  float span = tOut - tIn;
+  float stepLen = span / max(uSteps, 1.0);
+  // 起点抖一下，步数少也不出横条。
+  float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  vec3 acc = vec3(0.0);
+  for (int i = 0; i < 20; i++) {
+    if (float(i) >= uSteps) break;
+    vec3 p = rayO + rayD * (tIn + (float(i) + jitter) * stepLen);
+    // 这一步的光打到画面上的哪里：出了画面就淡掉，不张到白幕上。
+    float s = (uScreenZ - uLens.z) / (p.z - uLens.z);
+    vec2 q = uLens.xy + (p.xy - uLens.xy) * s;
+    vec2 uv = (q - uRect.xy) / uRect.zw + 0.5;
+    float edge = smoothstep(0.0, 0.03, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
+    float d = distance(p, uLens);
+    // 慢慢飘的雾。
+    vec3 drift = vec3(uTime * 0.01, uTime * 0.03, -uTime * 0.02);
+    float haze = 0.45 + 0.55 * beamNoise(p * 1.3 + drift);
+    float fall = 1.0 / (0.5 + d * d * 0.3);
+    // 贴到幕布上收干净，幕布上不留一层白。
+    float nearScreen = smoothstep(0.0, 0.8, p.z - uScreenZ);
+    // 走到光里的时候别糊一墙白。
+    float seen = smoothstep(0.4, 2.0, distance(p, rayO));
+    // 逆着光看最亮，顺着光看过去只剩一点。
+    float toward = 0.5 - 0.5 * dot(rayD, normalize(p - uLens));
+    acc += uTint * haze * fall * edge * nearScreen * seen * (0.12 + 0.88 * toward) * stepLen;
+  }
+  gl_FragColor = vec4(acc * uLevel * uGain * uPulse, 1.0);
+}`;
+
+const BOOTH_TRIM = 0x24272d;
+const MACHINE_DARK = 0x0d0f12;
+const MACHINE_LENS = 0xffe3bb;
+
+function coarsePointer() {
+  return !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+}
+
+// 放映间。整个在门墙后面，厅里只看见墙上一个投光口和一扇窗；
+// 里面是一层暗匣子——只从窗孔里看得到内壁，匣子本身在楼顶空腔里，没人看得见。
+function boothShell(booth, linerMat, glassMat, trimMat, rimMat) {
+  const root = new THREE.Group();
+  root.name = "art-booth";
+  const x0 = booth.x - booth.w / 2;
+  const x1 = booth.x + booth.w / 2;
+  const y0 = booth.y;
+  const y1 = booth.y + booth.h;
+  const zIn = booth.z + booth.face;
+  const zBack = booth.zBack;
+  const t = 0.08;
+  const boxes = [
+    { minX: x0, maxX: x1, minY: y0, maxY: y0 + t, minZ: zIn, maxZ: zBack },
+    { minX: x0, maxX: x1, minY: y1 - t, maxY: y1, minZ: zIn, maxZ: zBack },
+    { minX: x0, maxX: x0 + t, minY: y0, maxY: y1, minZ: zIn, maxZ: zBack },
+    { minX: x1 - t, maxX: x1, minY: y0, maxY: y1, minZ: zIn, maxZ: zBack },
+    { minX: x0, maxX: x1, minY: y0, maxY: y1, minZ: zBack - t, maxZ: zBack },
+  ];
+  const shell = boxMesh(boxes, linerMat);
+  if (shell) root.add(shell);
+  const halfP = booth.port.w / 2;
+  const portY0 = booth.port.y - booth.port.h / 2;
+  const portY1 = booth.port.y + booth.port.h / 2;
+  const halfW = booth.window.w / 2;
+  const winY0 = booth.window.y - booth.window.h / 2;
+  const winY1 = booth.window.y + booth.window.h / 2;
+  // 口沿和窗框：磨亮的钢口，十二厘米宽，站在厅对头也看得见这两个洞。
+  // 两件要紧的事：框往厅里凸出五厘米（凸得太浅，侧着看就被四十六厘米深的洞口吃掉）；
+  // 框的内边往洞口里再咬进一点半厘米（正好贴住墙板断面，也免得和断面共面打架）。
+  const rim = 0.12;
+  const lap = 0.015;
+  const rz0 = booth.z - 0.05;
+  const rz1 = booth.z + 0.01;
+  const portRimTop = Math.min(portY1 + rim, winY0 - rim - 0.01);
+  const winRimBottom = Math.max(winY0 - rim, portY1 + rim + 0.01);
+  const rimBoxes = [
+    { minX: booth.x - halfP - rim, maxX: booth.x - halfP + lap, minY: portY0 - rim, maxY: portRimTop, minZ: rz0, maxZ: rz1 },
+    { minX: booth.x + halfP - lap, maxX: booth.x + halfP + rim, minY: portY0 - rim, maxY: portRimTop, minZ: rz0, maxZ: rz1 },
+    { minX: booth.x - halfP, maxX: booth.x + halfP, minY: portY0 - rim, maxY: portY0 + lap, minZ: rz0, maxZ: rz1 },
+    { minX: booth.x - halfP, maxX: booth.x + halfP, minY: portY1 - lap, maxY: portRimTop, minZ: rz0, maxZ: rz1 },
+    { minX: booth.x - halfW - rim, maxX: booth.x - halfW + lap, minY: winRimBottom, maxY: winY1 + rim, minZ: rz0, maxZ: rz1 },
+    { minX: booth.x + halfW - lap, maxX: booth.x + halfW + rim, minY: winRimBottom, maxY: winY1 + rim, minZ: rz0, maxZ: rz1 },
+    { minX: booth.x - halfW, maxX: booth.x + halfW, minY: winRimBottom, maxY: winY0 + lap, minZ: rz0, maxZ: rz1 },
+    { minX: booth.x - halfW, maxX: booth.x + halfW, minY: winY1 - lap, maxY: winY1 + rim, minZ: rz0, maxZ: rz1 },
+  ];
+  const rimMesh = boxMesh(rimBoxes, rimMat || trimMat);
+  if (rimMesh) root.add(rimMesh);
+  // 窗玻璃。加法一层薄雾，机器在后面仍是剪影。
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(booth.window.w, booth.window.h), glassMat);
+  glass.position.set(booth.x, booth.window.y, booth.z + booth.face * 0.5);
+  root.add(glass);
+  return root;
+}
+
+// 一台老式 35 毫米机：机箱、灯箱、镜头筒、两只卷盘。卷盘随放映转。整台在门墙背后，镜头对着投光口。
+function projectorRig(booth, darkMat, trimMat, lensMat) {
+  const root = new THREE.Group();
+  root.name = "art-projector";
+  const bx = booth.x;
+  const zIn = booth.z + booth.face;
+  const bodyZ = zIn + 0.45;
+  const lensY = booth.lens.y;
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.6, 0.62), darkMat);
+  body.position.set(bx, lensY - 0.04, bodyZ);
+  root.add(body);
+  const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.34, 0.3), trimMat);
+  lamp.position.set(bx, lensY + 0.42, bodyZ + 0.12);
+  root.add(lamp);
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 0.16, 18), trimMat);
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(bx, lensY, zIn + 0.1);
+  root.add(barrel);
+  const glass = new THREE.Mesh(new THREE.CircleGeometry(0.05, 20), lensMat);
+  glass.position.set(bx, lensY, zIn + 0.03);
+  glass.rotation.y = Math.PI;
+  root.add(glass);
+  // 两只卷盘，轴朝东西。转过就是机器在走片。
+  const reels = [];
+  const arms = [
+    { z: zIn + 0.95, r: 0.28 },
+    { z: zIn + 1.35, r: 0.24 },
+  ];
+  for (let i = 0; i < arms.length; i++) {
+    const arm = arms[i];
+    const hub = new THREE.Group();
+    hub.position.set(bx, lensY + 0.62, arm.z);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(arm.r, arm.r, 0.035, 26), darkMat);
+    disc.rotation.z = Math.PI / 2;
+    hub.add(disc);
+    const rimRing = new THREE.Mesh(new THREE.TorusGeometry(arm.r, 0.014, 8, 26), trimMat);
+    rimRing.rotation.y = Math.PI / 2;
+    hub.add(rimRing);
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.02, arm.r * 1.7, 0.03), trimMat);
+    hub.add(spoke);
+    root.add(hub);
+    reels.push(hub);
+  }
+  // 台面。机器摆在上面，镜头正好对着口。
+  const table = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.9), trimMat);
+  table.position.set(bx, lensY - 0.38, bodyZ + 0.1);
+  root.add(table);
+  return { root, reels };
+}
+
+// 光从投光口张到画面四角。画面换比例时只改这 5 个点。
+function beamRig(art) {
+  const booth = art.booth;
+  const screen = art.screen;
+  const positions = new Float32Array(15);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geometry.setIndex([0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 1, 1, 2, 3, 1, 3, 4]);
+  const planes = [];
+  for (let i = 0; i < 5; i++) planes.push(new THREE.Vector4());
+  const coarse = coarsePointer();
+  const uniforms = {
+    uPlane: { value: planes },
+    uLens: { value: new THREE.Vector3(booth.lens.x, booth.lens.y, booth.lens.z) },
+    // 白光。取不到画面颜色，就老老实实给一束白的。
+    uTint: { value: new THREE.Color(1.0, 1.0, 1.0) },
+    uRect: { value: new THREE.Vector4(screen.x, screen.y, screen.w, screen.h) },
+    uScreenZ: { value: screen.z },
+    uLevel: { value: 0 },
+    uTime: { value: 0 },
+    uSteps: { value: coarse ? 6 : 20 },
+    uGain: { value: 0.42 },
+    // 读不到画面像素，就用这口气代替"片子变了"：低频闪烁 + 每几秒一次的假切镜。
+    uPulse: { value: 1 },
+  };
+  const material = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: BEAM_VERT,
+    fragmentShader: BEAM_FRAG,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.BackSide,
+    fog: false,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = "art-beam";
+  mesh.renderOrder = 4;
+  const apex = uniforms.uLens.value;
+  const corner = new THREE.Vector3();
+  const edgeA = new THREE.Vector3();
+  const edgeB = new THREE.Vector3();
+  const normal = new THREE.Vector3();
+
+  function setRect(w, h) {
+    const halfW = Math.max(0.05, w) / 2;
+    const halfH = Math.max(0.05, h) / 2;
+    const cz = screen.z - 0.02;
+    const corners = [
+      [screen.x - halfW, screen.y - halfH],
+      [screen.x + halfW, screen.y - halfH],
+      [screen.x + halfW, screen.y + halfH],
+      [screen.x - halfW, screen.y + halfH],
+    ];
+    positions[0] = apex.x;
+    positions[1] = apex.y;
+    positions[2] = apex.z;
+    for (let i = 0; i < 4; i++) {
+      positions[3 + i * 3] = corners[i][0];
+      positions[4 + i * 3] = corners[i][1];
+      positions[5 + i * 3] = cz;
+    }
+    geometry.attributes.position.needsUpdate = true;
+    geometry.computeBoundingSphere();
+    // 4 张侧面 + 1 张幕布面。里面那侧 dot(n, p) + w <= 0。
+    for (let i = 0; i < 4; i++) {
+      const a = corners[i];
+      const b = corners[(i + 1) % 4];
+      edgeA.set(a[0] - apex.x, a[1] - apex.y, cz - apex.z);
+      edgeB.set(b[0] - apex.x, b[1] - apex.y, cz - apex.z);
+      normal.crossVectors(edgeA, edgeB).normalize();
+      planes[i].set(normal.x, normal.y, normal.z, -normal.dot(apex));
+    }
+    planes[4].set(0, 0, -1, cz);
+    uniforms.uRect.value.set(screen.x, screen.y, Math.max(0.05, w), Math.max(0.05, h));
+    uniforms.uScreenZ.value = cz;
+  }
+
+  setRect(screen.w, screen.h);
+  return { mesh, uniforms, setRect };
+}
+
+function artBoothRig(art, mats, spotsLamp, spotsShade, ceilMat) {
+  const booth = art.booth;
+  if (!booth) return null;
+  const query = typeof location === "undefined" ? "" : location.search;
+  if (/[?&]booth=0/.test(query)) return null;
+  const root = new THREE.Group();
+  root.name = "art-booth-rig";
+  const darkMat = new THREE.MeshBasicMaterial({ color: MACHINE_DARK });
+  const trimMat = new THREE.MeshBasicMaterial({ color: BOOTH_TRIM });
+  // 窗框口沿单独一个颜色：比墙亮一档，隔着二十米也看得出墙上开了口。
+  const rimMat = new THREE.MeshBasicMaterial({ color: 0x6a7078, fog: false });
+  // 匣子内壁。双面，从窗孔里看进去才有东西；比机器略亮一点，机器才是剪影。
+  const wallDark = new THREE.MeshBasicMaterial({ color: 0x14161b, side: THREE.DoubleSide, fog: false });
+  const lensMat = new THREE.MeshBasicMaterial({ color: MACHINE_LENS });
+  const glassMat = new THREE.MeshBasicMaterial({
+    color: 0x9fc0d8,
+    transparent: true,
+    opacity: 0.13,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: false,
+  });
+  root.add(boothShell(booth, wallDark, glassMat, trimMat, rimMat));
+  const machine = projectorRig(booth, darkMat, trimMat, lensMat);
+  root.add(machine.root);
+  // 机房后墙的一点暖光，窗后那台机器才有轮廓。
+  const backGlow = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.5, 0.9),
+    new THREE.MeshBasicMaterial({
+      map: spotPoolTexture(),
+      color: 0xffc98a,
+      transparent: true,
+      opacity: 0.16,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    }),
+  );
+  backGlow.position.set(booth.x, booth.lens.y + 0.75, booth.zBack - 0.13);
+  backGlow.rotation.y = Math.PI;
+  backGlow.renderOrder = 1;
+  root.add(backGlow);
+  // 开演时陪厅一起暗下去的那几样：音响、幕布边框、厅内顶棚、射灯罩、两个口子的钢框。
+  // 这些材料都是本厅自己建的（顶棚那块原本是全楼共用的 ceilMat，博物馆那边换成了本厅专用的一个），改色不会波及别处。
+  const fade = [];
+  const fadeAdd = (mat, floor) => {
+    if (!mat || !mat.color) return;
+    for (let i = 0; i < fade.length; i++) if (fade[i].mat === mat) return;
+    const stop = typeof floor === "number" ? floor : 0.06;
+    fade.push({ mat, base: mat.color.clone(), floor: stop });
+  };
+  if (mats) {
+    // 顶棚边板留在半亮：厅里全黑就看不出还有多高、灯还挂在哪儿。
+    fadeAdd(mats.lid, 0.45);
+    fadeAdd(mats.lips, 0.45);
+    fadeAdd(mats.frame);
+    fadeAdd(mats.speaker);
+    fadeAdd(mats.grille);
+  }
+  // 钢框也得跟着暗：厅里所有东西都压到 6%，只留它亮着，远看就是两圈发光的边。
+  fadeAdd(rimMat);
+  // 灯罩要压到比顶板更暗，否则两样糊成一片，看不出顶在哪、灯挂在哪。
+  if (spotsShade) fadeAdd(spotsShade.material, 0.13);
+  // 灯心（那几点亮）跟场灯一路灭到底，不留下限。它的材料是本厅自己的，
+  // 跟着 level 一路减到零，暗下来的路上不会突然少几个亮点。
+  if (spotsLamp) fadeAdd(spotsLamp.material, 0);
+  // 顶板 0x0f0e0e 本来接近黑，压太狠会跟黑背景分不开；0.58 是"比墙面还暗、仍勉强看得出有顶"。
+  if (ceilMat) fadeAdd(ceilMat, 0.58);
+
+  const beamOn = !/[?&]beam=0/.test(query);
+  let beam = null;
+  if (beamOn) {
+    beam = beamRig(art);
+    root.add(beam.mesh);
+  }
+
+  let level = 0;
+  // 这一帧的"片子节奏"。光束和镜头已经在吃它；幕布反光也读同一份，别在别处再合成一套。
+  let pulseNow = 1;
+  let last = typeof performance === "undefined" ? 0 : performance.now();
+  let spinFeed = 0;
+  let spinTake = 0;
+  // 光束跟着"片子"呼吸。跨域嵌播拿不到像素，只能用节奏冒充：一直有很轻的闪烁，
+  // 每 3.7–7 秒再来一次假切镜（多数暗一下、偶尔亮一下，收尾是 sin 包络）。
+  let cutAt = -1;
+  let cutStart = -1e9;
+  let cutDur = 1;
+  let cutPeak = 0;
+  function pulseAt(nowMs) {
+    if (cutAt < 0) {
+      // 头一次开演先不切，让光稳一会儿再进节奏。
+      cutAt = nowMs + 3700 + Math.random() * 3300;
+    } else if (nowMs >= cutAt) {
+      cutAt = nowMs + 3700 + Math.random() * 3300;
+      cutStart = nowMs;
+      cutDur = 220 + Math.random() * 420;
+      cutPeak = (Math.random() < 0.62 ? -1 : 1) * (0.1 + Math.random() * 0.2);
+    }
+    const t = nowMs * 0.001;
+    let p = 0.94 + 0.06 * Math.sin(t * 2.7 + Math.sin(t * 0.63) * 1.4);
+    const e = (nowMs - cutStart) / cutDur;
+    if (e > 0 && e < 1) p *= 1 + cutPeak * Math.sin(Math.PI * e);
+    return p < 0.62 ? 0.62 : p > 1.14 ? 1.14 : p;
+  }
+
+  function setLevel(k) {
+    const next = Math.min(1, Math.max(0, k || 0));
+    const now = typeof performance === "undefined" ? 0 : performance.now();
+    const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+    last = now;
+    if (Math.abs(next - level) > 0.0015) level = next;
+    // 片速慢，两只卷盘的转速不一样。
+    spinFeed -= dt * (0.35 + 1.1 * level);
+    spinTake += dt * (0.45 + 1.5 * level);
+    machine.reels[0].rotation.x = spinFeed;
+    machine.reels[1].rotation.x = spinTake;
+    // 这口气同时管着光束和镜头的亮：光闪的时候，放映口那点亮也跟着闪。
+    const pulse = level > 0.004 ? pulseAt(now) : 1;
+    pulseNow = pulse;
+    if (beam) {
+      beam.uniforms.uLevel.value = level;
+      beam.uniforms.uTime.value = now * 0.001;
+      beam.uniforms.uPulse.value = pulse;
+      beam.mesh.visible = level > 0.004;
+    }
+    backGlow.material.opacity = 0.14 + 0.36 * level;
+    lensMat.color.setHex(MACHINE_LENS).multiplyScalar((0.3 + 0.7 * level) * (0.9 + 0.1 * pulse));
+    // 厅里那几样：地面已在墙皮着色器里跟着 uHallDim 走，这里补上音响、边框、顶棚边板、灯罩。
+    // 每样各自有个下限：到那儿就不再暗，免得跟黑背景（或者跟顶板）分不开。
+    for (let i = 0; i < fade.length; i++) {
+      const f = fade[i];
+      f.mat.color.copy(f.base).multiplyScalar(f.floor + (1 - f.floor) * (1 - level));
+    }
+    // 棚顶射灯的灯心已经随 fade 表灭到底，这里只在它暗到看不出时才不画。
+    if (spotsLamp) spotsLamp.visible = level < 0.995;
+  }
+
+  function setRect(w, h) {
+    if (beam) beam.setRect(w, h);
+  }
+
+  // `pulse` 给幕布反光读：那层光跟光束是同一盏灯，节奏也该是同一拍。
+  return {
+    root,
+    setRect,
+    setLevel,
+    get pulse() {
+      return pulseNow;
+    },
+  };
+}
+
 // 艺术厅的天花、墙皮、门帘、屏幕、脚灯和喇叭。屏幕画面本身不带边，边框在画面北侧。
 export function artHallMeshes(art, mats) {
   const root = new THREE.Group();
@@ -3326,5 +3846,15 @@ export function artHallMeshes(art, mats) {
   }
   const stand = viewingStandMeshes(art.stand, mats);
   if (stand) root.add(stand);
-  return { root, screen: picture, sky: null };
+  // 放映间、机器、投光口和那束光。位置和口子尺寸都只认 art.booth。
+  // 另外三样一起交过去：射灯罩、厅内顶板，开演时跟着厅各自暗到自己的下限。
+  const light = artBoothRig(
+    art,
+    mats,
+    spots && spots.userData ? spots.userData.lamp : null,
+    spots && spots.userData ? spots.userData.shade : null,
+    ceiling.userData ? ceiling.userData.ceilingMat : null,
+  );
+  if (light) root.add(light.root);
+  return { root, screen: picture, sky: null, light };
 }

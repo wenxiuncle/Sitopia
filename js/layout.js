@@ -2101,14 +2101,55 @@ function describeArt(floor, blocks, cones) {
   // 墙皮底埋进楼板。再往下 2 厘米，贴地时不和楼板错开。墙根亮线仍是脚灯打在地面上。
   const wallY0 = walk - 0.14;
   const wallY1 = soffit + bury;
+  // 二楼放映间。整个退到门墙后面，厅里只看见墙上一只投光口和一扇窗。
+  // 机器在墙后，光从口子穿出去打幕布；口子和窗是在门墙那整块板上现挖的。
+  const boothW = 3.2;
+  const boothD = 2.4;
+  const boothH = 2.45;
+  const boothY = base + 5.65;
+  const boothFace = faceS + 0.02 - zInS;
+  const boothZBack = zInS + boothFace + boothD;
+  const lensY = boothY + 0.8;
+  const booth = {
+    x: 0,
+    y: boothY,
+    z: zInS,
+    zBack: boothZBack,
+    face: boothFace,
+    w: boothW,
+    h: boothH,
+    d: boothD,
+    // 光从这里出发：门墙内侧那面，投光口中心。
+    lens: { x: 0, y: lensY, z: zInS + 0.02 },
+    port: { w: 0.4, h: 0.3, y: lensY },
+    window: { w: 1.9, h: 0.95, y: boothY + 1.62 },
+  };
+  // 门墙那面整板在投光口和窗的位置挖空，剩下的分七块。
+  const portHalf = booth.port.w / 2;
+  const portY0 = booth.port.y - booth.port.h / 2;
+  const portY1 = booth.port.y + booth.port.h / 2;
+  const winHalf = booth.window.w / 2;
+  const winY0 = booth.window.y - booth.window.h / 2;
+  const winY1 = booth.window.y + booth.window.h / 2;
+  const panelX0 = -DOOR + 0.02;
+  const panelX1 = DOOR - 0.02;
+  const panelY0 = oldSoffit - 0.04;
+  const panelZ0 = zInS;
+  const panelZ1 = faceS + 0.02;
   const walls = [
     artSlab(-INNER - tuck, xInL, wallY0, wallY1, NORTH - tuck, zInS + skin),
     artSlab(xInR, INNER + tuck, wallY0, wallY1, NORTH - tuck, zInS + skin),
     artSlab(-INNER - tuck, INNER + tuck, wallY0, wallY1, NORTH - tuck, zInN),
     artSlab(xInL - skin, -DOOR + 0.02, wallY0, wallY1, zInS, faceS + 0.02),
     artSlab(DOOR - 0.02, xInR + skin, wallY0, wallY1, zInS, faceS + 0.02),
-    // 门帘仍停在原来的天花下。帘子上面这面墙一直收到厅顶。
-    artSlab(-DOOR + 0.02, DOOR - 0.02, oldSoffit - 0.04, wallY1, zInS, faceS + 0.02),
+    // 门帘仍停在原来的天花下。帘子上面这面墙一直收到厅顶，放映间的口子和窗就开在这里。
+    artSlab(panelX0, -winHalf, panelY0, wallY1, panelZ0, panelZ1),
+    artSlab(winHalf, panelX1, panelY0, wallY1, panelZ0, panelZ1),
+    artSlab(-winHalf, winHalf, panelY0, portY0, panelZ0, panelZ1),
+    artSlab(-winHalf, winHalf, portY1, winY0, panelZ0, panelZ1),
+    artSlab(-winHalf, winHalf, winY1, wallY1, panelZ0, panelZ1),
+    artSlab(-winHalf, -portHalf, portY0, portY1, panelZ0, panelZ1),
+    artSlab(portHalf, winHalf, portY0, portY1, panelZ0, panelZ1),
   ];
   // 一层天棚在门墙里的切口。门墙已经全高，天棚南沿埋在墙里，不再另补一条竖边。
   const lips = [
@@ -2206,6 +2247,7 @@ function describeArt(floor, blocks, cones) {
     curtain,
     foots,
     screen,
+    booth,
     speakers,
     stand,
     // 厅内地面和天花只认这只盒子。竖向的门帘不走这里，内外两面各用自己的材质。

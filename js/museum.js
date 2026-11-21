@@ -3750,9 +3750,9 @@ function selectDay(index) {
   if (built) applyDay(DAYS[dayCursor]);
 }
 
-function lit(color, which, extra) {
+function lit(color, which, extra, units) {
   const mat = new THREE.MeshBasicMaterial(Object.assign({ color }, extra || {}));
-  attachSun(mat, sunShared, sunRoles[which]);
+  attachSun(mat, sunShared, sunRoles[which], units);
   return mat;
 }
 
@@ -4395,6 +4395,12 @@ async function buildScene(data, arrange) {
     artY: { value: new THREE.Vector2(0, -1) },
     artSeam: { value: new THREE.Vector4(1e3, -1e3, 1e3, -1e3) },
     artFill: { value: 0.12 },
+    // 大屏画面在厅里那点反光。没播的时候是零。
+    screenPos: { value: new THREE.Vector3() },
+    screenN: { value: new THREE.Vector3(0, 0, 1) },
+    // 幕布半宽半高：侧墙和天棚要靠它夹出幕布矩形上离自己最近的那一点。
+    screenHalf: { value: new THREE.Vector2() },
+    screenGlow: { value: new THREE.Color(0x000000) },
   };
   if (built.art && built.art.lit) {
     const box = built.art.lit;
@@ -4458,7 +4464,21 @@ async function buildScene(data, arrange) {
   const stoneMat = lit(stoneColor, "open");
   const whiteMat = lit(0xf7f5f2, "room");
   const curbMat = lit(0xc8c4bb, "open");
-  const floorMat = lit(0xc5c8cc, "ground");
+  // 全馆共用一块地面（`floorAndCeiling` 那一张大平原）。放映厅熄灯时只压厅里那一片，
+  // 所以这只 uniform 挂在面上、由着色器按厅的盒子判断，不按材质整体改色。
+  // 另外单独给 `screenK`：幕布反光是在压暗之后才加的，只压底色的话，幕布正下方那摊还是亮的。
+  // 地面、观影台、扶手栏杆共用这一只系数，开演时压到 0.08；反光本身跟着 `screenGlow` 走，停映就归零。
+  const hallFloorDim = { value: 1 };
+  const screenWash = { value: 1 };
+  // 东西侧墙和天棚吃的是同一盏灯的另外两小份（着色器里分别按 ±x 法线、朝下法线认面）。
+  // 墙 0.6、天棚 0.24，是照"比地面明显小一截、靠幕布那头还能看出点梯度"量出来的：
+  // 靠幕布这头墙约比地面暗三分之二，门厅那头只剩一成多；天棚靠幕布这头跟墙差不多，往里退得更快。
+  const SCREEN_WALL = 0.6;
+  const SCREEN_LID = 0.24;
+  // 幕布反光跟光束同一口气，但整间厅的面积比一束光大，摆幅只给一半多点；
+  // 要"看得出"就往上加，1 是跟光束同幅（容易像呼吸灯）。
+  const SCREEN_PULSE = 0.55;
+  const floorMat = lit(0xc5c8cc, "ground", null, { hallFloor: hallFloorDim, screenK: screenWash });
   // 深灰 0x3e4248 朝白走到一半是 0x9fa1a4。再往回收大约四分之一。
   const storyFloor = 0x86898d;
   const roomMat = lit(stoneColor, "room");
@@ -4605,11 +4625,13 @@ async function buildScene(data, arrange) {
     loadSpan(0.5, 0.56, k + 1, kinds.length);
     await shown();
   }
+  // 楼板（也就是厅里走的那层地面）才是放映厅的地面；`floorMat` 是底下的灰色大平原。
+  // 楼板全楼共用一套材质，所以压暗交给着色器按厅的盒子判断，只压放映厅这一片。
   const plateMat = lit(storyFloor, "room", {
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
-  });
+  }, { hallFloor: hallFloorDim, screenK: screenWash });
   const ceilPlateMat = lit(0x2c2c31, "room", {
     polygonOffset: true,
     polygonOffsetFactor: 1,
@@ -4682,44 +4704,88 @@ async function buildScene(data, arrange) {
   const inner = wallMesh(built.white.concat(built.liners), whiteMat);
   if (inner) hold(inner);
   // 厅内四面墙和门墙都用原来的深灰。门墙不再走大厅天花那一路，避免比东西北亮一截。
+  // 放映厅这一套材质跟着场灯暗；门墙外皮另建一套同样的，免得门厅那面也跟着黑。
+  const hallDim = { value: 1 };
   const artWallMat = lit(0x2c2c31, "artWall", {
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
+  }, { dim: hallDim, screenK: screenWash, screenBase: 0, screenSide: SCREEN_WALL });
+  const jambMat = lit(0x2c2c31, "artWall", {
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
   });
-  const ceilInner = wallMesh(built.ceilWalls || [], artWallMat);
+  const ceilInner = wallMesh(built.ceilWalls || [], jambMat);
   if (ceilInner) hold(ceilInner);
+  // 幕布反光的色调：0xcfcfd7 是用户从冷到暖 10 段里挑的第 5 段，中性。
+  // 换色调只动这一个 hex，10 段对照表见 `交接.md`。
+  const screenGlowBase = new THREE.Color(0xcfcfd7);
+  const screenBase = built.art ? new THREE.Color(built.art.screen.idle) : null;
   if (built.art) {
+    // 厅内这块顶棚单独建一个材质：全楼共用的 ceilMat 不能跟着这一厅熄灯。
+    const artCeilMat = lit(0x2c2c31, "room", null, { screenK: screenWash, screenBase: 0, screenLid: SCREEN_LID });
     const artRig = artHallMeshes(built.art, {
       // 墙和门帘内侧只吃脚灯。天花是深灰，不吃脚灯。门帘朝门厅的那一面仍走大厅的灯。
       walls: artWallMat,
-      lid: ceilMat,
-      lips: ceilMat,
+      lid: artCeilMat,
+      lips: artCeilMat,
       curtain: lit(0xffffff, "room", { vertexColors: true }),
-      curtainIn: lit(0xffffff, "artCurtain", { vertexColors: true }),
+      curtainIn: lit(0xffffff, "artCurtain", { vertexColors: true }, { dim: hallDim }),
       screen: new THREE.MeshBasicMaterial({ color: built.art.screen.idle }),
       frame: new THREE.MeshBasicMaterial({ color: 0x2c2e34 }),
       speaker: new THREE.MeshBasicMaterial({ color: 0x141518 }),
       grille: new THREE.MeshBasicMaterial({ color: 0x07080a }),
-      mass: lit(0x2a2c30, "artWall"),
-      soffit: lit(0x32343a, "artWall"),
+      // 台身和台面（地毯）都吃幕布反光：从幕布那边看过去，一排排立面正是被幕布擦亮的地方。
+      mass: lit(0x2a2c30, "artWall", null, { dim: hallDim, screenK: screenWash }),
+      soffit: lit(0x32343a, "artWall", null, { dim: hallDim }),
       carpet: lit(0x2a2f40, "artWall", {
         polygonOffset: true,
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -1,
-      }),
-      rail: lit(0x5c6168, "artWall"),
-      leather: lit(0x5a2430, "artWall"),
-      cushion: lit(0x743844, "artWall"),
-      pillow: lit(0x8a5160, "artWall"),
-      bronze: lit(0x1c1e22, "artWall"),
-      stone: lit(0x8a8f96, "artWall"),
+      }, { dim: hallDim, screenK: screenWash }),
+      // 扶手栏杆（观影台的立柱 stand.posts 和横杆 stand.rails 都是这套）也吃幕布光，
+      // 但它们细、面积小，不吃会像几根黑线插在亮起来的地毯上。
+      rail: lit(0x5c6168, "artWall", null, { dim: hallDim, screenK: screenWash }),
+      // 沙发和小桌子也在幕布光里：皮面、坐垫、抱枕、桌面板、桌腿一起收这层光。
+      leather: lit(0x5a2430, "artWall", null, { dim: hallDim, screenK: screenWash }),
+      cushion: lit(0x743844, "artWall", null, { dim: hallDim, screenK: screenWash }),
+      pillow: lit(0x8a5160, "artWall", null, { dim: hallDim, screenK: screenWash }),
+      bronze: lit(0x1c1e22, "artWall", null, { dim: hallDim, screenK: screenWash }),
+      stone: lit(0x8a8f96, "artWall", null, { dim: hallDim, screenK: screenWash }),
     });
     hold(artRig.root);
     artSky = artRig.sky;
+    const artScreen = built.art.screen;
+    sunShared.screenPos.value.set(artScreen.x, artScreen.y, artScreen.z);
+    sunShared.screenHalf.value.set(artScreen.w * 0.5, artScreen.h * 0.5);
     artHall = createArtHall(built.art, artRig.screen, {
       releaseLook,
       requestWalk,
+      // 片源比例变了，投光口那束光跟着收到画面四角。
+      onPicture(rect) {
+        if (artRig.light) artRig.light.setRect(rect.w, rect.h);
+      },
+      // 开演熄灯，停映亮回来；同一路亮度也喂给光束、镜头和地面那摊光。
+      onLevel(level) {
+        hallDim.value = 0.05 + 0.95 * (1 - level);
+        // 厅里那片地面比墙还暗：0xc5c8cc 本来就亮，压到 5% 也还是灰的，得压得更狠。
+        hallFloorDim.value = 0.012 + 0.988 * (1 - level);
+        // 幕布正下方那摊反光要单独收：反光是在压暗之后才加的，只压底色压不掉它。
+        // 地面、观影台、扶手栏杆共用这一个系数，开演时留 0.08（用户从浓淡 10 段里挑的第 1 段）。
+        screenWash.value = 0.08 + 0.92 * (1 - level);
+        if (artRig.light) artRig.light.setLevel(level);
+        // 幕布反光跟光束同一口气：画面平均亮度一变，洒在楼板、座椅、侧墙上的那层也跟着变。
+        // 读不到画面像素，沿用 `pulseAt()` 的合成节奏；摆幅由 SCREEN_PULSE 收着。
+        const screenPulse = artRig.light ? artRig.light.pulse : 1;
+        sunShared.screenGlow.value
+          .copy(screenGlowBase)
+          .multiplyScalar(level * 0.9 * (1 + (screenPulse - 1) * SCREEN_PULSE));
+        // 画面外的幕布和边框跟着场灯暗，不然熄灯后白板比画面还亮。
+        if (screenBase && artRig.screen && artRig.screen.material && artRig.screen.material.color) {
+          artRig.screen.material.color.copy(screenBase).multiplyScalar(0.22 + 0.78 * (1 - level));
+        }
+      },
       onOpen() {
         closePanel(false);
         closeGuestbook(false);

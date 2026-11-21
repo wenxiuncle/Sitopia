@@ -2105,54 +2105,20 @@ body.touch-play .gate-foot-touch { display: flex; }
   pointer-events: none;
 }
 
-#screen-plane,
-#screen-reflect {
+#screen-plane {
   position: absolute;
   left: 0;
   top: 0;
+  width: 711px;
+  height: 400px;
   overflow: hidden;
   transform-style: preserve-3d;
   pointer-events: none;
   background: #07080c;
 }
 
-#screen-plane {
-  width: 711px;
-  height: 400px;
-}
-
-#screen-reflect {
-  width: 711px;
-  height: 440px;
-  background: transparent;
-  /* 元素底边朝屏幕。近处 50%，收到观影台前沿时收到 0。左右再淡一截。 */
-  -webkit-mask-image:
-    linear-gradient(to top, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 100%),
-    linear-gradient(to right, rgba(255, 255, 255, 0) 0%, #fff 12%, #fff 88%, rgba(255, 255, 255, 0) 100%);
-  mask-image:
-    linear-gradient(to top, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 100%),
-    linear-gradient(to right, rgba(255, 255, 255, 0) 0%, #fff 12%, #fff 88%, rgba(255, 255, 255, 0) 100%);
-  -webkit-mask-composite: source-in;
-  mask-composite: intersect;
-}
-
-#screen-reflect-glow {
-  position: absolute;
-  /* 底边靠墙。左右和靠墙一侧留出空档，模糊也不会再铺出白边。 */
-  left: 10%;
-  right: 10%;
-  top: 0;
-  bottom: 24%;
-  filter: blur(36px);
-  background: linear-gradient(to top, transparent 0%, rgba(214, 228, 248, 0.28) 55%, transparent 100%);
-  -webkit-mask-image: linear-gradient(to right, transparent 0%, #fff 22%, #fff 78%, transparent 100%);
-  mask-image: linear-gradient(to right, transparent 0%, #fff 22%, #fff 78%, transparent 100%);
-}
-
 #screen-frame,
-#screen-reflect-frame,
-#screen-video,
-#screen-reflect-canvas {
+#screen-video {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -2167,15 +2133,8 @@ body.touch-play .gate-foot-touch { display: flex; }
 }
 
 #screen-frame { background: #07080c; }
-#screen-reflect-frame,
-#screen-reflect-canvas {
-  opacity: 1;
-  filter: blur(40px) brightness(1.7);
-}
 
-#screen-plane [hidden],
-#screen-reflect[hidden],
-#screen-reflect [hidden] { display: none; }
+#screen-plane [hidden] { display: none; }
 
 #screen-gate {
   position: fixed;

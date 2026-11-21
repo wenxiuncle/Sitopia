@@ -1,7 +1,7 @@
-// 趣站放映厅的屏幕、曲目和地面反光。
-// 能拿到视频文件时，画面用这一路。地面倒影是同一帧画到布上，不再另播一路。
+// 趣站放映厅的幕布、曲目，和从二楼放映间打到幕布上的那束光。
+// 能拿到视频文件时，画面叠在幕布上，比例按片源真实宽高比留黑边。投光口的光只张到画面四角。
 // 只有接口真的给出可跨域读取的音轨时，才改走环绕总线，并且先拆掉 iframe，避免两路一起响。
-// B 站、YouTube 播不了文件时用官方播放器，地面再放一路静音的同一地址。
+// B 站、YouTube 播不了文件时用官方播放器，那一层拿不到比例，按 16:9 铺满。
 
 import * as THREE from "../vendor/three.module.js";
 
@@ -128,26 +128,6 @@ function platformName(item) {
   if (item.platform === "bili") return "B站";
   if (item.platform === "youtube") return "YouTube";
   return "";
-}
-
-function embedReflect(item) {
-  return !!(item && (item.platform === "bili" || item.platform === "youtube"));
-}
-
-// 手机上一次只让一路画面动。倒影要是也挂一个嵌播器，就是两个解码器同时开，
-// 每帧还要把画面读进布上再抹 40px 模糊；手机端 WebView 扛不住，会直接把整页回收重载，
-// 表现成"看着看着网站自己刷新、游戏从头来"。手机上只留地上一片柔光（纯 CSS），
-// 桌面照旧铺倒影。判定跟其余手机差异同一把尺：html/body 上的 touch-play（js/touch.js）。
-const coarsePointer = typeof matchMedia === "function" ? matchMedia("(pointer: coarse)") : null;
-const noHover = typeof matchMedia === "function" ? matchMedia("(hover: none)") : null;
-
-function thinReflect() {
-  if (typeof document !== "undefined") {
-    const root = document.documentElement;
-    if (root && root.classList.contains("touch-play")) return true;
-    if (document.body && document.body.classList.contains("touch-play")) return true;
-  }
-  return !!((coarsePointer && coarsePointer.matches) || (noHover && noHover.matches));
 }
 
 function formatTime(sec) {
@@ -408,11 +388,6 @@ export function createArtHall(art, screenMesh, hooks) {
   const plane = document.getElementById("screen-plane");
   const frame = document.getElementById("screen-frame");
   const video = document.getElementById("screen-video");
-  const reflect = document.getElementById("screen-reflect");
-  const reflectFrame = document.getElementById("screen-reflect-frame");
-  const reflectCanvas = document.getElementById("screen-reflect-canvas");
-  const reflectCtx = reflectCanvas ? reflectCanvas.getContext("2d", { alpha: true }) : null;
-  const reflectGlow = document.getElementById("screen-reflect-glow");
   const gate = document.getElementById("screen-gate");
   const form = document.getElementById("screen-form");
   const input = document.getElementById("screen-url");
@@ -422,41 +397,31 @@ export function createArtHall(art, screenMesh, hooks) {
   const durEl = document.getElementById("screen-dur");
   const seek = document.getElementById("screen-seek");
   const anchor = new THREE.Object3D();
-  const reflectAnchor = new THREE.Object3D();
   const screen = art.screen;
   const pxPerM = 100;
-  // 倒影近边贴在屏幕正下方，远端收到观影台前沿。再往里就会铺上台阶。
-  const standFront = art.stand && art.stand.span ? art.stand.span.zTier0 : null;
-  let reflectDepth = standFront == null ? 4.4 : standFront - screen.z;
-  if (!(reflectDepth > 0.8)) reflectDepth = 4.4;
   anchor.position.set(screen.x, screen.y, screen.z);
   anchor.scale.set(0.01, 0.01, 0.01);
-  // 元素底边朝屏幕。中心再往厅内让出半个进深，近边就落在屏幕正下方。
-  reflectAnchor.position.set(screen.x, (art.baseY || 0) + 0.062, screen.z + reflectDepth / 2);
-  reflectAnchor.rotation.x = -Math.PI / 2;
-  reflectAnchor.scale.set(0.01, -0.01, 0.01);
-  if (plane) {
-    plane.style.width = (screen.w * pxPerM) + "px";
-    plane.style.height = (screen.h * pxPerM) + "px";
+  // 幕布是满尺寸的白板，画面按片源比例缩进去，空出来的地方就是黑边。
+  // 投光口那束光也只张到画面四角，所以两边必须是同一个矩形。
+  const picture = { ratio: 16 / 9, w: screen.w, h: screen.h };
+  function applyAspect(ratio) {
+    const r = Math.min(6, Math.max(0.2, Number(ratio) || 16 / 9));
+    let w = screen.w;
+    let h = w / r;
+    if (h > screen.h) {
+      h = screen.h;
+      w = h * r;
+    }
+    picture.ratio = r;
+    picture.w = w;
+    picture.h = h;
+    if (plane) {
+      plane.style.width = (w * pxPerM) + "px";
+      plane.style.height = (h * pxPerM) + "px";
+    }
+    if (hooks && hooks.onPicture) hooks.onPicture({ w, h });
   }
-  if (reflect) {
-    reflect.style.width = (screen.w * pxPerM) + "px";
-    reflect.style.height = (reflectDepth * pxPerM) + "px";
-  }
-  // 播放器先按大屏幕的 16:9 排版，再压进地面。否则扁盒子两侧会留出黑边。
-  const reflectScaleY = reflectDepth / screen.h;
-  function fitReflectPicture(el) {
-    if (!el) return;
-    el.style.inset = "auto";
-    el.style.left = "0";
-    el.style.width = "100%";
-    el.style.top = "50%";
-    el.style.height = (100 / reflectScaleY) + "%";
-    el.style.transformOrigin = "center center";
-    el.style.transform = "translateY(-50%) scaleY(" + reflectScaleY + ")";
-  }
-  fitReflectPicture(reflectFrame);
-  fitReflectPicture(reflectCanvas);
+  applyAspect(16 / 9);
   if (screenMesh && screenMesh.material && screenMesh.material.color && screen.idle != null) {
     screenMesh.material.color.setHex(screen.idle);
   }
@@ -468,6 +433,22 @@ export function createArtHall(art, screenMesh, hooks) {
 
   let width = window.innerWidth || 1;
   let height = window.innerHeight || 1;
+  // 场灯亮度：1 = 开演，0 = 亮着。
+  // 影院关灯不是按开关。压暗走一条起手慢、收手也慢的曲线，两头斜率都是零，
+  // 所以第一帧不会"啪"一下掉下来，到底那一下也不会突然停住。亮回去短一点，
+  // 让人一按就看见光回来。中途改主意（点了暂停又接着播）也从当前亮度接着走。
+  const DIM_SEC = 2.4;
+  const LIFT_SEC = 1.5;
+  let level = 0;
+  let levelTo = -1;
+  let levelFrom = 0;
+  let levelStart = 0;
+  let levelSpan = DIM_SEC;
+  function easeHouseLight(p) {
+    if (!(p > 0)) return 0;
+    if (p >= 1) return 1;
+    return p * p * p * (p * (p * 6 - 15) + 10);
+  }
   let token = 0;
   let mode = "idle";
   let paused = false;
@@ -531,13 +512,11 @@ export function createArtHall(art, screenMesh, hooks) {
 
   function dimPicture() {
     if (plane) plane.style.opacity = "0";
-    if (reflect) reflect.style.opacity = "0";
     if (mount) mount.hidden = false;
   }
 
   function clearPictureDim() {
     if (plane) plane.style.opacity = "";
-    if (reflect) reflect.style.opacity = "";
   }
 
   function finishLeaveAudio() {
@@ -555,7 +534,6 @@ export function createArtHall(art, screenMesh, hooks) {
   function showMount() {
     if (mount) mount.hidden = false;
     if (plane) plane.hidden = false;
-    if (reflect) reflect.hidden = false;
   }
 
   function clearIframe() {
@@ -564,44 +542,6 @@ export function createArtHall(art, screenMesh, hooks) {
     if (frame && frame.getAttribute("src")) frame.removeAttribute("src");
     if (frame) frame.hidden = true;
     ignoreEnd = false;
-  }
-
-  function clearReflectFrame() {
-    if (reflectFrame && reflectFrame.getAttribute("src")) reflectFrame.removeAttribute("src");
-    if (reflectFrame) reflectFrame.hidden = true;
-  }
-
-  function hideReflectCanvas() {
-    if (!reflectCanvas) return;
-    reflectCanvas.hidden = true;
-    if (reflectCtx && reflectCanvas.width) {
-      reflectCtx.clearRect(0, 0, reflectCanvas.width, reflectCanvas.height);
-    }
-  }
-
-  function showReflectCanvas() {
-    if (!reflectCanvas) return;
-    if (reflectCanvas.width !== 640) reflectCanvas.width = 640;
-    if (reflectCanvas.height !== 360) reflectCanvas.height = 360;
-    reflectCanvas.hidden = false;
-  }
-
-  // 倒影不另播。主画面当前这一帧画到布上，暂停时也停在同一帧。
-  function paintReflect() {
-    if (!reflectCtx || !reflectCanvas || reflectCanvas.hidden || !video) return;
-    if (video.readyState < 2) return;
-    const vw = video.videoWidth;
-    const vh = video.videoHeight;
-    if (!vw || !vh) return;
-    const cw = reflectCanvas.width;
-    const ch = reflectCanvas.height;
-    const scale = Math.min(cw / vw, ch / vh);
-    const dw = vw * scale;
-    const dh = vh * scale;
-    reflectCtx.clearRect(0, 0, cw, ch);
-    try {
-      reflectCtx.drawImage(video, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
-    } catch { /* 这一帧还不能画。 */ }
   }
 
   function clearVideo() {
@@ -614,7 +554,6 @@ export function createArtHall(art, screenMesh, hooks) {
       try { video.load(); } catch { /* 已经拆掉。 */ }
       video.hidden = true;
     }
-    hideReflectCanvas();
     ignoreEnd = false;
   }
 
@@ -762,7 +701,6 @@ export function createArtHall(art, screenMesh, hooks) {
   function present(camera) {
     if (!mount || mount.hidden || !view || !plane) return;
     anchor.updateMatrixWorld(true);
-    reflectAnchor.updateMatrixWorld(true);
     camera.updateMatrixWorld(true);
     camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
     const fov = camera.projectionMatrix.elements[5] * (height / 2);
@@ -770,7 +708,6 @@ export function createArtHall(art, screenMesh, hooks) {
       getCameraCSSMatrix(camera.matrixWorldInverse) +
       "translate(" + (width / 2) + "px," + (height / 2) + "px)";
     plane.style.transform = getObjectCSSMatrix(anchor.matrixWorld);
-    if (reflect) reflect.style.transform = getObjectCSSMatrix(reflectAnchor.matrixWorld);
   }
 
   function bodyBeforeScreen(camera, player) {
@@ -880,15 +817,8 @@ export function createArtHall(art, screenMesh, hooks) {
     frame.src = frameSrc(item, t, false);
     stamp = performance.now() - t * 1000;
     scheduleFrameVolume();
-    if (reflect) reflect.hidden = false;
-    if (reflectGlow) reflectGlow.hidden = false;
-    hideReflectCanvas();
-    if (!thinReflect() && embedReflect(item) && reflectFrame) {
-      reflectFrame.hidden = false;
-      reflectFrame.src = frameSrc(item, t, true);
-    } else {
-      clearReflectFrame();
-    }
+    // 嵌播拿不到画面比例，按 16:9 铺满。B 站和 YouTube 的播放器本身就是 16:9。
+    applyAspect(16 / 9);
     showMount();
     armEndTimer();
   }
@@ -974,7 +904,6 @@ export function createArtHall(art, screenMesh, hooks) {
         let at = currentTimeSec();
         if (duration > 0 && at > duration) at = duration;
         clearIframe();
-        clearReflectFrame();
         mode = "video";
         clearEndTimer();
         if (Number.isFinite(video.duration) && video.duration > 0) duration = video.duration;
@@ -984,12 +913,9 @@ export function createArtHall(art, screenMesh, hooks) {
         }
         video.volume = clipVolume;
         video.hidden = false;
-        if (reflect) reflect.hidden = false;
-        if (reflectGlow) reflectGlow.hidden = false;
-        if (thinReflect()) hideReflectCanvas();
-        else {
-          showReflectCanvas();
-          paintReflect();
+        // 有元数据就知道片源真实比例，黑边按它留。
+        if (video.videoWidth > 0 && video.videoHeight > 0) {
+          applyAspect(video.videoWidth / video.videoHeight);
         }
         if (video.crossOrigin) {
           try { connectVideo(context()); } catch { /* 跨域音轨接不上时，元素自己出声。 */ }
@@ -1029,7 +955,6 @@ export function createArtHall(art, screenMesh, hooks) {
     duration = 0;
     clearVideo();
     clearIframe();
-    clearReflectFrame();
     silenceBus();
     mode = "iframe";
     if (insideNow) mountIframe(0);
@@ -1120,7 +1045,6 @@ export function createArtHall(art, screenMesh, hooks) {
     } else if (mode === "iframe") {
       captureIframeTime();
       clearIframe();
-      clearReflectFrame();
       paused = true;
       hideMount();
     }
@@ -1177,7 +1101,8 @@ export function createArtHall(art, screenMesh, hooks) {
     clearPictureDim();
     clearVideo();
     clearIframe();
-    clearReflectFrame();
+    // 收回 16:9。下一次开演再按新片源的比例重铺。
+    applyAspect(16 / 9);
     hideMount();
     silenceBus();
     if (liveAmbience && liveAmbience.duck) liveAmbience.duck(1);
@@ -1416,7 +1341,6 @@ export function createArtHall(art, screenMesh, hooks) {
           clearEndTimer();
           captureIframeTime();
           clearIframe();
-          clearReflectFrame();
           if (leaveAt) finishLeaveAudio();
           else {
             hideMount();
@@ -1447,13 +1371,24 @@ export function createArtHall(art, screenMesh, hooks) {
           showMount();
           present(camera);
           occludeBody(camera, player);
-          if (mode === "video" && !thinReflect()) paintReflect();
           if (bus) hear(camera, mode === "video" && !paused);
         }
       }
       if (gate && !gate.hidden) paintProgress();
+      // 开演就熄场灯、点亮投光口；停映往回缓。手机上也走这一路，只是光束步数少。
+      // 换向才重新起一条曲线，曲线内按时间算亮度，掉帧也不会走样。
+      const screenLive = insideNow && mode !== "idle" && !paused;
+      const nowMs = performance.now();
+      const target = screenLive ? 1 : 0;
+      if (target !== levelTo) {
+        levelFrom = level;
+        levelTo = target;
+        levelStart = nowMs;
+        levelSpan = target > 0 ? DIM_SEC : LIFT_SEC;
+      }
+      level = levelFrom + (levelTo - levelFrom) * easeHouseLight((nowMs - levelStart) / 1000 / levelSpan);
+      if (hooks && hooks.onLevel) hooks.onLevel(level);
       if (liveAmbience && liveAmbience.duck) {
-        const screenLive = insideNow && mode !== "idle" && !paused;
         liveAmbience.duck(screenLive ? 0.22 : 1);
       }
     },
