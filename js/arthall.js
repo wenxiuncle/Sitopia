@@ -74,15 +74,10 @@ function parseYouTube(raw) {
 function parseLine(raw) {
   const text = firstUrl(raw);
   if (!text) return null;
-  // 原来那枚链接留一份：手机上的 B 站兜底按钮要照着它开新标签。
-  const keep = (item) => {
-    if (item && !item.error && !item.url) item.url = text;
-    return item;
-  };
   if (/bilibili\.com|b23\.tv/i.test(text) || /BV[0-9A-Za-z]{6,}/.test(text) || /(?:^|[/])av\d+/i.test(text) || /aid=\d+/i.test(text)) {
-    return keep(parseBili(text));
+    return parseBili(text);
   }
-  if (/youtube\.com|youtu\.be/i.test(text)) return keep(parseYouTube(text));
+  if (/youtube\.com|youtu\.be/i.test(text)) return parseYouTube(text);
   return { error: "认不出这条链接。请贴 B 站或 YouTube 的视频地址。" };
 }
 
@@ -102,17 +97,18 @@ function trackKey(item) {
 function biliSrc(parsed, seconds, muted, still) {
   const t = Math.max(0, Math.floor(seconds || 0));
   const id = parsed.bvid ? "bvid=" + encodeURIComponent(parsed.bvid) : "aid=" + encodeURIComponent(parsed.aid);
-  // 触屏上要「静音自动播 + 留控件」：iOS 只放行静音的那次自动播，不静音一律判失败，
-  // B 站随即翻出「非常抱歉 视频可能……无法正常播放」那一页（用户 2026-11-22 在 iPhone 上看到的就是它）。
-  // 控件必须留着（不能带 ctrl=0），否则起播后静音就再也打不开了——点一下画面调出控件，
-  // 再点小喇叭就有声音。
+  // 触屏上不要它自己起播：手机浏览器里 B 站播放器一被要求自动播，片源请求就判失败，
+  // 翻出「非常抱歉 视频可能……无法正常播放」那一整页（2026-11-22 iPhone / 安卓 Chrome 都实测过，
+  // 同一支片子在桌面 Chrome 里是好的）。改成 autoplay=0：播放器只把封面和播放键摆出来，
+  // 等用户亲手点那一下再取片源——那是嵌播器自己页面里的一次点按，自动播放的规矩就不再拦它，
+  // 声音也随之放开。控件必须留着（不能带 ctrl=0），否则连那个播放键都看不见。
   const touch = touchScreen();
   return "https://player.bilibili.com/player.html?" + id +
     "&page=" + (parsed.page || 1) +
     "&t=" + t +
-    "&autoplay=" + (still ? "0" : "1") +
+    "&autoplay=" + (still || touch ? "0" : "1") +
     "&danmaku=0&high_quality=1&debug=1" +
-    (touch ? "&muted=1" : "&ctrl=0") +
+    (touch ? "" : "&ctrl=0") +
     (muted ? "&muted=1" : "");
 }
 
@@ -422,8 +418,6 @@ export function createArtHall(art, screenMesh, hooks) {
   const form = document.getElementById("screen-form");
   const input = document.getElementById("screen-url");
   const error = document.getElementById("screen-error");
-  const biliFallback = document.getElementById("screen-bili-fallback");
-  const biliLink = document.getElementById("screen-bili-link");
   const nowEl = document.getElementById("screen-now");
   const timeEl = document.getElementById("screen-time");
   const durEl = document.getElementById("screen-dur");
@@ -512,6 +506,8 @@ export function createArtHall(art, screenMesh, hooks) {
   let paused = false;
   // 手机放映时画面摊成 2D（见 presentFlat）：3D 里的 iframe 点不着。
   let flatPicture = false;
+  // 摊平后元素尺寸要不要按屏幕上的实际大小重设——每次重新挂画面只做一次。
+  let flatSized = false;
   let playlist = [];
   let index = 0;
   let duration = 0;
@@ -583,22 +579,8 @@ export function createArtHall(art, screenMesh, hooks) {
     const live = !!on && touchScreen();
     if (mount) mount.classList.toggle("live", live);
     flatPicture = live;
-  }
-
-  // 手机上的 B 站兜底：iOS Safari 里 B 站嵌播器只翻出一页「非常抱歉」，
-  // 而同一支片子在 Safari 里直接打开是好的——所以在手机上给一个直达按钮，
-  // 片子是 B 站的就亮出来，YouTube 的不亮（那个在这儿能播）。
-  // 桌面不显示：桌面嵌播器本来就能播。
-  function refreshFallback() {
-    if (!biliFallback) return;
-    const item = playlist[index];
-    const href = !item ? "" : (item.url || (item.bvid ? "https://www.bilibili.com/video/" + item.bvid + "/" : ""));
-    const show = touchScreen() && mode !== "idle" && !!item && item.platform === "bili" && !!href;
-    if (show && biliLink) {
-      biliLink.href = href;
-      biliLink.textContent = "在 B 站里打开这支片";
-    }
-    biliFallback.hidden = !show;
+    // 换了一支片（或重挂同一支）就重新按屏幕大小摆一次元素尺寸。
+    if (live) flatSized = false;
   }
 
   function hideMount() {
@@ -892,8 +874,8 @@ export function createArtHall(art, screenMesh, hooks) {
   // 摊平之后 view 是普通扁平上下文，plane 用带透视项的 matrix3d 就是一张真正的透视四边形：
   // 四个角各归各位，右下角不再跟着视线漂。点按照样进得去（iOS 只认嵌播器里那一次点按）。
   function presentFlat(camera) {
-    const w = picture.w * pxPerM;
-    const h = picture.h * pxPerM;
+    let w = picture.w * pxPerM;
+    let h = picture.h * pxPerM;
     const hw = picture.w / 2;
     const hh = picture.h / 2;
     const corners = [[-hw, hh], [hw, hh], [-hw, -hh], [hw, -hh]];
@@ -906,12 +888,61 @@ export function createArtHall(art, screenMesh, hooks) {
       flatV.project(camera);
       pts.push([(flatV.x * 0.5 + 0.5) * width, (-flatV.y * 0.5 + 0.5) * height]);
     }
+    // 手机竖屏比幕布窄得多：照原样投出来，画面左右各溢出一大截，播放器自己的
+    // 播放键、进度条正好落在屏幕外面，看得见也点不着。所以整块缩进视口，四边留一点空。
+    const margin = 10;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < 4; i++) {
+      minX = Math.min(minX, pts[i][0]);
+      maxX = Math.max(maxX, pts[i][0]);
+      minY = Math.min(minY, pts[i][1]);
+      maxY = Math.max(maxY, pts[i][1]);
+    }
+    const fit = Math.min(
+      1,
+      (width - margin * 2) / Math.max(1, maxX - minX),
+      (height - margin * 2) / Math.max(1, maxY - minY),
+    );
+    if (fit < 1) {
+      const cx = (minX + maxX) / 2;
+      const cy = (minY + maxY) / 2;
+      for (let i = 0; i < 4; i++) {
+        pts[i][0] = cx + (pts[i][0] - cx) * fit;
+        pts[i][1] = cy + (pts[i][1] - cy) * fit;
+      }
+    }
     // 单位方块 → 四角的射影映射：x = (a11 u + a21 v + a31) / (s u + t v + 1)。
     // 前两个角定 a11/a12；第三、四个角联立解 s、t，解出来八个系数就齐了。
     const p0 = pts[0];
     const p1 = pts[1];
     const p2 = pts[2];
     const p3 = pts[3];
+    // 元素尺寸：幕布在屏幕上就 600 多像素宽，元素却按 100px/米 摆成 2133px，
+    // 缩放下来播放器自己的播放键只剩十来个像素，手指够不着。摊平的头一帧把元素改成
+    // 屏幕上的实际大小（1:1），播放器按真机尺寸排版，播放键、进度条都是正常大小。
+    if (!flatSized) {
+      flatSized = true;
+      const qw = Math.round(Math.max(
+        Math.hypot(p1[0] - p0[0], p1[1] - p0[1]),
+        Math.hypot(p3[0] - p2[0], p3[1] - p2[1]),
+      ));
+      const qh = Math.round(Math.max(
+        Math.hypot(p2[0] - p0[0], p2[1] - p0[1]),
+        Math.hypot(p3[0] - p1[0], p3[1] - p1[1]),
+      ));
+      if (qw > 80 && qh > 45) {
+        plane.style.width = qw + "px";
+        plane.style.height = qh + "px";
+        w = qw;
+        h = qh;
+      }
+    } else if (plane.offsetWidth > 0 && plane.offsetHeight > 0) {
+      w = plane.offsetWidth;
+      h = plane.offsetHeight;
+    }
     const A = p1[0] - p3[0];
     const B = p2[0] - p3[0];
     const C = p3[0] - p1[0] - p2[0] + p0[0];
@@ -1266,7 +1297,6 @@ export function createArtHall(art, screenMesh, hooks) {
     silenceBus();
     mode = "iframe";
     if (insideNow) mountIframe(0);
-    refreshFallback();
     paintProgress();
     if (item.platform !== "bili") return;
     fetchBiliDuration(item).then((seconds) => {
@@ -1423,7 +1453,6 @@ export function createArtHall(art, screenMesh, hooks) {
     mode = "idle";
     paused = false;
     tryingVideo = false;
-    refreshFallback();
     resumeSec = 0;
     stamp = 0;
     duration = 0;
@@ -1446,7 +1475,6 @@ export function createArtHall(art, screenMesh, hooks) {
     gate.hidden = false;
     fail("");
     paintProgress();
-    refreshFallback();
     if (hooks && hooks.releaseLook) hooks.releaseLook();
     if (input) {
       try { input.focus({ preventScroll: true }); }
