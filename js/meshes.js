@@ -3079,6 +3079,9 @@ function footlightRig(lamps) {
   ledMesh.renderOrder = 2;
   const root = new THREE.Group();
   root.add(shellMesh, capMesh, glowMesh, ledMesh);
+  // 开演熄灯时这几样要陪着厅一起暗。材料交给放映厅那一组（`artBoothRig` 的 fade 表）统一调，
+  // 别在这里再挂一套亮度。
+  root.userData.materials = { shell: shellMat, cap: capMat, glow: glowMat, led: ledMat };
   return root;
 }
 
@@ -3141,7 +3144,7 @@ function artSpotRig(spots) {
   const shadeMesh = commit(shade);
   const lampMesh = commit(lamp);
   root.add(shadeMesh, lampMesh);
-  // 开演时只关灯心，灯罩留着，看着像灯灭而不是灯被拆走。灯罩本身跟着厅一起暗下去。
+  // 开演时灯罩压暗、灯头只余一点暖色，但不是把灯拆走：罩子还在，只是暗成一个轮廓。
   root.userData.lamp = lampMesh;
   root.userData.shade = shadeMesh;
   return root;
@@ -3647,7 +3650,7 @@ function beamRig(art) {
   return { mesh, uniforms, setRect };
 }
 
-function artBoothRig(art, mats, spotsLamp, spotsShade, ceilMat) {
+function artBoothRig(art, mats, spotsLamp, spotsShade, ceilMat, footMats) {
   const booth = art.booth;
   if (!booth) return null;
   const query = typeof location === "undefined" ? "" : location.search;
@@ -3709,11 +3712,18 @@ function artBoothRig(art, mats, spotsLamp, spotsShade, ceilMat) {
   }
   // 钢框也得跟着暗：厅里所有东西都压到 6%，只留它亮着，远看就是两圈发光的边。
   fadeAdd(rimMat);
-  // 灯罩要压到比顶板更暗，否则两样糊成一片，看不出顶在哪、灯挂在哪。
-  if (spotsShade) fadeAdd(spotsShade.material, 0.13);
-  // 灯心（那几点亮）跟场灯一路灭到底，不留下限。它的材料是本厅自己的，
-  // 跟着 level 一路减到零，暗下来的路上不会突然少几个亮点。
-  if (spotsLamp) fadeAdd(spotsLamp.material, 0);
+  // 灯罩留 30%：0x1c1c20 压到 30% 约 0x0b0b0e 的黑灰，暗处只剩一个灯的轮廓。
+  if (spotsShade) fadeAdd(spotsShade.material, 0.3);
+  // 灯心（那颗黄色的灯头）留 1%：开演值约 0x1a1815，只剩一点暖色，看着就是灭了的黄灯头。
+  if (spotsLamp) fadeAdd(spotsLamp.material, 0.01);
+  // 墙根脚灯：屏幕两侧那两盏正对着观众，厅一暗它们就是墙上两粒暖光。
+  // 灯壳、灯罩跟厅内其他构件一起压到 6%；暖光和灯心本身就是光源，跟着场灯一路灭到零。
+  if (footMats) {
+    fadeAdd(footMats.shell);
+    fadeAdd(footMats.cap);
+    fadeAdd(footMats.glow, 0);
+    fadeAdd(footMats.led, 0);
+  }
   // 顶板 0x0f0e0e 本来接近黑，压太狠会跟黑背景分不开；0.58 是"比墙面还暗、仍勉强看得出有顶"。
   if (ceilMat) fadeAdd(ceilMat, 0.58);
 
@@ -3775,14 +3785,13 @@ function artBoothRig(art, mats, spotsLamp, spotsShade, ceilMat) {
     }
     backGlow.material.opacity = 0.14 + 0.36 * level;
     lensMat.color.setHex(MACHINE_LENS).multiplyScalar((0.3 + 0.7 * level) * (0.9 + 0.1 * pulse));
-    // 厅里那几样：地面已在墙皮着色器里跟着 uHallDim 走，这里补上音响、边框、顶棚边板、灯罩。
+    // 厅里那几样：地面已在墙皮着色器里跟着 uHallDim 走，这里补上音响、边框、顶棚边板、射灯灯心。
+    // 每样各自有个下限：到那儿就不再暗，免得跟黑背景（或者跟顶板）分不开。
     // 每样各自有个下限：到那儿就不再暗，免得跟黑背景（或者跟顶板）分不开。
     for (let i = 0; i < fade.length; i++) {
       const f = fade[i];
       f.mat.color.copy(f.base).multiplyScalar(f.floor + (1 - f.floor) * (1 - level));
     }
-    // 棚顶射灯的灯心已经随 fade 表灭到底，这里只在它暗到看不出时才不画。
-    if (spotsLamp) spotsLamp.visible = level < 0.995;
   }
 
   function setRect(w, h) {
@@ -3847,13 +3856,14 @@ export function artHallMeshes(art, mats) {
   const stand = viewingStandMeshes(art.stand, mats);
   if (stand) root.add(stand);
   // 放映间、机器、投光口和那束光。位置和口子尺寸都只认 art.booth。
-  // 另外三样一起交过去：射灯罩、厅内顶板，开演时跟着厅各自暗到自己的下限。
+  // 另外四样一起交过去：射灯的灯心、射灯罩、厅内顶板、墙根脚灯的材料，开演时跟着厅各自暗到自己的下限。
   const light = artBoothRig(
     art,
     mats,
     spots && spots.userData ? spots.userData.lamp : null,
     spots && spots.userData ? spots.userData.shade : null,
     ceiling.userData ? ceiling.userData.ceilingMat : null,
+    foots && foots.userData ? foots.userData.materials : null,
   );
   if (light) root.add(light.root);
   return { root, screen: picture, sky: null, light };
