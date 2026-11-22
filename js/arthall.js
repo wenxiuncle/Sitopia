@@ -97,11 +97,17 @@ function trackKey(item) {
 function biliSrc(parsed, seconds, muted, still) {
   const t = Math.max(0, Math.floor(seconds || 0));
   const id = parsed.bvid ? "bvid=" + encodeURIComponent(parsed.bvid) : "aid=" + encodeURIComponent(parsed.aid);
+  // 触屏上要「静音自动播 + 留控件」：iOS 只放行静音的那次自动播，不静音一律判失败，
+  // B 站随即翻出「非常抱歉 视频可能……无法正常播放」那一页（用户 2026-11-22 在 iPhone 上看到的就是它）。
+  // 控件必须留着（不能带 ctrl=0），否则起播后静音就再也打不开了——点一下画面调出控件，
+  // 再点小喇叭就有声音。
+  const touch = touchScreen();
   return "https://player.bilibili.com/player.html?" + id +
     "&page=" + (parsed.page || 1) +
     "&t=" + t +
     "&autoplay=" + (still ? "0" : "1") +
-    "&danmaku=0&high_quality=1&debug=1&ctrl=0" +
+    "&danmaku=0&high_quality=1&debug=1" +
+    (touch ? "&muted=1" : "&ctrl=0") +
     (muted ? "&muted=1" : "");
 }
 
@@ -860,16 +866,16 @@ export function createArtHall(art, screenMesh, hooks) {
 
   // 手机：把画面摊成 2D 放到画布上面。3D 矩阵里的 iframe 点不着——父层是
   // pointer-events:none 又带着 preserve-3d，命中测试会跳过整个子树，手指落不到播放器里。
-  // 摊成仿射投影之后就是普通 2D 元素，点按才进得去嵌播器自己的页面（iOS 只认那一次点按）。
-  // 取投影后的左上、右上、左下三点定仿射，第四点差的那一点（透视收敛）肉眼看不出。
+  // 摊平之后 view 是普通扁平上下文，plane 用带透视项的 matrix3d 就是一张真正的透视四边形：
+  // 四个角各归各位，右下角不再跟着视线漂。点按照样进得去（iOS 只认嵌播器里那一次点按）。
   function presentFlat(camera) {
     const w = picture.w * pxPerM;
     const h = picture.h * pxPerM;
     const hw = picture.w / 2;
     const hh = picture.h / 2;
-    const corners = [[-hw, hh], [hw, hh], [-hw, -hh]];
+    const corners = [[-hw, hh], [hw, hh], [-hw, -hh], [hw, -hh]];
     const pts = [];
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       flatV.set(screen.x + corners[i][0], screen.y + corners[i][1], screen.z);
       flatView.copy(flatV).applyMatrix4(camera.matrixWorldInverse);
       // 画面在镜头后面（转身走开时）没法投影，退回 3D 那条路，免得翻出一个假矩形。
@@ -877,15 +883,35 @@ export function createArtHall(art, screenMesh, hooks) {
       flatV.project(camera);
       pts.push([(flatV.x * 0.5 + 0.5) * width, (-flatV.y * 0.5 + 0.5) * height]);
     }
+    // 单位方块 → 四角的射影映射：x = (a11 u + a21 v + a31) / (s u + t v + 1)。
+    // 前两个角定 a11/a12；第三、四个角联立解 s、t，解出来八个系数就齐了。
     const p0 = pts[0];
     const p1 = pts[1];
     const p2 = pts[2];
+    const p3 = pts[3];
+    const A = p1[0] - p3[0];
+    const B = p2[0] - p3[0];
+    const C = p3[0] - p1[0] - p2[0] + p0[0];
+    const D = p1[1] - p3[1];
+    const E = p2[1] - p3[1];
+    const F = p3[1] - p1[1] - p2[1] + p0[1];
+    const det = A * E - B * D;
+    if (Math.abs(det) < 1e-6) return false;
+    const s = (C * E - B * F) / det;
+    const t = (A * F - C * D) / det;
+    const a11 = p1[0] - p0[0] + s * p1[0];
+    const a21 = p2[0] - p0[0] + t * p2[0];
+    const a12 = p1[1] - p0[1] + s * p1[1];
+    const a22 = p2[1] - p0[1] + t * p2[1];
     view.style.transform = "none";
+    view.style.transformStyle = "flat";
     plane.style.transformOrigin = "0 0";
-    plane.style.transform = "matrix(" +
-      ((p1[0] - p0[0]) / w) + "," + ((p1[1] - p0[1]) / w) + "," +
-      ((p2[0] - p0[0]) / h) + "," + ((p2[1] - p0[1]) / h) + "," +
-      p0[0] + "," + p0[1] + ")";
+    // 元素像素坐标要折进分母：u = X / w、v = Y / h。
+    plane.style.transform = "matrix3d(" +
+      (a11 / w) + "," + (a12 / w) + ",0," + (s / w) + "," +
+      (a21 / h) + "," + (a22 / h) + ",0," + (t / h) + "," +
+      "0,0,1,0," +
+      p0[0] + "," + p0[1] + ",0,1)";
     return true;
   }
 
@@ -896,6 +922,7 @@ export function createArtHall(art, screenMesh, hooks) {
     camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
     if (flatPicture && presentFlat(camera)) return;
     plane.style.transformOrigin = "";
+    view.style.transformStyle = "";
     const fov = camera.projectionMatrix.elements[5] * (height / 2);
     view.style.transform = "perspective(" + fov + "px) translateZ(" + fov + "px)" +
       getCameraCSSMatrix(camera.matrixWorldInverse) +
