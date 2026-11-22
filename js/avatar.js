@@ -322,7 +322,9 @@ export function createCrowd(scene, material, shadowMaterial) {
       sprite.scale.set(worldW, worldW * drawn.height / drawn.width, 1);
       sprite.center.set(0.5, 0);
       sprite.position.set(0, 1.9, 0);
-      sprite.renderOrder = 2;
+      // 3.6：压在幕布那块「洞」（3.5）之后画。气泡不写深度，压在画面矩形上时会被洞清掉
+      // 一块；排在它后面就没事。又在那束光（4）之前，光柱照旧叠在最上面。
+      sprite.renderOrder = 3.6;
       row.visitor.group.add(sprite);
       row.bubble = sprite;
       row.bubbleUntil = now + BUBBLE_LIFE;

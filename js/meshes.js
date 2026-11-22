@@ -646,6 +646,9 @@ function patchSunShader(shader, shared, role, extra) {
   shader.uniforms.uFootFill = role.footFill || shared.artFill;
   // 放映厅熄灯时按材质压低整块光。别的厅没有这只 uniform，默认 1。
   shader.uniforms.uHallDim = (extra && extra.dim) || UNIT_DIM;
+  // 厅里的家具整块都在厅内，压暗就压整件；人身上那份材质全馆共用，站到厅外的
+  // 不能跟着黑。传了 `dimInside` 就只压厅的盒子里面那部分，人走出门厅自己亮回来。
+  shader.uniforms.uDimInside = { value: extra && extra.dimInside ? 1.0 : 0.0 };
   // 幕布反光只给厅里该吃它的面：地面、观影台。别的材质不传就恒为 0，
   // 免得整间厅连幕布边上那堵墙一起被刷亮。
   shader.uniforms.uScreenK = (extra && extra.screenK) || NO_WASH;
@@ -777,7 +780,13 @@ function patchSunShader(shader, shared, role, extra) {
       }
     }
     outgoingLight *= sunTint * shade;
-    outgoingLight *= uHallDim;
+    // 厅的盒子：熄灯压暗和幕布反光都要用它，算一次就够。
+    bool inHall = vSunW.x > uArtBox.x && vSunW.x < uArtBox.y &&
+      vSunW.z > uArtBox.z && vSunW.z < uArtBox.w &&
+      vSunW.y > uArtY.x && vSunW.y < uArtY.y;
+    // 厅里的家具整块都在厅内，压暗压整件；人物那份材质全馆共用，传了 uDimInside
+    // 的只在盒子里跟着暗，走到门厅、别的厅、广场一点不受影响。
+    outgoingLight *= (uDimInside > 0.5 && !inHall) ? 1.0 : uHallDim;
     // 全馆共用一块地面。放映厅熄灯时，只压厅里这一片，厅外的走道照旧。
     if (uHallFloor < 0.999) {
       bool inHallFloor = vSunW.x > uArtBox.x && vSunW.x < uArtBox.y &&
@@ -787,9 +796,6 @@ function patchSunShader(shader, shared, role, extra) {
     }
     // 放映厅幕布把画面打在厅里。只在厅内那只盒子里算，别把整栋楼刷亮。
     if (uScreenGlow.r + uScreenGlow.g + uScreenGlow.b > 0.0005) {
-      bool inHall = vSunW.x > uArtBox.x && vSunW.x < uArtBox.y &&
-        vSunW.z > uArtBox.z && vSunW.z < uArtBox.w &&
-        vSunW.y > uArtY.x && vSunW.y < uArtY.y;
       if (inHall) {
         vec3 toScreen = uScreenPos - vSunW;
         float screenD2 = max(dot(toScreen, toScreen), 0.09);
@@ -850,6 +856,7 @@ uniform vec2 uArtY;
 uniform vec4 uArtSeam;
 uniform float uFootFill;
 uniform float uHallDim;
+uniform float uDimInside;
 uniform float uScreenK;
 uniform float uHallFloor;
 uniform vec3 uScreenPos;
@@ -3598,7 +3605,15 @@ function beamRig(art) {
     vertexShader: BEAM_VERT,
     fragmentShader: BEAM_FRAG,
     transparent: true,
-    blending: THREE.AdditiveBlending,
+    // 颜色照旧加法叠，但 alpha 一动不动：幕布那块「洞」得留着透明，视频才透得出来。
+    // 叠在视频上的这层光就是画布的 RGB 直接加到下面的 iframe 上，和单独一层加法一样。
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneFactor,
+    blendEquationAlpha: THREE.AddEquation,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.OneFactor,
     depthWrite: false,
     side: THREE.BackSide,
     fog: false,
@@ -3659,8 +3674,9 @@ function artBoothRig(art, mats, spotsLamp, spotsShade, ceilMat, footMats) {
   root.name = "art-booth-rig";
   const darkMat = new THREE.MeshBasicMaterial({ color: MACHINE_DARK });
   const trimMat = new THREE.MeshBasicMaterial({ color: BOOTH_TRIM });
-  // 窗框口沿单独一个颜色：比墙亮一档，隔着二十米也看得出墙上开了口。
-  const rimMat = new THREE.MeshBasicMaterial({ color: 0x6a7078, fog: false });
+  // 窗框口沿和观影台栏杆同一路光照（材料从 museum.js 的 mats.boothRim 传进来），
+  // 颜色比栏杆 0x5c6168 暗一档：每通道约九成，取 0x53575e。
+  const rimMat = mats && mats.boothRim;
   // 匣子内壁。双面，从窗孔里看进去才有东西；比机器略亮一点，机器才是剪影。
   const wallDark = new THREE.MeshBasicMaterial({ color: 0x14161b, side: THREE.DoubleSide, fog: false });
   const lensMat = new THREE.MeshBasicMaterial({ color: MACHINE_LENS });
@@ -3763,30 +3779,33 @@ function artBoothRig(art, mats, spotsLamp, spotsShade, ceilMat, footMats) {
     return p < 0.62 ? 0.62 : p > 1.14 ? 1.14 : p;
   }
 
-  function setLevel(k) {
+  // 两路亮度各管各的：`k` 是场灯（坐下熄、站起亮），`playK` 是放映（有没有画面）。
+  // 不传 `playK` 就当成同一路，两样一起动——老的调用方式不用改。
+  function setLevel(k, playK) {
     const next = Math.min(1, Math.max(0, k || 0));
+    const play = playK === undefined ? next : Math.min(1, Math.max(0, playK || 0));
     const now = typeof performance === "undefined" ? 0 : performance.now();
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
     last = now;
     if (Math.abs(next - level) > 0.0015) level = next;
-    // 片速慢，两只卷盘的转速不一样。
-    spinFeed -= dt * (0.35 + 1.1 * level);
-    spinTake += dt * (0.45 + 1.5 * level);
+    // 片速慢，两只卷盘的转速不一样。卷盘跟着片子转，不跟场灯。
+    spinFeed -= dt * (0.35 + 1.1 * play);
+    spinTake += dt * (0.45 + 1.5 * play);
     machine.reels[0].rotation.x = spinFeed;
     machine.reels[1].rotation.x = spinTake;
     // 这口气同时管着光束和镜头的亮：光闪的时候，放映口那点亮也跟着闪。
-    const pulse = level > 0.004 ? pulseAt(now) : 1;
+    const pulse = play > 0.004 ? pulseAt(now) : 1;
     pulseNow = pulse;
     if (beam) {
-      beam.uniforms.uLevel.value = level;
+      beam.uniforms.uLevel.value = play;
       beam.uniforms.uTime.value = now * 0.001;
       beam.uniforms.uPulse.value = pulse;
-      beam.mesh.visible = level > 0.004;
+      beam.mesh.visible = play > 0.004;
     }
-    backGlow.material.opacity = 0.14 + 0.36 * level;
-    lensMat.color.setHex(MACHINE_LENS).multiplyScalar((0.3 + 0.7 * level) * (0.9 + 0.1 * pulse));
+    backGlow.material.opacity = 0.14 + 0.36 * play;
+    lensMat.color.setHex(MACHINE_LENS).multiplyScalar((0.3 + 0.7 * play) * (0.9 + 0.1 * pulse));
     // 厅里那几样：地面已在墙皮着色器里跟着 uHallDim 走，这里补上音响、边框、顶棚边板、射灯灯心。
-    // 每样各自有个下限：到那儿就不再暗，免得跟黑背景（或者跟顶板）分不开。
+    // 这几样属于厅里的灯，只认场灯那一路（`level`），放映停不停都不动。
     // 每样各自有个下限：到那儿就不再暗，免得跟黑背景（或者跟顶板）分不开。
     for (let i = 0; i < fade.length; i++) {
       const f = fade[i];
@@ -3830,6 +3849,32 @@ export function artHallMeshes(art, mats) {
   picture.position.set(screen.x, screen.y, screen.z);
   picture.name = "art-screen";
   root.add(picture);
+  // 幕布上那块「洞」：嵌播器和直链视频都在画布底下的 DOM 里，这块几何只在画面矩形里
+  // 把颜色和 alpha 一起清成 0（NoBlending + vec4(0)）。它挡得住的地方才清：椅背、栏杆、
+  // 那束光在前面，深度测试不过，那几处画布照旧不透明，于是前景物体逐像素盖住视频。
+  // 不用 visible 开关：进馆后有一遍把 hold 里的东西一律设成可见。
+  const holeMat = new THREE.ShaderMaterial({
+    uniforms: { uOn: { value: 0 } },
+    vertexShader: "void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    fragmentShader: "uniform float uOn; void main() { if (uOn < 0.5) discard; gl_FragColor = vec4(0.0); }",
+    transparent: true,
+    blending: THREE.NoBlending,
+    depthWrite: false,
+    // 和白板严格共面，只把深度值往前让一点：polygonOffset 不动几何，所以洞口和画面矩形
+    // 永远严丝合缝。靠"往前挪几毫米"会随视距胀出一圈，站到幕布近前就把画面外的白板也清掉。
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -4,
+    side: THREE.DoubleSide,
+    fog: false,
+  });
+  const hole = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), holeMat);
+  hole.position.set(screen.x, screen.y, screen.z);
+  hole.scale.set(screen.w, screen.h, 1);
+  // 3.5：压在灯带（3）之后、那束光（4）之前，前景的透明物和光各就各位。
+  hole.renderOrder = 3.5;
+  hole.name = "art-screen-hole";
+  root.add(hole);
   const bezel = new THREE.Mesh(
     new THREE.BoxGeometry(screen.w + 0.16, screen.h + 0.16, 0.04),
     mats.frame,
@@ -3866,5 +3911,5 @@ export function artHallMeshes(art, mats) {
     foots && foots.userData ? foots.userData.materials : null,
   );
   if (light) root.add(light.root);
-  return { root, screen: picture, sky: null, light };
+  return { root, screen: picture, sky: null, light, hole };
 }

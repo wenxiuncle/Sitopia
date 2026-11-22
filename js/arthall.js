@@ -91,13 +91,17 @@ function trackKey(item) {
 // 嵌播器会把标题、UP主、三连、分享、弹幕输入框、进度条、全屏键一起画在画面里。
 // ctrl=0 把整层控件收掉（controlWrap 直接 hidden），但只有 URL 带 debug=1 时播放器才解析 ctrl。
 // 这是嵌播器的内部开关，B站改版可能失效；失效时只是退回带控件的老样子，画面照常。
-function biliSrc(parsed, seconds, muted) {
+// autoplay=0 是暂停那条路用的：嵌播器不认父页面的暂停指令，只能重新装一次，
+// 让它自己加载到 t 秒停住——画面就停在那一帧，不是封面也不是黑卡。t=30 与 t=80 实测画面不同，
+// 说明嵌播器确实会 seek 到 t 再停（2026-11-22 headless 截图核对）。
+function biliSrc(parsed, seconds, muted, still) {
   const t = Math.max(0, Math.floor(seconds || 0));
   const id = parsed.bvid ? "bvid=" + encodeURIComponent(parsed.bvid) : "aid=" + encodeURIComponent(parsed.aid);
   return "https://player.bilibili.com/player.html?" + id +
     "&page=" + (parsed.page || 1) +
     "&t=" + t +
-    "&autoplay=1&danmaku=0&high_quality=1&debug=1&ctrl=0" +
+    "&autoplay=" + (still ? "0" : "1") +
+    "&danmaku=0&high_quality=1&debug=1&ctrl=0" +
     (muted ? "&muted=1" : "");
 }
 
@@ -105,22 +109,35 @@ function biliSrc(parsed, seconds, muted) {
 // 右下"更多视频"卡片。controls=0 收掉底部那条和中间的大播放键（modestbranding/iv_load_policy/
 // fs/disablekb 是同一时期的老参数，留着重在语义完整）；顶部标题条、分享键、更多视频卡片是
 // 嵌播器自己的信息层，官方没有对应参数（showinfo 2018 年就失效了），起播后三五秒自行淡出。
-function youtubeSrc(parsed, seconds, muted) {
+function youtubeSrc(parsed, seconds, muted, still) {
   const t = Math.max(0, Math.floor(seconds || parsed.start || 0));
   const origin = location.origin && location.origin !== "null"
     ? "&origin=" + encodeURIComponent(location.origin)
     : "";
   return "https://www.youtube.com/embed/" + encodeURIComponent(parsed.id) +
-    "?autoplay=1&rel=0&playsinline=1&enablejsapi=1" + origin + "&start=" + t +
+    "?autoplay=" + (still ? "0" : "1") + "&rel=0&playsinline=1&enablejsapi=1" + origin + "&start=" + t +
     "&controls=0&modestbranding=1&iv_load_policy=3&fs=0&disablekb=1&cc_load_policy=0" +
     (muted ? "&mute=1" : "");
 }
 
-function frameSrc(item, seconds, muted) {
+function frameSrc(item, seconds, muted, still) {
   if (!item) return "";
-  if (item.platform === "bili") return biliSrc(item, seconds, muted);
-  if (item.platform === "youtube") return youtubeSrc(item, seconds, muted);
+  if (item.platform === "bili") return biliSrc(item, seconds, muted, still);
+  if (item.platform === "youtube") return youtubeSrc(item, seconds, muted, still);
   return "";
+}
+
+// 触屏。iOS 的自动播放规矩只认「嵌播器自己页面里」的那一次点按，父页面按播放键、
+// 在手势里改 iframe 的 src 都不算数——B 站和 YouTube 的播放器就停在封面上那个播放键。
+// 手机看片时只能把画面本身变成可点的：幕布那层抬到画布上面，让手指落到播放器里
+// （样式见 museum.css 的 `#screen-mount.live`）。桌面照旧压在画布底下，一点不变。
+function touchScreen() {
+  const root = document.documentElement;
+  const body = document.body;
+  if ((root && root.classList.contains("touch-play")) || (body && body.classList.contains("touch-play"))) return true;
+  if (typeof matchMedia !== "function") return false;
+  const coarse = matchMedia("(pointer: coarse)");
+  return !!(coarse && coarse.matches);
 }
 
 function platformName(item) {
@@ -388,6 +405,8 @@ export function createArtHall(art, screenMesh, hooks) {
   const plane = document.getElementById("screen-plane");
   const frame = document.getElementById("screen-frame");
   const video = document.getElementById("screen-video");
+  const veil = document.getElementById("screen-veil");
+  const veilTime = document.getElementById("screen-veil-time");
   const gate = document.getElementById("screen-gate");
   const form = document.getElementById("screen-form");
   const input = document.getElementById("screen-url");
@@ -427,34 +446,59 @@ export function createArtHall(art, screenMesh, hooks) {
   }
   const fwd = new THREE.Vector3();
   const ndc = new THREE.Vector3();
+  const flatV = new THREE.Vector3();
+  const flatView = new THREE.Vector3();
   let pickedScreen = false;
   // 房间里的链接。访客没改过输入框时，才用新的一份盖上去。
   let roomText = null;
 
   let width = window.innerWidth || 1;
   let height = window.innerHeight || 1;
-  // 场灯亮度：1 = 开演，0 = 亮着。
+  // 场灯亮度：1 = 熄，0 = 亮。控制权在座位上——坐下就压暗、站起就亮回，
+  // 跟放不放片子无关：停映、暂停、播完都不动场灯。
   // 影院关灯不是按开关。压暗走一条起手慢、收手也慢的曲线，两头斜率都是零，
   // 所以第一帧不会"啪"一下掉下来，到底那一下也不会突然停住。亮回去短一点，
-  // 让人一按就看见光回来。中途改主意（点了暂停又接着播）也从当前亮度接着走。
+  // 让人一按就看见光回来。中途改主意（坐下又站起来）也从当前亮度接着走。
   // 压暗的十档速度，档位越高越快，换档就是改 DIM_SEC 这一个数。
   // 现用第 5 档（1.8 秒）；1:2.4 2:2.25 3:2.1 4:1.95 5:1.8 6:1.65 7:1.5 8:1.35 9:1.2 10:1.05
   const DIM_SEC = 1.8;
   // 亮回不走那十档，单独一个数，别跟着上面一起改。
   const LIFT_SEC = 1.5;
-  let level = 0;
-  let levelTo = -1;
-  let levelFrom = 0;
-  let levelStart = 0;
-  let levelSpan = DIM_SEC;
   function easeHouseLight(p) {
     if (!(p > 0)) return 0;
     if (p >= 1) return 1;
     return p * p * p * (p * (p * 6 - 15) + 10);
   }
+  // 一条独立的亮度曲线：换向才重新起一条，曲线内按时间算亮度，掉帧也不会走样。
+  function lightCurve() {
+    let value = 0;
+    let to = -1;
+    let from = 0;
+    let start = 0;
+    let span = DIM_SEC;
+    return {
+      drive(target, nowMs) {
+        if (target !== to) {
+          from = value;
+          to = target;
+          start = nowMs;
+          span = target > 0 ? DIM_SEC : LIFT_SEC;
+        }
+        value = from + (to - from) * easeHouseLight((nowMs - start) / 1000 / span);
+        return value;
+      },
+    };
+  }
+  // 场灯：坐下了走 1（熄），站起来了走 0（亮）。
+  const houseLight = lightCurve();
+  // 放映：厅里在放片子（暂停也算，画面还留在幕布上）走 1，停映、走出大厅走 0。
+  // 这一路只管光束、镜头、幕布反光，不再带着厅里的灯。
+  const playLight = lightCurve();
   let token = 0;
   let mode = "idle";
   let paused = false;
+  // 手机放映时画面摊成 2D（见 presentFlat）：3D 里的 iframe 点不着。
+  let flatPicture = false;
   let playlist = [];
   let index = 0;
   let duration = 0;
@@ -483,6 +527,12 @@ export function createArtHall(art, screenMesh, hooks) {
   // 上一帧已经写进总增益的电平。每帧都取消再预约会把滑块拧回去。
   let heard = null;
   let volumeTimer = 0;
+  // 嵌播器的暂停：YouTube 有官方 IFrame API，发 pauseVideo 就真停在那一帧；
+  // B 站嵌播器不给父页面暂停接口，停不住，只能换一个 autoplay=0 的播放器重新装一次，
+  // 让它自己停在当前这一秒（`mountFrameStill`）。frameStill 标记幕布上挂的是不是这种「停住帧」。
+  let frameState = null;
+  let frameStill = false;
+  let pauseCheck = 0;
 
   function elementVolume() {
     return sourceNode ? 1 : clipVolume;
@@ -508,18 +558,38 @@ export function createArtHall(art, screenMesh, hooks) {
     mount.style.webkitClipPath = "";
   }
 
+  // 幕布露出来／收起来时告诉外面：画布上那块「洞」（`js/meshes.js` 的 art-screen-hole）
+  // 跟着开关。洞关着的时候，画布在画面矩形里照旧不透明，什么也不会透出来。
+  function notifyMount(on) {
+    if (hooks && hooks.onMount) hooks.onMount(!!on);
+  }
+
+  // 手机：画面这一层要不要接手指。只在真的挂上片源时开——空幕布、收起来的幕布
+  // 不该拦着人转视角看四周。
+  function liveMount(on) {
+    const live = !!on && touchScreen();
+    if (mount) mount.classList.toggle("live", live);
+    flatPicture = live;
+  }
+
   function hideMount() {
     clearBodyHole();
+    liveMount(false);
+    hideVeil(true);
     if (mount) mount.hidden = true;
+    notifyMount(false);
   }
 
   function dimPicture() {
     if (plane) plane.style.opacity = "0";
     if (mount) mount.hidden = false;
+    // 画面淡出时该看见白板，不是白板底下那块 iframe。
+    notifyMount(false);
   }
 
   function clearPictureDim() {
     if (plane) plane.style.opacity = "";
+    notifyMount(true);
   }
 
   function finishLeaveAudio() {
@@ -537,14 +607,57 @@ export function createArtHall(art, screenMesh, hooks) {
   function showMount() {
     if (mount) mount.hidden = false;
     if (plane) plane.hidden = false;
+    notifyMount(true);
+  }
+
+  // 重装期间那层「半透明黑 + 秒数」。它挡的是播放器自己的黑底，别让它读成画面丢了。
+  let veilFade = 0;
+  let veilGuard = 0;
+  let veilGen = 0;
+
+  function clearVeilTimers() {
+    if (veilFade) { clearTimeout(veilFade); veilFade = 0; }
+    if (veilGuard) { clearTimeout(veilGuard); veilGuard = 0; }
+  }
+
+  function showVeil(seconds) {
+    if (!veil) return;
+    if (veilTime) veilTime.textContent = formatTime(seconds);
+    clearVeilTimers();
+    if (veil.hidden) {
+      // 先从透明摆上去，再让它自己渐显：秒数和细线不要硬弹出来。
+      veil.style.opacity = "0";
+      veil.hidden = false;
+      void veil.offsetWidth;
+    }
+    veil.style.opacity = "1";
+  }
+
+  // immediate 用在「画面已经换掉」的地方（收播放器、换下一首、回播放），那边没有可等的帧。
+  function hideVeil(immediate) {
+    if (!veil) return;
+    veilGen += 1;
+    clearVeilTimers();
+    if (immediate) {
+      veil.style.opacity = "0";
+      veil.hidden = true;
+      return;
+    }
+    if (veil.hidden) return;
+    veil.style.opacity = "0";
+    veilFade = setTimeout(() => { veilFade = 0; if (veil) veil.hidden = true; }, 300);
   }
 
   function clearIframe() {
     clearVolumeTimer();
     ignoreEnd = true;
+    liveMount(false);
     if (frame && frame.getAttribute("src")) frame.removeAttribute("src");
     if (frame) frame.hidden = true;
+    frameState = null;
+    frameStill = false;
     ignoreEnd = false;
+    hideVeil(true);
   }
 
   function clearVideo() {
@@ -638,6 +751,50 @@ export function createArtHall(art, screenMesh, hooks) {
     catch { /* 画面还没挂上。 */ }
   }
 
+  // 只有 YouTube 认父页面的暂停指令。B 站播放器内核没有监听父页消息，发什么都不会停。
+  function framePausable() {
+    const item = currentItem();
+    return !!(item && item.platform === "youtube");
+  }
+
+  // 官方播放器要先打招呼、再订阅状态，之后才认指令。和音量那条走同一套。
+  function postFrameCommand(func, args) {
+    const id = "screen-frame";
+    postFrame(JSON.stringify({ event: "listening", id, channel: "widget" }));
+    postFrame(JSON.stringify({
+      event: "command",
+      func: "addEventListener",
+      args: ["onStateChange"],
+      id,
+      channel: "widget",
+    }));
+    postFrame(JSON.stringify({ event: "command", func, args: args || [], id, channel: "widget" }));
+  }
+
+  function clearPauseCheck() {
+    if (!pauseCheck) return;
+    clearTimeout(pauseCheck);
+    pauseCheck = 0;
+  }
+
+  // 指令发出去不等于停住了。等一会儿还没收到「已暂停」的状态，先补发一次，
+  // 再等不到才按停不住处理：重装成停住帧。
+  function armPauseCheck(retried) {
+    clearPauseCheck();
+    const mine = token;
+    pauseCheck = setTimeout(() => {
+      pauseCheck = 0;
+      if (mine !== token || mode !== "iframe" || !paused) return;
+      if (frameState === 2) return;
+      if (!retried) {
+        postFrameCommand("pauseVideo");
+        armPauseCheck(true);
+        return;
+      }
+      mountFrameStill(resumeSec);
+    }, 900);
+  }
+
   // 官方播放器的声音不进页面里的视频元素。滑块要另写给播放器。
   function pushFrameVolume() {
     if (mode !== "iframe" || !frame || frame.hidden) return;
@@ -701,11 +858,44 @@ export function createArtHall(art, screenMesh, hooks) {
     return insideFlag;
   }
 
+  // 手机：把画面摊成 2D 放到画布上面。3D 矩阵里的 iframe 点不着——父层是
+  // pointer-events:none 又带着 preserve-3d，命中测试会跳过整个子树，手指落不到播放器里。
+  // 摊成仿射投影之后就是普通 2D 元素，点按才进得去嵌播器自己的页面（iOS 只认那一次点按）。
+  // 取投影后的左上、右上、左下三点定仿射，第四点差的那一点（透视收敛）肉眼看不出。
+  function presentFlat(camera) {
+    const w = picture.w * pxPerM;
+    const h = picture.h * pxPerM;
+    const hw = picture.w / 2;
+    const hh = picture.h / 2;
+    const corners = [[-hw, hh], [hw, hh], [-hw, -hh]];
+    const pts = [];
+    for (let i = 0; i < 3; i++) {
+      flatV.set(screen.x + corners[i][0], screen.y + corners[i][1], screen.z);
+      flatView.copy(flatV).applyMatrix4(camera.matrixWorldInverse);
+      // 画面在镜头后面（转身走开时）没法投影，退回 3D 那条路，免得翻出一个假矩形。
+      if (flatView.z > -0.2) return false;
+      flatV.project(camera);
+      pts.push([(flatV.x * 0.5 + 0.5) * width, (-flatV.y * 0.5 + 0.5) * height]);
+    }
+    const p0 = pts[0];
+    const p1 = pts[1];
+    const p2 = pts[2];
+    view.style.transform = "none";
+    plane.style.transformOrigin = "0 0";
+    plane.style.transform = "matrix(" +
+      ((p1[0] - p0[0]) / w) + "," + ((p1[1] - p0[1]) / w) + "," +
+      ((p2[0] - p0[0]) / h) + "," + ((p2[1] - p0[1]) / h) + "," +
+      p0[0] + "," + p0[1] + ")";
+    return true;
+  }
+
   function present(camera) {
     if (!mount || mount.hidden || !view || !plane) return;
     anchor.updateMatrixWorld(true);
     camera.updateMatrixWorld(true);
     camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    if (flatPicture && presentFlat(camera)) return;
+    plane.style.transformOrigin = "";
     const fov = camera.projectionMatrix.elements[5] * (height / 2);
     view.style.transform = "perspective(" + fov + "px) translateZ(" + fov + "px)" +
       getCameraCSSMatrix(camera.matrixWorldInverse) +
@@ -816,14 +1006,65 @@ export function createArtHall(art, screenMesh, hooks) {
     if (!frame || !item) return;
     const t = Math.max(0, seconds || 0);
     clearVideo();
+    frameState = null;
+    frameStill = false;
     frame.hidden = false;
+    hideVeil(true);
     frame.src = frameSrc(item, t, false);
     stamp = performance.now() - t * 1000;
     scheduleFrameVolume();
     // 嵌播拿不到画面比例，按 16:9 铺满。B 站和 YouTube 的播放器本身就是 16:9。
     applyAspect(16 / 9);
     showMount();
+    liveMount(true);
     armEndTimer();
+  }
+
+  // 暂停时幕布上要留那一帧。YouTube 认 pauseVideo，原地就停住了；B 站嵌播器不认，
+  // 只能换一个 autoplay=0 的播放器重新装到这一秒，让它自己停住。
+
+  function mountFrameStill(seconds) {
+    const item = currentItem();
+    if (!frame || !item) return;
+    const t = Math.max(0, seconds || 0);
+    clearEndTimer();
+    clearVideo();
+    frameState = null;
+    frameStill = true;
+    frame.hidden = false;
+    // 先把这层摆上去，隔一两帧再换 src。换 src 那一下主线程正在处理导航，
+    // 同一帧里改样式会被压到后面，幕布先黑一段才轮到这里——分两帧就没这个空档。
+    const gen = ++veilGen;
+    showVeil(t);
+    let swapped = false;
+    const swap = () => {
+      if (swapped || gen !== veilGen || !frame) return;
+      swapped = true;
+      frame.src = frameSrc(item, t, false, true);
+      frame.addEventListener("load", () => {
+        if (gen !== veilGen) return;
+        // load 只说明文档到了，播放器还要再装配一会儿才有画面。
+        // 再压一会儿，别一 load 就撤：撤早了正好把黑的那一段露出来。
+        setTimeout(() => {
+          if (gen === veilGen) hideVeil(false);
+        }, 700);
+      }, { once: true });
+    };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => requestAnimationFrame(swap));
+    // 后台标签页里 rAF 不来，留个死期。
+    setTimeout(swap, 120);
+    // 万一 load 不来（内核卡住、被拦），到点也把幕布交回去，别留一块假画面。
+    veilGuard = setTimeout(() => {
+      veilGuard = 0;
+      if (gen === veilGen) hideVeil(false);
+    }, 4000);
+    // 停住的那一帧秒数不走：stamp 归零，currentTimeSec() 就只认 resumeSec。
+    stamp = 0;
+    resumeSec = t;
+    applyAspect(16 / 9);
+    showMount();
+    liveMount(true);
+    paintProgress();
   }
 
   function clearEndTimer() {
@@ -861,6 +1102,19 @@ export function createArtHall(art, screenMesh, hooks) {
     if (mode === "video" && video && video.getAttribute("src")) {
       try { video.currentTime = resumeSec; } catch { /* 元数据还没到。 */ }
       stamp = performance.now() - resumeSec * 1000;
+      paintProgress();
+      return;
+    }
+    if (mode === "iframe" && paused) {
+      // 暂停时拖进度：YouTube 让播放器自己跟着跳；B 站挂的是「停住帧」，
+      // 只能按新秒数重新装一次（帧还在下就先把 src 收掉，回厅时 tick 重新摆）。
+      if (frameStill) {
+        if (insideNow) mountFrameStill(resumeSec);
+        else clearIframe();
+      } else if (frame && frame.getAttribute("src")) {
+        postFrameCommand("seekTo", [resumeSec, true]);
+        stamp = 0;
+      }
       paintProgress();
       return;
     }
@@ -946,6 +1200,7 @@ export function createArtHall(art, screenMesh, hooks) {
   function playIndex(i) {
     if (!playlist.length) return;
     clearEndTimer();
+    clearPauseCheck();
     startedAt = performance.now();
     index = (i % playlist.length + playlist.length) % playlist.length;
     const item = playlist[index];
@@ -1047,9 +1302,17 @@ export function createArtHall(art, screenMesh, hooks) {
       paused = true;
     } else if (mode === "iframe") {
       captureIframeTime();
-      clearIframe();
       paused = true;
-      hideMount();
+      if (framePausable()) {
+        // 画面留在那一帧，声音和秒数一起停住。
+        postFrameCommand("pauseVideo");
+        showMount();
+        armPauseCheck();
+      } else {
+        // B 站嵌播器不认父页面的暂停指令：换个 autoplay=0 的播放器重新装到这一秒，
+        // 让它自己停住——幕布上还是这条片子的那一帧。
+        mountFrameStill(resumeSec);
+      }
     }
     silenceBus();
     paintProgress();
@@ -1065,6 +1328,7 @@ export function createArtHall(art, screenMesh, hooks) {
       return;
     }
     paused = false;
+    clearPauseCheck();
     if (mode === "video") {
       if (insideNow && video && video.getAttribute("src")) {
         showMount();
@@ -1072,7 +1336,17 @@ export function createArtHall(art, screenMesh, hooks) {
         if (pending && pending.catch) pending.catch(() => {});
       }
     } else if (insideNow) {
-      mountIframe(resumeSec);
+      if (frame && frame.getAttribute("src") && !frameStill) {
+        // 播放器还挂在幕布上（YouTube 真暂停），从停住那一刻接着放，不用重装。
+        // resumeSec 是准的：暂停后拖过进度条就以它为准。
+        postFrameCommand("seekTo", [resumeSec, true]);
+        postFrameCommand("playVideo");
+        stamp = performance.now() - resumeSec * 1000;
+        armEndTimer();
+      } else {
+        // B 站挂的是「停住帧」，要换回会自己播的播放器。
+        mountIframe(resumeSec);
+      }
     }
     paintProgress();
   }
@@ -1093,6 +1367,7 @@ export function createArtHall(art, screenMesh, hooks) {
 
   function stop() {
     clearEndTimer();
+    clearPauseCheck();
     token += 1;
     mode = "idle";
     paused = false;
@@ -1208,12 +1483,27 @@ export function createArtHall(art, screenMesh, hooks) {
     return false;
   }
 
+  function parseFrameJson(raw) {
+    try { return JSON.parse(raw); } catch { return null; }
+  }
+
   window.addEventListener("message", (event) => {
     if (!frame || event.source !== frame.contentWindow) return;
     const origin = event.origin || "";
     const youtube = origin === "https://www.youtube.com" || origin === "https://www.youtube-nocookie.com";
     const bili = origin === "https://player.bilibili.com";
     if (!youtube && !bili) return;
+    // 官方播放器把消息发成 JSON 字符串，不拆开就永远读不到状态。
+    const data = typeof event.data === "string" ? parseFrameJson(event.data) : event.data;
+    if (youtube && data && typeof data === "object") {
+      const raw = data.event === "onStateChange"
+        ? data.info
+        : data.event === "infoDelivery" && data.info && typeof data.info === "object"
+          ? data.info.playerState
+          : NaN;
+      const state = Number(raw);
+      if (Number.isFinite(state)) frameState = state;
+    }
     if (!playerEnded(event.data)) return;
     // 墙钟还没靠近结尾时，B 站偶发的结束信号不算数，避免正片被提前收掉。
     if (bili && duration > 0 && currentTimeSec() < duration - 1.5) return;
@@ -1341,13 +1631,19 @@ export function createArtHall(art, screenMesh, hooks) {
           if (along >= 1) finishLeaveAudio();
         } else if (mode === "iframe" && frame && frame.getAttribute("src")) {
           // 内嵌页的声音不经过厅内音量，离开时只能停。人在厅外时正片也不往前走。
-          clearEndTimer();
-          captureIframeTime();
-          clearIframe();
-          if (leaveAt) finishLeaveAudio();
-          else {
+          // 暂停中的画面既不出声也不走秒，只把幕布收起来，回来还是那一帧。
+          if (paused) {
             hideMount();
             silenceBus();
+          } else {
+            clearEndTimer();
+            captureIframeTime();
+            clearIframe();
+            if (leaveAt) finishLeaveAudio();
+            else {
+              hideMount();
+              silenceBus();
+            }
           }
         } else {
           if (leaveAt) finishLeaveAudio();
@@ -1362,8 +1658,15 @@ export function createArtHall(art, screenMesh, hooks) {
           if (video) video.volume = elementVolume();
           clearPictureDim();
         }
-        if (mode === "idle" || (mode === "iframe" && paused)) {
+        if (mode === "idle") {
           hideMount();
+        } else if (paused) {
+          // 暂停不关画面：幕布上留的就是停住的那一帧。场灯也不回亮。
+          // 拖过进度或出厅时 src 被收掉的，这里按 resumeSec 重新摆上停住帧。
+          if (mode === "iframe" && !tryingVideo && frame && !frame.getAttribute("src")) mountFrameStill(resumeSec);
+          showMount();
+          present(camera);
+          occludeBody(camera, player);
         } else {
           if (mode === "iframe" && !tryingVideo && frame && !frame.getAttribute("src")) mountIframe(resumeSec);
           // 播完时元素也会变成暂停。这时不能再 play()，否则最后一帧又被拉起来。
@@ -1378,19 +1681,16 @@ export function createArtHall(art, screenMesh, hooks) {
         }
       }
       if (gate && !gate.hidden) paintProgress();
-      // 开演就熄场灯、点亮投光口；停映往回缓。手机上也走这一路，只是光束步数少。
-      // 换向才重新起一条曲线，曲线内按时间算亮度，掉帧也不会走样。
-      const screenLive = insideNow && mode !== "idle" && !paused;
+      // 场灯只认坐没坐下：坐下压暗、站起亮回。放不放片子、停不停映都不动它。
+      // 放映那一路（光束、镜头、幕布反光）还是只看有没有画面：暂停时画面还在幕布上，
+      // 就不算停映；停映、走出大厅才收。
+      // 两条曲线各自换向才重新起一条，曲线内按时间算亮度，掉帧也不会走样。
+      const sitting = !!(player && player.sit);
+      const screenLive = insideNow && mode !== "idle";
       const nowMs = performance.now();
-      const target = screenLive ? 1 : 0;
-      if (target !== levelTo) {
-        levelFrom = level;
-        levelTo = target;
-        levelStart = nowMs;
-        levelSpan = target > 0 ? DIM_SEC : LIFT_SEC;
-      }
-      level = levelFrom + (levelTo - levelFrom) * easeHouseLight((nowMs - levelStart) / 1000 / levelSpan);
-      if (hooks && hooks.onLevel) hooks.onLevel(level);
+      const house = houseLight.drive(sitting ? 1 : 0, nowMs);
+      const playing = playLight.drive(screenLive ? 1 : 0, nowMs);
+      if (hooks && hooks.onLevel) hooks.onLevel(house, playing);
       if (liveAmbience && liveAmbience.duck) {
         liveAmbience.duck(screenLive ? 0.22 : 1);
       }

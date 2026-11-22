@@ -284,7 +284,6 @@ let pictureAim = -1;
 let prefetchFloor = -2;
 let floorLoaded = -2;
 let thirdPerson = false;
-let thirdRestore = false;
 let orbiting = false;
 let orbitYaw = 0;
 let orbitPitch = 0;
@@ -328,7 +327,9 @@ const renderer = new THREE.WebGLRenderer({
   canvas: view,
   antialias: true,
   powerPreference: "high-performance",
-  alpha: false,
+  // 留一条 alpha 通道：幕布那块「洞」要把画布清成透明，底下的嵌播器才透得出来。
+  // 天空还是 `setClearColor` 画的，clear 的 alpha 仍是 1，不会变透。
+  alpha: true,
 });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = false;
@@ -2419,23 +2420,7 @@ function poseSelf(pulled) {
   }
 }
 
-function syncArtPerson() {
-  if (!artHall) return;
-  const inside = artHall.contains({ x: px, y: py, z: pz });
-  if (inside) {
-    if (thirdPerson) {
-      thirdRestore = true;
-      endOrbit();
-      thirdPerson = false;
-    }
-  } else if (thirdRestore) {
-    thirdPerson = true;
-    thirdRestore = false;
-  }
-}
-
 function placeCamera() {
-  syncArtPerson();
   const eyeY = py + eyeLift + eyeBob;
   const aimY = py + eyeLift * 0.7;
   if (thirdPerson && orbiting) {
@@ -2667,6 +2652,15 @@ function selfSitAmount() {
     return smoother(Math.max(0, (t - 0.18) / 0.82));
   }
   return seatSitBlend(px, py, pz);
+}
+
+// 场灯只认"坐没坐下"，不认眼睛高度：坐下的动作一起头就算坐下，站起一抬身就算站起，
+// 这样灯和身子是同一下动的。走路途中（walk）不算坐下；被 clearArtSeat 打断则算站起，
+// 灯会亮回来。`seatRide.toEye < fromEye` 正好区分坐下的 pose 和站起的 pose。
+function seatSitting() {
+  if (seatRide.mode === "seated") return true;
+  if (seatRide.mode !== "pose") return false;
+  return seatRide.toEye < seatRide.fromEye - 0.02;
 }
 
 function screenGaze(x, z) {
@@ -3309,7 +3303,7 @@ function step(dt, now) {
       hallNear,
     });
   }
-  if (artHall) artHall.tick(camera, { x: px, y: py, z: pz, third: thirdPerson }, ambience);
+  if (artHall) artHall.tick(camera, { x: px, y: py, z: pz, third: thirdPerson, sit: seatSitting() }, ambience);
 }
 
 function openingNow() {
@@ -3596,7 +3590,6 @@ function bind() {
     if (event.code === "KeyV") {
       if (event.repeat) return;
       event.preventDefault();
-      if (artHall && artHall.contains({ x: px, y: py, z: pz })) return;
       if (thirdPerson) endOrbit();
       thirdPerson = !thirdPerson;
       if (thirdPerson && event.altKey) beginOrbit();
@@ -4467,10 +4460,10 @@ async function buildScene(data, arrange) {
   // 全馆共用一块地面（`floorAndCeiling` 那一张大平原）。放映厅熄灯时只压厅里那一片，
   // 所以这只 uniform 挂在面上、由着色器按厅的盒子判断，不按材质整体改色。
   // 另外单独给 `screenK`：幕布反光是在压暗之后才加的，只压底色的话，幕布正下方那摊还是亮的。
-  // 地面、观影台、扶手栏杆共用这一只系数，开演时压到 0.08；反光本身跟着 `screenGlow` 走，停映就归零。
+  // 地面、观影台、扶手栏杆共用这一只系数，坐下熄灯时压到 0.012；反光本身跟着 `screenGlow` 走，停映就归零。
   const hallFloorDim = { value: 1 };
-  // 这只系数只认"满亮给多少"，恒等于 0.08，别再写成 0.08 + 0.92*(1-level)。
-  // 反光量 `screenGlow` 已经按场灯 level 起落了，这里再乘一个 (1-level)，两层乘出来
+  // 这只系数只认"满亮给多少"，恒等于 0.08，别再写成 0.08 + 0.92*(1-house)。
+  // 反光量 `screenGlow` 已经按放映 `play` 起落了，这里再乘一个 (1-house)，两层乘出来
   // 在半亮处会鼓出一个包（反光那一项在 0.5 级约是尽头的 3.7 倍）：东西侧墙熄灯时先亮一下再暗，
   // 亮回时也先亮一下才落回，用户报的就是这个。两头的取值不变，满亮处仍是 0.08。
   const SCREEN_WASH = 0.08;
@@ -4752,6 +4745,9 @@ async function buildScene(data, arrange) {
       // 扶手栏杆（观影台的立柱 stand.posts 和横杆 stand.rails 都是这套）也吃幕布光，
       // 但它们细、面积小，不吃会像几根黑线插在亮起来的地毯上。
       rail: lit(0x5c6168, "artWall", null, { dim: hallDim, screenK: screenWash }),
+      // 放映间两个洞的框：跟栏杆同一路光，颜色再暗一档（每通道约九成）。
+      // 开演熄灯不归这里管，仍由 artBoothRig 的 fade 表把框压到 6%。
+      boothRim: lit(0x53575e, "artWall", null, { screenK: screenWash }),
       // 沙发和小桌子也在幕布光里：皮面、坐垫、抱枕、桌面板、桌腿一起收这层光。
       leather: lit(0x5a2430, "artWall", null, { dim: hallDim, screenK: screenWash }),
       cushion: lit(0x743844, "artWall", null, { dim: hallDim, screenK: screenWash }),
@@ -4767,28 +4763,36 @@ async function buildScene(data, arrange) {
     artHall = createArtHall(built.art, artRig.screen, {
       releaseLook,
       requestWalk,
-      // 片源比例变了，投光口那束光跟着收到画面四角。
+      // 片源比例变了，投光口那束光跟着收到画面四角；幕布那块「洞」也收到同一个矩形。
       onPicture(rect) {
         if (artRig.light) artRig.light.setRect(rect.w, rect.h);
+        if (artRig.hole) artRig.hole.scale.set(rect.w, rect.h, 1);
       },
-      // 开演熄灯，停映亮回来；同一路亮度也喂给光束、镜头和地面那摊光。
-      onLevel(level) {
-        hallDim.value = 0.05 + 0.95 * (1 - level);
+      // 幕布露出来（播放、暂停留着那一帧）就开洞，收起来就补上。
+      onMount(shown) {
+        if (artRig.hole) artRig.hole.material.uniforms.uOn.value = shown ? 1 : 0;
+      },
+      // 两路各管各的：`house` 是场灯，只认坐下/站起；`play` 是放映，只认有没有画面。
+      // 停映只收 play，场灯留在原地不动；坐下熄的只是场灯，放映口那点光不会跟着亮。
+      onLevel(house, play) {
+        hallDim.value = 0.05 + 0.95 * (1 - house);
         // 厅里那片地面比墙还暗：0xc5c8cc 本来就亮，压到 5% 也还是灰的，得压得更狠。
-        hallFloorDim.value = 0.012 + 0.988 * (1 - level);
-        // 幕布反光的份量不在这里跟着 level 收（恒定 `SCREEN_WASH`，见材质那一段）。
-        // 反光本身已经乘了 level，这里再乘 (1-level) 会在半亮处鼓包：熄灯时东西侧墙
+        hallFloorDim.value = 0.012 + 0.988 * (1 - house);
+        // 幕布反光的份量不在这里跟着 play 收（恒定 `SCREEN_WASH`，见材质那一段）。
+        // 反光本身已经乘了 play，这里再乘 (1-house) 会在半亮处鼓包：熄灯时东西侧墙
         // 先亮一下再暗，亮回时先亮一下再落回。只压底色，别压反光。
-        if (artRig.light) artRig.light.setLevel(level);
+        if (artRig.light) artRig.light.setLevel(house, play);
         // 幕布反光跟光束同一口气：画面平均亮度一变，洒在楼板、座椅、侧墙上的那层也跟着变。
         // 读不到画面像素，沿用 `pulseAt()` 的合成节奏；摆幅由 SCREEN_PULSE 收着。
+        // 这层是画面发出来的光，所以只认 play：停了片就没有，跟场灯亮不亮无关。
         const screenPulse = artRig.light ? artRig.light.pulse : 1;
         sunShared.screenGlow.value
           .copy(screenGlowBase)
-          .multiplyScalar(level * 0.9 * (1 + (screenPulse - 1) * SCREEN_PULSE));
-        // 画面外的幕布和边框跟着场灯暗，不然熄灯后白板比画面还亮。
+          .multiplyScalar(play * 0.9 * (1 + (screenPulse - 1) * SCREEN_PULSE));
+        // 画面外的幕布和边框是墙面一样的东西，跟着场灯暗；停映后场灯若仍熄着，
+        // 白板不能自己亮起来——所以这里认 house，不认 play。
         if (screenBase && artRig.screen && artRig.screen.material && artRig.screen.material.color) {
-          artRig.screen.material.color.copy(screenBase).multiplyScalar(0.22 + 0.78 * (1 - level));
+          artRig.screen.material.color.copy(screenBase).multiplyScalar(0.22 + 0.78 * (1 - house));
         }
       },
       onOpen() {
@@ -4970,7 +4974,10 @@ async function buildScene(data, arrange) {
   parkFresh = null;
   await shown();
   const visitorMat = new THREE.MeshBasicMaterial({ vertexColors: true, color: 0xffffff });
-  attachSun(visitorMat, sunShared, sunRoles.body);
+  // 这身衣服和厅里的家具用法不一样：全馆的人物共用这一份材质，站在广场、别的厅里的
+  // 人也穿着它。所以场灯只按厅的盒子压（`dimInside`），出了盒子一点不暗；幕布反光
+  // 本来就在盒子里才算，给它和地面同一份份量，坐进厅里看片时身上也有一层。
+  attachSun(visitorMat, sunShared, sunRoles.body, { dim: hallDim, dimInside: true, screenK: screenWash });
   const visitorShadow = softShadowMaterial(0.5);
   selfVisitor = createVisitor(visitorMat, visitorShadow);
   selfVisitor.group.visible = false;

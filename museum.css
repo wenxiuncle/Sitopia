@@ -14,10 +14,20 @@ html, body {
   width: 100%;
   height: 100%;
   cursor: auto;
+  /* 逼画布单独合成一层：幕布那块「洞」靠的是"画布透明、底下的嵌播器透出来"。不单独成层，
+     有的浏览器会把 iframe 那一层排到画布前面，视频就整块不见了。真遇到画布发糊再删这行。 */
+  will-change: transform;
 }
 
 #view:focus {
   outline: none;
+}
+
+/* 画布和幕布那一层要分先后：屏幕画面是画布底下的一层 DOM（#screen-mount，负 z-index）。
+   把 body 变成层叠上下文，那一层才压在页面底色之上、画布之下；不这么做它会掉到 body
+   自己的背景后面，视频就露出不来了。它只管层叠，不影响 fixed 的定位参照。 */
+body {
+  isolation: isolate;
 }
 
 #boot {
@@ -2092,11 +2102,22 @@ body.touch-play .gate-foot-touch { display: flex; }
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  /* 整页盖住画布。楼层字、说明卡和电梯提示是 z-index 3，播视频时留在画面上面。 */
-  z-index: 2;
+  /* 压在画布底下：幕布画面和嵌播器都在画布后面，画布只在幕布那块「洞」里透明，
+     视频才透得出来（洞在 `js/meshes.js` 的 `art-screen-hole`）。楼层字、说明卡和
+     电梯提示仍是 z-index 3 以上，照旧留在这两层上面。 */
+  z-index: -1;
 }
 
 #screen-mount[hidden] { display: none; }
+
+/* 手机：幕布上的画面得能用手指点。iOS 的自动播放规矩只认「嵌播器自己页面里」的那一次
+   点按，父页面的播放键、在手势里换 src 都不算数，B 站和 YouTube 就停在封面那个播放键上。
+   所以手机开演时给这一层加 `.live`（`js/arthall.js` 的 liveMount）：抬到画布上面，
+   画面矩形接住手指，播放器自己的播放键和声音开关才点得到。画面以外仍是画布，拖动看
+   四周不受影响。那圈 10px 垫底的黑边只在画布底下有意义，抬上来就得摘掉。 */
+#screen-mount.live { z-index: 2; }
+#screen-mount.live #screen-plane { box-shadow: none; }
+#screen-mount.live #screen-frame { pointer-events: auto; }
 
 #screen-view {
   position: absolute;
@@ -2115,6 +2136,9 @@ body.touch-play .gate-foot-touch { display: flex; }
   transform-style: preserve-3d;
   pointer-events: none;
   background: #07080c;
+  /* 幕布那块「洞」和画面矩形严丝合缝，这一圈理论上永远露不出来；留着是给浏览器把 CSS3D
+     矩阵取整时可能差的那一个像素垫底，不然边缘会漏出一条页面底色。 */
+  box-shadow: 0 0 0 10px #07080c;
 }
 
 #screen-frame,
@@ -2133,6 +2157,73 @@ body.touch-play .gate-foot-touch { display: flex; }
 }
 
 #screen-frame { background: #07080c; }
+
+/* 暂停时 B 站那条要把播放器整个重装一遍，一秒多里播放器自己是全黑的。
+   这层盖在上面：半透明黑打底、当秒的秒数、一条来回扫的细线，读起来像「停在这一秒」。
+   换 src 之前就亮起来，iframe 的 load 一到就淡出，画面接上时是渐变不是硬切。 */
+#screen-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  background: radial-gradient(118% 92% at 50% 46%, rgba(22, 24, 31, 0.46), rgba(6, 7, 11, 0.8));
+  color: var(--mu-cream-hi);
+  opacity: 1;
+  transition: opacity 260ms ease;
+  pointer-events: none;
+}
+
+#screen-veil[hidden] { display: none; }
+
+#screen-veil-time {
+  font-size: 42px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.03em;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 16px rgba(0, 0, 0, 0.6);
+}
+
+#screen-veil-hint {
+  font-size: 13px;
+  letter-spacing: 0.2em;
+  color: rgba(247, 238, 220, 0.7);
+}
+
+#screen-veil-bar {
+  position: relative;
+  width: 104px;
+  height: 2px;
+  margin-top: 3px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: rgba(247, 238, 220, 0.14);
+}
+
+#screen-veil-bar::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 38%;
+  border-radius: inherit;
+  background: rgba(247, 238, 220, 0.7);
+  animation: screen-veil-sweep 1080ms ease-in-out infinite;
+}
+
+@keyframes screen-veil-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(263%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #screen-veil-bar::after { animation: none; }
+}
 
 #screen-plane [hidden] { display: none; }
 
@@ -2153,6 +2244,18 @@ body.touch-play .gate-foot-touch { display: flex; }
 
 #screen-gate h2 { margin: 0 0 8px; font-size: 22px; }
 #screen-lead { margin: 0 0 14px; color: #3d3935; font-size: 14px; }
+/* 手机上才说的一句：为什么要亲手点画面里那个播放键。桌面自动就播，说了反而奇怪。 */
+#screen-tap-hint { display: none; }
+body.touch-play #screen-tap-hint {
+  display: block;
+  margin: 0 0 14px;
+  padding: 8px 10px;
+  border-left: 2px solid #2c2926;
+  background: rgba(44, 41, 38, 0.05);
+  color: #3d3935;
+  font-size: 13px;
+  line-height: 1.55;
+}
 #screen-url {
   box-sizing: border-box;
   width: 100%;

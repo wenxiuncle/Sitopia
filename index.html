@@ -328,12 +328,18 @@
       <div id="screen-plane">
         <iframe id="screen-frame" title="趣站放映厅画面" referrerpolicy="unsafe-url" allow="autoplay; fullscreen; encrypted-media"></iframe>
         <video id="screen-video" playsinline referrerpolicy="no-referrer" hidden></video>
+        <div id="screen-veil" hidden>
+          <span id="screen-veil-time">0:00</span>
+          <span id="screen-veil-hint">已暂停</span>
+          <i id="screen-veil-bar"></i>
+        </div>
       </div>
     </div>
   </div>
   <aside id="screen-gate" hidden>
     <h2>趣站放映厅</h2>
     <p id="screen-lead">点击播放即可观看趣站短视频！你也可以自己粘贴B站或Youtube视频链接，一行一条，上一首和下一首在这组里换。</p>
+    <p id="screen-tap-hint">手机浏览器不让网页自己出声，所以画面会停在封面上：点一下幕布画面里那个播放键，片子就开演（声音也是点这一下才放开）。</p>
     <form id="screen-form">
       <textarea id="screen-url" rows="4" autocomplete="off" placeholder="https://www.bilibili.com/video/BV...&#10;https://www.youtube.com/watch?v=..."></textarea>
       <p id="screen-error" hidden></p>
