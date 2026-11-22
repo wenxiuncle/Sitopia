@@ -74,10 +74,15 @@ function parseYouTube(raw) {
 function parseLine(raw) {
   const text = firstUrl(raw);
   if (!text) return null;
+  // 原来那枚链接留一份：手机上的 B 站兜底按钮要照着它开新标签。
+  const keep = (item) => {
+    if (item && !item.error && !item.url) item.url = text;
+    return item;
+  };
   if (/bilibili\.com|b23\.tv/i.test(text) || /BV[0-9A-Za-z]{6,}/.test(text) || /(?:^|[/])av\d+/i.test(text) || /aid=\d+/i.test(text)) {
-    return parseBili(text);
+    return keep(parseBili(text));
   }
-  if (/youtube\.com|youtu\.be/i.test(text)) return parseYouTube(text);
+  if (/youtube\.com|youtu\.be/i.test(text)) return keep(parseYouTube(text));
   return { error: "认不出这条链接。请贴 B 站或 YouTube 的视频地址。" };
 }
 
@@ -417,6 +422,8 @@ export function createArtHall(art, screenMesh, hooks) {
   const form = document.getElementById("screen-form");
   const input = document.getElementById("screen-url");
   const error = document.getElementById("screen-error");
+  const biliFallback = document.getElementById("screen-bili-fallback");
+  const biliLink = document.getElementById("screen-bili-link");
   const nowEl = document.getElementById("screen-now");
   const timeEl = document.getElementById("screen-time");
   const durEl = document.getElementById("screen-dur");
@@ -576,6 +583,22 @@ export function createArtHall(art, screenMesh, hooks) {
     const live = !!on && touchScreen();
     if (mount) mount.classList.toggle("live", live);
     flatPicture = live;
+  }
+
+  // 手机上的 B 站兜底：iOS Safari 里 B 站嵌播器只翻出一页「非常抱歉」，
+  // 而同一支片子在 Safari 里直接打开是好的——所以在手机上给一个直达按钮，
+  // 片子是 B 站的就亮出来，YouTube 的不亮（那个在这儿能播）。
+  // 桌面不显示：桌面嵌播器本来就能播。
+  function refreshFallback() {
+    if (!biliFallback) return;
+    const item = playlist[index];
+    const href = !item ? "" : (item.url || (item.bvid ? "https://www.bilibili.com/video/" + item.bvid + "/" : ""));
+    const show = touchScreen() && mode !== "idle" && !!item && item.platform === "bili" && !!href;
+    if (show && biliLink) {
+      biliLink.href = href;
+      biliLink.textContent = "在 B 站里打开这支片";
+    }
+    biliFallback.hidden = !show;
   }
 
   function hideMount() {
@@ -1243,6 +1266,7 @@ export function createArtHall(art, screenMesh, hooks) {
     silenceBus();
     mode = "iframe";
     if (insideNow) mountIframe(0);
+    refreshFallback();
     paintProgress();
     if (item.platform !== "bili") return;
     fetchBiliDuration(item).then((seconds) => {
@@ -1399,6 +1423,7 @@ export function createArtHall(art, screenMesh, hooks) {
     mode = "idle";
     paused = false;
     tryingVideo = false;
+    refreshFallback();
     resumeSec = 0;
     stamp = 0;
     duration = 0;
@@ -1421,6 +1446,7 @@ export function createArtHall(art, screenMesh, hooks) {
     gate.hidden = false;
     fail("");
     paintProgress();
+    refreshFallback();
     if (hooks && hooks.releaseLook) hooks.releaseLook();
     if (input) {
       try { input.focus({ preventScroll: true }); }

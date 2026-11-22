@@ -2256,6 +2256,23 @@ body.touch-play #screen-tap-hint {
   font-size: 13px;
   line-height: 1.55;
 }
+/* 手机上的 B 站兜底：嵌播器在 iOS Safari 里打不开（B 站自己的播放器页用不了），给一条明路。 */
+#screen-bili-fallback { display: none; }
+body.touch-play #screen-bili-fallback:not([hidden]) {
+  display: block;
+  margin: 0 0 14px;
+}
+#screen-bili-link {
+  display: inline-block;
+  padding: 9px 14px;
+  border: 1px solid #2c2926;
+  background: #2c2926;
+  color: #f7f3ea;
+  font-size: 14px;
+  line-height: 1.2;
+  text-decoration: none;
+}
+#screen-bili-link:active { background: #45403a; }
 #screen-url {
   box-sizing: border-box;
   width: 100%;
