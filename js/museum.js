@@ -1382,12 +1382,12 @@ function syncPlanPeople() {
 function placeGuestbook() {
   if (!guestbook || guestbook.hidden) return;
   const gap = 16;
-  const dayBox = document.getElementById("day");
+  const placePill = document.getElementById("place");
   const chat = document.getElementById("chatter");
   const vh = window.innerHeight || 0;
   let top = 160;
-  if (dayBox) {
-    const box = dayBox.getBoundingClientRect();
+  if (placePill) {
+    const box = placePill.getBoundingClientRect();
     if (box.height > 0) top = Math.round(box.bottom + gap);
   }
   let bottom = 22 + gap;
@@ -5706,6 +5706,8 @@ function trackPictures() {
 for (let i = 0; i < DAYS.length; i++) {
   const button = document.createElement("button");
   button.type = "button";
+  // 菜单里的控件不走 Tab 序，跟其他按钮一致。
+  button.tabIndex = -1;
   button.textContent = DAYS[i].name;
   button.addEventListener("click", () => selectDay(i));
   dayNav.appendChild(button);

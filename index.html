@@ -117,11 +117,7 @@
   <div id="crosshair" hidden><span></span><span></span><span></span><span></span></div>
   <div id="hover" hidden></div>
   <header id="where" hidden>
-    <div id="where-top">
-      <strong>趣站博物馆</strong>
-      <div id="place">门厅</div>
-    </div>
-    <nav id="day"></nav>
+    <div id="place">门厅</div>
   </header>
   <p id="lift-hint" hidden></p>
   <div id="lower">
@@ -216,6 +212,7 @@
   </div>
   <div id="corner" hidden>
     <div id="corner-bar">
+      <span id="online-count" title="此刻同时在馆里的人数">连接中</span>
       <span id="lag" title="联机延迟：和大厅服务器一个来回的时间">延迟 —</span>
       <span id="fps">– 帧</span>
       <button id="drawer-toggle" type="button" aria-controls="drawer" aria-expanded="false" aria-label="导航"><span></span></button>
@@ -227,22 +224,24 @@
         </div>
         <div id="hud-row">
           <button id="lift-toggle" type="button" hidden aria-expanded="false" aria-controls="lift-pad">1F</button>
-          <button id="online" type="button" aria-expanded="false" aria-controls="roster">连接中</button>
         </div>
         <div id="lift-pad" hidden></div>
-        <div id="online-slot">
-          <aside id="roster" hidden>
-            <p class="menu-head">在线</p>
-            <ul id="people"></ul>
-            <p class="menu-head">聊天</p>
-            <ol id="chat-log"></ol>
-          </aside>
-        </div>
+      </div>
+      <div id="online-slot">
+        <aside id="roster" hidden>
+          <p class="menu-head">在线</p>
+          <ul id="people"></ul>
+          <p class="menu-head">聊天</p>
+          <ol id="chat-log"></ol>
+        </aside>
       </div>
       <aside id="drawer" aria-hidden="true" inert>
         <div class="drawer-body">
-          <div class="drawer-main">
-          <p class="menu-head">设置</p>
+          <div id="drawer-tabs" role="tablist" aria-label="菜单">
+            <button id="drawer-tab-settings" class="drawer-tab on" type="button" role="tab" aria-selected="true" aria-controls="drawer-pane-settings">设置</button>
+            <button id="drawer-tab-project" class="drawer-tab" type="button" role="tab" aria-selected="false" aria-controls="drawer-pane-project">项目</button>
+          </div>
+          <div class="drawer-main" id="drawer-pane-settings" role="tabpanel" aria-labelledby="drawer-tab-settings">
           <p class="drawer-label">聊天昵称</p>
           <form id="name-form">
             <input id="nav-name" maxlength="12" autocomplete="nickname" placeholder="怎么称呼你" aria-label="聊天昵称">
@@ -254,8 +253,8 @@
               显示地图
             </label>
             <label id="online-switch">
-              <input id="online-visible" type="checkbox">
-              显示在线人数
+              <input id="online-visible" type="checkbox" aria-controls="roster">
+              显示聊天记录
             </label>
             <label id="music-switch">
               <input id="music-on" type="checkbox" checked>
@@ -266,6 +265,8 @@
               单人模式
             </label>
           </div>
+          <p class="drawer-label" id="day-label">时辰</p>
+          <nav id="day" aria-labelledby="day-label"></nav>
           <p class="drawer-label" id="sort-label">展厅趣站排序</p>
           <div id="sort-switch" role="radiogroup" aria-labelledby="sort-label">
             <label>
@@ -295,11 +296,26 @@
             <li class="help-touch">左侧摇杆走动，滑动画面转视角，右下圆圈跳跃。圆圈旁的方块是当前能做的事</li>
           </ul>
           </div>
-          <div class="drawer-foot">
-          <p class="menu-head">项目</p>
+          <div class="drawer-foot" id="drawer-pane-project" role="tabpanel" aria-labelledby="drawer-tab-project" hidden>
+          <p class="drawer-label">项目地址</p>
           <p id="project-line"><a id="project-link" href="https://github.com/wenxiuncle/Sitopia" target="_blank" rel="noopener noreferrer">github.com/wenxiuncle/Sitopia</a></p>
           <p id="credit">Wenxi闻西 用❤️制作</p>
           <p id="music-credit">6首钢琴曲来自公有领域，风声、鸟叫、脚步和电梯是现场合成的。</p>
+          <p class="menu-head">更新日志</p>
+          <ul id="changelog">
+            <li><span class="log-date">2026-11-23</span>手机放映厅的画面压在幕布上、竖屏裁两侧，看视频不再整页重载；汉堡菜单分成「设置」「项目」两页，项目页加了项目地址和这份更新日志。</li>
+            <li><span class="log-date">2026-11-21</span>开始页重做成左侧渐变展签，进馆后卡片统一成半透明白卡；放映厅加盖二楼放映间，一束光从投光口打到幕布；宽窗口的横向视角封顶在 16:9。</li>
+            <li><span class="log-date">2026-11-20</span>B 站外链带上完整控件，改由本地服务代问单段视频；YouTube 收掉多余控件条；关掉页面再回来，从上次站的位置出生。</li>
+            <li><span class="log-date">2026-11-16</span>手机上可以用摇杆走动、滑动转视角，走近画框、电梯、机器人和放映厅时出现对应按钮；竖屏、转屏和准星对齐一并修好。</li>
+            <li><span class="log-date">2026-11-09</span>全站换上新 LOGO，补齐搜索引擎元信息；延迟读数改成按大厅往返计算。</li>
+            <li><span class="log-date">2026-10-26</span>数字艺术厅改成趣站放映厅：厅内加高、大屏放大、地面倒影与画面对齐；随后加上阶梯观影台，B 站外链播完自动接下一条；天棚有了射灯，可以走到座位坐下。</li>
+            <li><span class="log-date">2026-10-18</span>后台分成在线、来访、聊天、留言四栏；画框按原图完整放入；联机共用一台电梯；顶层加盖数字艺术厅，门帘隔开，北墙可贴 B 站和 YouTube 链接播放。</li>
+            <li><span class="log-date">2026-10-12</span>新访客先在远景里起名，再滑进广场；加载页改成全屏标题和进度。</li>
+            <li><span class="log-date">2026-10-11</span>一楼来了接待机器人，加上访客留言簿；展厅可按分类或时间排序；展厅里循环播放全部钢琴曲。</li>
+            <li><span class="log-date">2026-10-04</span>馆务后台：在线名单、人数上限、踢人、来访记录；画框每天自动抓取，可以抓取和重排。</li>
+            <li><span class="log-date">2026-10-03</span>馆内钢琴、单人模式；大门和欢迎卡就位；代码以 GPL-3.0 开源。</li>
+            <li><span class="log-date">2026-09-24</span>开馆：门厅、展厅、广场三层的 3D 博物馆，接上大厅聊天室；几天后展厅做成多层，能在「一起逛」里看见彼此。</li>
+          </ul>
           </div>
         </div>
       </aside>

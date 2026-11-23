@@ -937,14 +937,16 @@ body.dark-sky #fps { color: rgba(246, 241, 234, 0.86); }
   text-align: center;
 }
 
+/* 在线/聊天卡片和汉堡菜单并排；上下边由 #dock 的 stretch 拉齐。 */
 #online-slot {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  flex: 1 1 auto;
+  flex: none;
   min-height: 0;
   width: var(--map-w);
   max-width: 100%;
+  margin-left: 8px;
 }
 
 #online-slot:has(#roster[hidden]) { display: none; }
@@ -1105,10 +1107,9 @@ body.dark-sky #fps { color: rgba(246, 241, 234, 0.86); }
   scrollbar-width: thin;
 }
 
+/* 两块都是标签页的内容，紧跟在标签条下面排，不再往卡片底部推。 */
 .drawer-main,
 .drawer-foot { flex: none; }
-
-.drawer-foot { margin-top: auto; }
 
 #name-form {
   display: flex;
@@ -2518,62 +2519,57 @@ body.touch-play:has(#kick-gate:not([hidden])) #touch-pad { display: none; }
 /* ── 进馆之后的界面：跟开始页同一套米白展签、砖红按钮、草金细节 ── */
 html, body { --plate: rgba(255, 255, 255, 0.8); }
 
-/* 顶左：馆名做成一块挂在画面上的展签，跟汉堡菜单那张卡同一套底。 */
+/* 顶左：只留当前楼层，做成和右边延迟、帧数同一排的小胶囊。 */
 #where {
-  padding: 11px 16px 10px;
-  background: rgba(255, 255, 255, 0.8);
-  border: 1.5px solid rgba(255, 255, 255, 0.9);
-  border-left: 3px solid var(--mu-brick);
-  border-radius: 16px;
-  box-shadow: 0 6px 16px rgba(18, 26, 59, 0.12);
-  -webkit-backdrop-filter: blur(10px) saturate(1.25);
-  backdrop-filter: blur(10px) saturate(1.25);
+  top: max(18px, env(safe-area-inset-top, 0px) + 12px);
+  left: max(18px, env(safe-area-inset-left, 0px) + 12px);
+  height: 36px;
+  display: flex;
+  align-items: center;
 }
 
-/* 楼层写在馆名右边。 */
-#where-top {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  flex-wrap: wrap;
-}
+/* #where 自己带了 display，[hidden] 的 UA 规则压不住，得自己让路。 */
+#where[hidden] { display: none; }
 
 #where, #legend { text-shadow: none; }
 
 /* 白半透的卡底下有时是深色的墙，字下面补一圈白，跟羽毛球面板里的字一个处理。 */
-#where, #place, #online, #lift-toggle, #roster, #people li, #chat-log li,
+#lift-toggle, #roster, #people li, #chat-log li,
 .drawer-body .menu-head, .drawer-label, #help-keys li, #project-link,
 #credit, #music-credit {
   text-shadow: 0 0 10px rgba(255, 255, 255, 0.92);
 }
 #day button.on { text-shadow: none; }
 
-#where strong {
-  font-family: inherit;
-  font-size: 17px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  color: var(--mu-ink);
-}
-
 #place {
-  margin-top: 0;
-  font-size: 11.5px;
-  letter-spacing: 0.16em;
-  color: var(--mu-ink-soft);
+  margin: 0;
+  padding: 4px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: #fdf7ea;
+  background: rgba(51, 35, 28, 0.44);
+  border-radius: 999px;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
   white-space: nowrap;
 }
 
-#day { gap: 4px 6px; margin-top: 8px; max-width: 324px; }
+/* 时辰挪进汉堡菜单，摆在声音、单人模式下面。六个时辰排成一行，字号和胶囊都收小。 */
+#day { flex-wrap: nowrap; gap: 4px; margin: 2px 0 4px; max-width: 100%; }
 
 #day button {
-  padding: 3px 9px;
+  flex: 1 1 0;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 3px 2px;
   font-size: 12px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0;
   color: var(--mu-ink-soft);
   border: 1px solid transparent;
   border-radius: 999px;
   text-shadow: none;
+  white-space: nowrap;
   transition: background 0.16s ease, color 0.16s ease;
 }
 
@@ -2586,32 +2582,34 @@ html, body { --plate: rgba(255, 255, 255, 0.8); }
   text-shadow: none;
 }
 
-body.dark-sky #where strong,
-body.dark-sky #place { color: var(--mu-ink); text-shadow: none; }
+body.dark-sky #place { color: #fdf7ea; text-shadow: none; }
 body.dark-sky #day button { color: var(--mu-ink-soft); }
 body.dark-sky #day button.on { color: #fdf7ea; text-shadow: none; }
 
-/* 顶右：延迟、帧数、汉堡。 */
-#lag, #fps {
+/* 顶右：在线人数、延迟、帧数、汉堡。 */
+#online-count, #lag, #fps {
   padding: 4px 9px;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
   letter-spacing: 0.06em;
   color: #fdf7ea;
   background: rgba(51, 35, 28, 0.44);
   border-radius: 999px;
   backdrop-filter: blur(6px);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 #fps { min-width: 0; }
 
+body.dark-sky #online-count,
 body.dark-sky #lag,
 body.dark-sky #fps { color: #fdf7ea; }
 
 /* 卡片底照抄羽毛球首页「角色造型」那四块：blur(10px) saturate(1.25)、1.5px 白描边、16 圆角、
    脚下一点软影。那四块是压在米白面板上的 50% 白，透出来大约八成白；这边直接浮在楼里，
    所以底子给到 80%（0.7 时抽屉压在画框上，键位那几行会看不清）。 */
-#online, #lift-toggle, #map-card, #lift-pad, .drawer-body, #roster {
+#lift-toggle, #map-card, #lift-pad, .drawer-body, #roster {
   background: rgba(255, 255, 255, 0.8);
   border: 1.5px solid rgba(255, 255, 255, 0.9);
   border-radius: 16px;
@@ -2635,7 +2633,7 @@ body.dark-sky #fps { color: #fdf7ea; }
 
 #drawer-toggle[aria-expanded="true"] { color: var(--mu-brick); }
 
-#online, #lift-toggle {
+#lift-toggle {
   padding: 9px 8px;
   font-size: 12.5px;
   font-weight: 700;
@@ -2644,7 +2642,6 @@ body.dark-sky #fps { color: #fdf7ea; }
   color: var(--mu-ink);
 }
 
-#online[aria-expanded="true"],
 #lift-toggle[aria-expanded="true"],
 #drawer-toggle[aria-expanded="true"] {
   background: linear-gradient(178deg, #ac4a35, #8f3626 88%);
@@ -2661,12 +2658,54 @@ body.dark-sky #fps { color: #fdf7ea; }
 #dock, #rail { overflow: visible; }
 
 .drawer-body { padding: 18px 18px 16px; border-radius: 16px; }
+
+/* 抽屉里的次要文字（小标题、署名、未选中的标签）统一深一档，
+   取 --mu-ink-faint 和 --mu-ink-soft 的中间值，暖白卡上更好认。 */
+#drawer { --mu-ink-faint: #847262; }
+
+/* 抽屉顶上的两个标签：设置 / 项目，并排、可切换，默认停「设置」。 */
+#drawer-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 6px;
+  padding: 3px;
+  background: rgba(124, 71, 48, 0.08);
+  border-radius: 12px;
+}
+
+.drawer-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 6px 0;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: var(--mu-ink-faint);
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.drawer-tab:hover { color: var(--mu-ink); background: rgba(157, 64, 48, 0.07); }
+
+.drawer-tab.on {
+  color: var(--mu-cream-hi);
+  background: linear-gradient(178deg, #ac4a35, #8f3626 88%);
+  box-shadow: 0 4px 10px rgba(126, 48, 34, 0.22);
+}
+
+.drawer-tab:focus-visible { outline: 1px solid #2c2926; outline-offset: 2px; }
+
 #roster {
   padding: 12px 13px 16px;
   border-radius: 16px;
-  /* 在线名单按内容长，最多半屏：别让它从画面上方一直拉到画面底部。 */
-  flex: 0 0 auto;
-  max-height: min(56vh, 520px);
+  /* 和汉堡菜单同高：上边贴住 #dock 顶，下边贴住 #corner 底。 */
+  flex: 1 1 auto;
+  max-height: none;
 }
 
 .menu-head {
@@ -2681,7 +2720,7 @@ body.dark-sky #fps { color: #fdf7ea; }
 }
 
 .drawer-label {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.14em;
   color: var(--mu-ink-faint);
@@ -2715,13 +2754,13 @@ body.dark-sky #fps { color: #fdf7ea; }
 }
 
 #map-switch, #online-switch, #music-switch, #solo-switch, #sort-switch label {
-  font-size: 12.5px;
+  font-size: 14px;
   color: var(--mu-ink-soft);
 }
 
 #help-keys li {
   margin-bottom: 6px;
-  font-size: 12.5px;
+  font-size: 14px;
   line-height: 1.7;
   color: var(--mu-ink-soft);
 }
@@ -2739,6 +2778,29 @@ body.dark-sky #fps { color: #fdf7ea; }
 
 #help-keys kbd { font-size: 11.5px; font-weight: 500; }
 #tab-hint kbd, #seat-hint kbd { font-size: 14px; }
+
+/* 项目页的更新日志：跟「操作说明」同一套字号和行距，日期压在前头当小标。 */
+#changelog {
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 0;
+}
+
+#changelog li {
+  margin-bottom: 8px;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--mu-ink-soft);
+}
+
+#changelog .log-date {
+  display: inline-block;
+  margin-right: 8px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--mu-brick);
+}
 
 #project-link { color: var(--mu-ink-soft); }
 #credit, #music-credit { color: var(--mu-ink-faint); }
@@ -2989,14 +3051,12 @@ body.dark-sky #tab-hint, body.dark-sky #seat-hint { color: var(--mu-ink); text-s
 }
 
 @media (max-width: 720px) {
-  /* 手机上右上角那块（延迟/帧/汉堡）把宽度吃到只剩一小条，展签得收窄，时辰换行摆，别钻到名单底下。 */
-  #where { padding: 9px 12px 8px; border-radius: 12px; max-width: 182px; }
-  /* 手机上一行摆不下馆名和楼层，楼层挪到馆名底下。 */
-  #where-top { flex-direction: column; align-items: flex-start; gap: 0; }
-  #day { flex-wrap: wrap; max-width: 100%; }
-  #where strong { font-size: 15.5px; }
-  #place { font-size: 11px; }
-  #day button { font-size: 11.5px; padding: 3px 8px; }
+  /* 手机上顶左的楼层和顶右那排都往画面边收，保持同一行；刘海屏照样让开。 */
+  #where {
+    top: calc(env(safe-area-inset-top, 0px) + 12px);
+    left: calc(env(safe-area-inset-left, 0px) + 12px);
+    height: 36px;
+  }
   #panel { padding: 22px 20px 16px; border-radius: 16px; }
   #boot { padding: 16px 18px 14px; border-radius: 16px; }
   #boot h2 { font-size: 19px; }

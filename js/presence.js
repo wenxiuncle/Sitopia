@@ -135,10 +135,14 @@ export function mountPresence(options) {
   const mapToggle = document.getElementById("map-visible");
   const onlineToggle = document.getElementById("online-visible");
   const soloToggle = document.getElementById("solo-mode");
-  const online = document.getElementById("online");
+  const online = document.getElementById("online-count");
   const rosterEl = document.getElementById("roster");
   const toggle = document.getElementById("drawer-toggle");
   const drawer = document.getElementById("drawer");
+  const drawerTabSettings = document.getElementById("drawer-tab-settings");
+  const drawerTabProject = document.getElementById("drawer-tab-project");
+  const drawerPaneSettings = document.getElementById("drawer-pane-settings");
+  const drawerPaneProject = document.getElementById("drawer-pane-project");
   const peopleEl = document.getElementById("people");
   const logEl = document.getElementById("chat-log");
   const chatterEl = document.getElementById("chatter");
@@ -1069,6 +1073,8 @@ export function mountPresence(options) {
       if (el && el.blur && (el === toggle || drawer.contains(el))) el.blur();
     }
     corner.classList.toggle("nav-open", open);
+    // 每次打开菜单都回到「设置」，不记上次停在哪一页。
+    if (open) setDrawerTab("settings");
     drawer.inert = !open;
     drawer.setAttribute("aria-hidden", open ? "false" : "true");
     toggle.setAttribute("aria-expanded", open ? "true" : "false");
@@ -1104,7 +1110,7 @@ export function mountPresence(options) {
 
   function setRoster(open) {
     rosterEl.hidden = !open;
-    online.setAttribute("aria-expanded", open ? "true" : "false");
+    if (onlineToggle) onlineToggle.checked = open;
   }
 
   function shelve() {
@@ -1161,13 +1167,12 @@ export function mountPresence(options) {
 
   function applyOnline(show) {
     showOnline = show;
-    online.hidden = !show;
-    if (onlineToggle) onlineToggle.checked = show;
-    if (!show) setRoster(false);
+    setRoster(show);
+    if (show && onExclusive) onExclusive("roster");
     try {
       localStorage.setItem(ONLINE_KEY, show ? "1" : "0");
     } catch {
-      /* 记不住就这次先按按钮上的来。 */
+      /* 记不住就这次先按勾选来。 */
     }
   }
 
@@ -1253,12 +1258,26 @@ export function mountPresence(options) {
     setDrawer(!corner.classList.contains("nav-open"));
   });
 
-  online.addEventListener("click", (event) => {
-    event.stopPropagation();
-    const opening = rosterEl.hidden;
-    if (opening && onExclusive) onExclusive("roster");
-    setRoster(opening);
-  });
+  // 抽屉顶上「设置」「项目」两个标签：并排、可切换，默认停「设置」。
+  // 只换内容，不落盘；每次打开菜单也回「设置」。
+  function setDrawerTab(name) {
+    if (!drawerTabSettings || !drawerTabProject || !drawerPaneSettings || !drawerPaneProject) return;
+    const project = name === "project";
+    drawerTabSettings.classList.toggle("on", !project);
+    drawerTabProject.classList.toggle("on", project);
+    drawerTabSettings.setAttribute("aria-selected", project ? "false" : "true");
+    drawerTabProject.setAttribute("aria-selected", project ? "true" : "false");
+    drawerPaneSettings.hidden = project;
+    drawerPaneProject.hidden = !project;
+    // 换页从顶上开始，上一页滚到一半的位置不会跟过来。
+    const body = drawer.querySelector(".drawer-body");
+    if (body) body.scrollTop = 0;
+  }
+
+  if (drawerTabSettings && drawerTabProject) {
+    drawerTabSettings.addEventListener("click", () => setDrawerTab("settings"));
+    drawerTabProject.addEventListener("click", () => setDrawerTab("project"));
+  }
 
   document.addEventListener("click", outboundLink);
   document.addEventListener("auxclick", outboundLink);
