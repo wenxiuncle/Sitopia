@@ -872,7 +872,9 @@ export function createArtHall(art, screenMesh, hooks) {
   // 手机：把画面摊成 2D 放到画布上面。3D 矩阵里的 iframe 点不着——父层是
   // pointer-events:none 又带着 preserve-3d，命中测试会跳过整个子树，手指落不到播放器里。
   // 摊平之后 view 是普通扁平上下文，plane 用带透视项的 matrix3d 就是一张真正的透视四边形：
-  // 四个角各归各位，右下角不再跟着视线漂。点按照样进得去（iOS 只认嵌播器里那一次点按）。
+  // 四个角各归各位，正好压在画布上那块「洞」（幕布画面矩形）的四个角上；不让它再缩进视口——
+  // 手机竖屏装不下整块幕布时就是裁掉两侧，画面与幕布始终严丝合缝，右下角也不再跟着视线漂。
+  // 点按照样进得去（iOS 只认嵌播器里那一次点按）。
   function presentFlat(camera) {
     let w = picture.w * pxPerM;
     let h = picture.h * pxPerM;
@@ -888,41 +890,16 @@ export function createArtHall(art, screenMesh, hooks) {
       flatV.project(camera);
       pts.push([(flatV.x * 0.5 + 0.5) * width, (-flatV.y * 0.5 + 0.5) * height]);
     }
-    // 手机竖屏比幕布窄得多：照原样投出来，画面左右各溢出一大截，播放器自己的
-    // 播放键、进度条正好落在屏幕外面，看得见也点不着。所以整块缩进视口，四边留一点空。
-    const margin = 10;
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minY = Infinity;
-    let maxY = -Infinity;
-    for (let i = 0; i < 4; i++) {
-      minX = Math.min(minX, pts[i][0]);
-      maxX = Math.max(maxX, pts[i][0]);
-      minY = Math.min(minY, pts[i][1]);
-      maxY = Math.max(maxY, pts[i][1]);
-    }
-    const fit = Math.min(
-      1,
-      (width - margin * 2) / Math.max(1, maxX - minX),
-      (height - margin * 2) / Math.max(1, maxY - minY),
-    );
-    if (fit < 1) {
-      const cx = (minX + maxX) / 2;
-      const cy = (minY + maxY) / 2;
-      for (let i = 0; i < 4; i++) {
-        pts[i][0] = cx + (pts[i][0] - cx) * fit;
-        pts[i][1] = cy + (pts[i][1] - cy) * fit;
-      }
-    }
     // 单位方块 → 四角的射影映射：x = (a11 u + a21 v + a31) / (s u + t v + 1)。
     // 前两个角定 a11/a12；第三、四个角联立解 s、t，解出来八个系数就齐了。
     const p0 = pts[0];
     const p1 = pts[1];
     const p2 = pts[2];
     const p3 = pts[3];
-    // 元素尺寸：幕布在屏幕上就 600 多像素宽，元素却按 100px/米 摆成 2133px，
-    // 缩放下来播放器自己的播放键只剩十来个像素，手指够不着。摊平的头一帧把元素改成
-    // 屏幕上的实际大小（1:1），播放器按真机尺寸排版，播放键、进度条都是正常大小。
+    // 元素尺寸：元素按 100px/米 摆是 2133px 宽，缩放下来播放器自己的播放键只剩十来个
+    // 像素，手指够不着。摊平的头一帧把元素改成四角在屏幕上的实际大小（1:1），播放器按
+    // 真机尺寸排版，播放键、进度条都是正常大小。手机竖屏整块幕布比视口宽，元素跟着
+    // 变宽，超出的两侧裁在视口外——画面中心（播放键）始终在视口里。
     if (!flatSized) {
       flatSized = true;
       const qw = Math.round(Math.max(
