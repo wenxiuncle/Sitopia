@@ -128,6 +128,8 @@ function youtubeSrc(parsed, seconds, muted, still) {
   const ctrl = touch ? "&controls=1&fs=0" : "&controls=0&fs=0&disablekb=1";
   return "https://www.youtube.com/embed/" + encodeURIComponent(parsed.id) +
     "?autoplay=" + (still || touch ? "0" : "1") + "&rel=0&playsinline=1&enablejsapi=1" + origin + "&start=" + t +
+    // cc_load_policy=0 只是老参数的壳：2026-11 实测嵌播器照样把字幕打开，
+    // 真正关掉要在挂上播放器以后发 setOption（见 pushFrameCaptions）。
     ctrl + "&modestbranding=1&iv_load_policy=3&cc_load_policy=0" +
     (muted ? "&mute=1" : "");
 }
@@ -411,6 +413,30 @@ async function corsOk(url) {
   }
 }
 
+// 幕布上的颗粒贴图（`museum.css` 的 `#screen-grain`）：128×128，一半像素往白、一半往黑，
+// alpha 压在 8–36（均值约 8.6%）。不落成静态文件——一张几十 KB 的噪点图进仓库、进部署清单，
+// 只为铺满屏一层 3% 的绒面不值；开厅时现搓一张，几十毫秒。常数想调也就在这几行里。
+// 别换成 SVG feTurbulence 或别的滤镜：那要每帧重算，`交接.md` 的流畅合同就破了。
+function grainTile() {
+  const size = 128;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return "";
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+  for (let i = 0; i < data.length; i += 4) {
+    const v = Math.random() < 0.5 ? 255 : 0;
+    data[i] = v;
+    data[i + 1] = v;
+    data[i + 2] = v;
+    data[i + 3] = 7 + Math.random() * 21;
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas.toDataURL("image/png");
+}
+
 export function createArtHall(art, screenMesh, hooks) {
   const mount = document.getElementById("screen-mount");
   const view = document.getElementById("screen-view");
@@ -427,6 +453,18 @@ export function createArtHall(art, screenMesh, hooks) {
   const timeEl = document.getElementById("screen-time");
   const durEl = document.getElementById("screen-dur");
   const seek = document.getElementById("screen-seek");
+  // 幕布上那两层「像投上去的」：暗角那层只吃 CSS；颗粒这层要一张贴图，现搓一次挂上去。
+  // `?grain=0` 不给贴图、改挂 `#screen-mount.no-grain`，两层的样式一起关掉，方便对照。
+  // 探针页 `.backup/probe/hall.html` 里没有这个节点，判空。
+  const grain = document.getElementById("screen-grain");
+  if (grain) {
+    if (new URLSearchParams(location.search).get("grain") === "0") {
+      if (mount) mount.classList.add("no-grain");
+    } else {
+      const tile = grainTile();
+      if (tile) grain.style.backgroundImage = "url(" + tile + ")";
+    }
+  }
   const anchor = new THREE.Object3D();
   const screen = art.screen;
   const pxPerM = 100;
@@ -541,6 +579,10 @@ export function createArtHall(art, screenMesh, hooks) {
   // 上一帧已经写进总增益的电平。每帧都取消再预约会把滑块拧回去。
   let heard = null;
   let volumeTimer = 0;
+  // 字幕默认关。嵌播器不认 cc_load_policy=0，只能挂上以后发指令；指令又要等播放器装配完才收，
+  // 所以和音量一样隔一会儿重发几遍。装一次只关一次：用户自己在画面里点开字幕，不抢回来。
+  let captionTimer = 0;
+  let captionsSettled = false;
   // 嵌播器的暂停：YouTube 有官方 IFrame API，发 pauseVideo 就真停在那一帧；
   // B 站嵌播器不给父页面暂停接口，停不住，只能换一个 autoplay=0 的播放器重新装一次，
   // 让它自己停在当前这一秒（`mountFrameStill`）。frameStill 标记幕布上挂的是不是这种「停住帧」。
@@ -671,6 +713,8 @@ export function createArtHall(art, screenMesh, hooks) {
 
   function clearIframe() {
     clearVolumeTimer();
+    clearCaptionTimer();
+    captionsSettled = false;
     ignoreEnd = true;
     liveMount(false);
     if (frame && frame.getAttribute("src")) frame.removeAttribute("src");
@@ -852,6 +896,36 @@ export function createArtHall(art, screenMesh, hooks) {
       if (n < 5) volumeTimer = setTimeout(kick, 350 * n);
     };
     volumeTimer = setTimeout(kick, 350);
+  }
+
+  function clearCaptionTimer() {
+    if (!captionTimer) return;
+    clearTimeout(captionTimer);
+    captionTimer = 0;
+  }
+
+  // setOption("captions","track",{}) 是把字幕关掉；setOption 带 languageCode 才是选轨。
+  // 只对 YouTube 发，B 站播放器没有这套消息。
+  function pushFrameCaptions() {
+    if (mode !== "iframe" || !frame || frame.hidden) return;
+    const item = currentItem();
+    if (!item || item.platform !== "youtube") return;
+    postFrameCommand("setOption", ["captions", "track", {}]);
+  }
+
+  function scheduleFrameCaptions() {
+    clearCaptionTimer();
+    captionsSettled = false;
+    pushFrameCaptions();
+    let n = 0;
+    const kick = () => {
+      captionTimer = 0;
+      if (mode !== "iframe") return;
+      pushFrameCaptions();
+      n += 1;
+      if (n < 6) captionTimer = setTimeout(kick, 400 + 250 * n);
+    };
+    captionTimer = setTimeout(kick, 400);
   }
 
   // 天棚比半层高。脚在厅内竖向范围里就算这一层，不能四舍五入到不存在的上一层。
@@ -1094,6 +1168,7 @@ export function createArtHall(art, screenMesh, hooks) {
     frame.src = frameSrc(item, t, false);
     stamp = performance.now() - t * 1000;
     scheduleFrameVolume();
+    scheduleFrameCaptions();
     // 嵌播拿不到画面比例，按 16:9 铺满。B 站和 YouTube 的播放器本身就是 16:9。
     applyAspect(16 / 9);
     showMount();
@@ -1122,6 +1197,7 @@ export function createArtHall(art, screenMesh, hooks) {
       if (swapped || gen !== veilGen || !frame) return;
       swapped = true;
       frame.src = frameSrc(item, t, false, true);
+      scheduleFrameCaptions();
       frame.addEventListener("load", () => {
         if (gen !== veilGen) return;
         // load 只说明文档到了，播放器还要再装配一会儿才有画面。
@@ -1583,7 +1659,15 @@ export function createArtHall(art, screenMesh, hooks) {
           ? data.info.playerState
           : NaN;
       const state = Number(raw);
-      if (Number.isFinite(state)) frameState = state;
+      if (Number.isFinite(state)) {
+        // 触屏上要用户亲手点播放键才起播，字幕可能到这一刻才被播放器按默认打开；
+        // 起播补关一次。只补这一次，之后用户自己点开的字幕不再抢。
+        if (state === 1 && !captionsSettled) {
+          captionsSettled = true;
+          pushFrameCaptions();
+        }
+        frameState = state;
+      }
     }
     if (!playerEnded(event.data)) return;
     // 墙钟还没靠近结尾时，B 站偶发的结束信号不算数，避免正片被提前收掉。
