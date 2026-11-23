@@ -2119,6 +2119,20 @@ body.touch-play .gate-foot-touch { display: flex; }
 #screen-mount.live #screen-plane { box-shadow: none; }
 #screen-mount.live #screen-frame { pointer-events: auto; }
 
+/* 看片时（`body.watching`，只有手机上挂片源才有）画面铺满整块屏幕，右上角 HUD 的几个
+   容器盒子虽然透明，但仍是命中目标：`#rail` 宽 168px 通高、`#day` 的楼层条一整块、`#dock`
+   同理。手指落在这些空白处就被它们吃掉，传不到底下的播放器——「有时点不到视频里的播放键」
+   就是这么来的。容器放行，真按钮照旧能点；画面以外的拖动、转视角不受影响。 */
+body.watching #corner,
+body.watching #dock,
+body.watching #rail,
+body.watching #where,
+body.watching #day { pointer-events: none; }
+body.watching #corner button,
+body.watching #corner a,
+body.watching #corner input,
+body.watching #day button { pointer-events: auto; }
+
 #screen-view {
   position: absolute;
   inset: 0;

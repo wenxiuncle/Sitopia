@@ -116,14 +116,19 @@ function biliSrc(parsed, seconds, muted, still) {
 // 右下"更多视频"卡片。controls=0 收掉底部那条和中间的大播放键（modestbranding/iv_load_policy/
 // fs/disablekb 是同一时期的老参数，留着重在语义完整）；顶部标题条、分享键、更多视频卡片是
 // 嵌播器自己的信息层，官方没有对应参数（showinfo 2018 年就失效了），起播后三五秒自行淡出。
+// 控件不能收：controls=0 连中间那个大播放键一起收掉，起播被浏览器拦下时画面就停在封面上，
+// 手指点了没反应——手机上报的「点播放无效」就是这个。桌面照旧收掉（自动播，用不上控件），
+// 触屏上留着原生控件：先在封面上点那个大播放键起播，播起来之后控件自己淡出。
 function youtubeSrc(parsed, seconds, muted, still) {
   const t = Math.max(0, Math.floor(seconds || parsed.start || 0));
   const origin = location.origin && location.origin !== "null"
     ? "&origin=" + encodeURIComponent(location.origin)
     : "";
+  const touch = touchScreen();
+  const ctrl = touch ? "&controls=1&fs=0" : "&controls=0&fs=0&disablekb=1";
   return "https://www.youtube.com/embed/" + encodeURIComponent(parsed.id) +
-    "?autoplay=" + (still ? "0" : "1") + "&rel=0&playsinline=1&enablejsapi=1" + origin + "&start=" + t +
-    "&controls=0&modestbranding=1&iv_load_policy=3&fs=0&disablekb=1&cc_load_policy=0" +
+    "?autoplay=" + (still || touch ? "0" : "1") + "&rel=0&playsinline=1&enablejsapi=1" + origin + "&start=" + t +
+    ctrl + "&modestbranding=1&iv_load_policy=3&cc_load_policy=0" +
     (muted ? "&mute=1" : "");
 }
 
@@ -578,6 +583,11 @@ export function createArtHall(art, screenMesh, hooks) {
   function liveMount(on) {
     const live = !!on && touchScreen();
     if (mount) mount.classList.toggle("live", live);
+    // 看片时画面摊满整块屏幕，右上角那几块 HUD 的「空盒子」（`#rail` 有 168px 宽、通高，
+    // `#day` 的楼层条也有一整块）照样算命中目标，手指落在盒子空白处就传给它们、传不到
+    // 播放器上——手机上报的「有时点不到视频里的播放键」就是它。只在看片时给 body 挂个
+    // `watching`，CSS 把这些容器放行，里面的按钮仍然能点。
+    if (document.body) document.body.classList.toggle("watching", live);
     flatPicture = live;
     // 换了一支片（或重挂同一支）就重新按屏幕大小摆一次元素尺寸。
     if (live) flatSized = false;
@@ -889,6 +899,19 @@ export function createArtHall(art, screenMesh, hooks) {
       if (flatView.z > -0.2) return false;
       flatV.project(camera);
       pts.push([(flatV.x * 0.5 + 0.5) * width, (-flatV.y * 0.5 + 0.5) * height]);
+    }
+    // 洞和画面矩形一样大，四角正好压上去时，斜边那半像素的采样会把底下的白板透出来，
+    // 看着就是视频四周一圈白线。四个角沿「画面中心 → 角」的方向各推出去 2px，画面压过
+    // 板边一点点，白线就没了；2px 在整块幕布上肉眼看不出差别。
+    const midX = (pts[0][0] + pts[1][0] + pts[2][0] + pts[3][0]) / 4;
+    const midY = (pts[0][1] + pts[1][1] + pts[2][1] + pts[3][1]) / 4;
+    for (let i = 0; i < 4; i++) {
+      const dx = pts[i][0] - midX;
+      const dy = pts[i][1] - midY;
+      const len = Math.hypot(dx, dy);
+      if (len < 1) continue;
+      pts[i][0] += (dx / len) * 2;
+      pts[i][1] += (dy / len) * 2;
     }
     // 单位方块 → 四角的射影映射：x = (a11 u + a21 v + a31) / (s u + t v + 1)。
     // 前两个角定 a11/a12；第三、四个角联立解 s、t，解出来八个系数就齐了。
