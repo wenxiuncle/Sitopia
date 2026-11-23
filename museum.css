@@ -2173,6 +2173,28 @@ body.watching #day button { pointer-events: auto; }
 
 #screen-frame { background: #07080c; }
 
+/* 桌面 B 站嵌播器带 ctrl=0 时，常规控件收了，但它自己另画一条 2px 的
+   .bpx-player-shadow-progress-area（贴 iframe 最底、颜色 #00a1d6）。B 站没有参数关它，
+   父页又进不去跨域 iframe，只能在画面最下沿压一条 3px 的幕布同色黑边：
+   2px 条 + 1px 抗锯齿，颜色和 `#screen-plane`、外圈 10px 黑边一致，看着就是幕布下沿。
+   只在 player.bilibili.com 且 URL 带 ctrl=0 时显示；直链 <video> 和触屏完整控件都不盖，
+   因为那两路本来就没有这条 shadow 进度条。 */
+#screen-bar-mask {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: #07080c;
+  pointer-events: none;
+  z-index: 0;
+}
+
+#screen-frame:not([hidden])[src*="player.bilibili.com"][src*="ctrl=0"] ~ #screen-bar-mask {
+  display: block;
+}
+
 /* 暂停时 B 站那条要把播放器整个重装一遍，一秒多里播放器自己是全黑的。
    这层盖在上面：半透明黑打底、当秒的秒数、一条来回扫的细线，读起来像「停在这一秒」。
    换 src 之前就亮起来，iframe 的 load 一到就淡出，画面接上时是渐变不是硬切。 */

@@ -96,7 +96,21 @@ const GRAVITY = 18;
 const MAX_STEP = 0.05;
 // 抬头低头的上限。第一视角转视角与「上次站的位置」共用这一个值。
 const PITCH_MAX = 1.15;
+// 自由飞行只在开发机上开：线上地址不认 ?fly=1，也不认 G 键。
+// 判断本机用 loopback 主机名，不用 UA——部署出去的代码里这段入口是关着的。
 const params = new URLSearchParams(location.search);
+const LOCAL_ONLY =
+  location.protocol === "file:" ||
+  location.hostname === "localhost" ||
+  location.hostname === "127.0.0.1" ||
+  location.hostname === "0.0.0.0" ||
+  location.hostname === "::1" ||
+  location.hostname === "[::1]";
+const FLY_SPEED = 9;
+const FLY_SPRINT = 30;
+const FLY_ACCEL = 9;
+// 飞行时俯仰放宽到接近垂直，才能从楼顶往下看整馆。
+const FLY_PITCH = 1.5;
 // 「上次站的位置」只记在本机浏览器里，和昵称、排序这些本机状态放在一起。
 const POSE_KEY = "quzhan-museum-pose";
 // 这些参数是拿来看某一处画面的调试机位：它们摆出来的机位既不存档，也不从存档出生。
@@ -107,7 +121,8 @@ const directPose =
   params.has("z") ||
   params.has("y") ||
   params.has("yaw") ||
-  params.has("car");
+  params.has("car") ||
+  (LOCAL_ONLY && params.has("fly"));
 
 const view = document.getElementById("view");
 const loading = document.getElementById("loading");
@@ -287,6 +302,23 @@ let thirdPerson = false;
 let orbiting = false;
 let orbitYaw = 0;
 let orbitPitch = 0;
+// 自由飞行：镜头独立于玩家走位，px/py/pz 不动。
+// 联机仍按地面上的玩家位置同步，别人看不到悬空；退出时相机回到人头。
+const fly = {
+  on: false,
+  x: 0,
+  y: 0,
+  z: 0,
+  vx: 0,
+  vy: 0,
+  vz: 0,
+  yaw: 0,
+  pitch: 0,
+  wasThird: false,
+  playerYaw: 0,
+  playerPitch: 0,
+};
+let flyBoot = LOCAL_ONLY && params.has("fly");
 let lookReleasedByPage = false;
 let blurUnlock = false;
 const bodyLook = new THREE.PerspectiveCamera();
@@ -1942,7 +1974,7 @@ function pickFrame() {
   const oy = camera.position.y;
   const oz = camera.position.z;
   const minT = lookMin();
-  const floor = playerFloor();
+  const floor = viewFloor();
   let best = -1;
   let bestT = 7;
   const frames = built.frames;
@@ -1996,6 +2028,13 @@ function paintLegend(names) {
 }
 
 function updatePlace() {
+  if (fly.on) {
+    if (place.textContent !== "飞行模式") {
+      place.textContent = "飞行模式";
+      paintLegend(null);
+    }
+    return;
+  }
   const zone = zoneAt(px, pz, built.zones, py);
   const name = zone ? zone.name : "馆内";
   if (place.textContent !== name) {
@@ -2008,6 +2047,15 @@ let hoverClock = 0;
 
 function playerFloor() {
   let floor = Math.round(py / STORY);
+  if (floor < 0) floor = 0;
+  if (built && floor >= built.floors) floor = built.floors - 1;
+  return floor;
+}
+
+// 图集和取景按镜头所在层选；飞行时人还站在原处，不能拿 playerFloor。
+function viewFloor() {
+  const feet = fly.on ? fly.y - EYE : py;
+  let floor = Math.round(feet / STORY);
   if (floor < 0) floor = 0;
   if (built && floor >= built.floors) floor = built.floors - 1;
   return floor;
@@ -2384,7 +2432,8 @@ function crossingLiftDoor() {
 function syncLiftHint() {
   if (!liftHint) return;
   let text = "";
-  if (hoverIndex < 0 && (insideLift() || crossingLiftDoor())) text = "按 E 开门\n按 F 选层";
+  if (fly.on) text = "WASD 平移 · Space 升 · C 降 · Shift 加速 · G 退出飞行";
+  else if (hoverIndex < 0 && (insideLift() || crossingLiftDoor())) text = "按 E 开门\n按 F 选层";
   else if (hoverIndex < 0 && atLiftDoor()) text = "按 E 叫电梯";
   if (!text) {
     liftHint.hidden = true;
@@ -2421,6 +2470,12 @@ function poseSelf(pulled) {
 }
 
 function placeCamera() {
+  if (fly.on) {
+    camera.position.set(fly.x, fly.y, fly.z);
+    camera.rotation.set(fly.pitch, fly.yaw, 0);
+    if (selfVisitor) selfVisitor.group.visible = false;
+    return;
+  }
   const eyeY = py + eyeLift + eyeBob;
   const aimY = py + eyeLift * 0.7;
   if (thirdPerson && orbiting) {
@@ -2448,6 +2503,115 @@ function placeCamera() {
   if (insideLift()) top = Math.min(top, py + LIFT.cabH - 0.35);
   camera.position.set(pulled.x, Math.min(top, Math.max(py + 0.28, pulled.y)), pulled.z);
   poseSelf(pulled);
+}
+
+// 进飞行时镜头从当前机位接着走，不改玩家站的地方。
+// 返回 false 表示现在不能进（起名卡还挂着、坐着、放映厅对话框开着、被踢了）。
+function beginFly() {
+  if (!LOCAL_ONLY || fly.on || !built || !hallReady) return false;
+  if (visitorOut || seatBusy() || insideLift()) return false;
+  if (artHall && artHall.dialogOpen()) return false;
+  const gate = document.getElementById("name-gate");
+  if (gate && !gate.hidden) return false;
+  endOrbit();
+  fly.wasThird = thirdPerson;
+  fly.playerYaw = camera.rotation.y;
+  fly.playerPitch = camera.rotation.x;
+  fly.x = camera.position.x;
+  fly.y = camera.position.y;
+  fly.z = camera.position.z;
+  fly.yaw = camera.rotation.y;
+  fly.pitch = Math.max(-FLY_PITCH, Math.min(FLY_PITCH, camera.rotation.x));
+  fly.vx = 0;
+  fly.vy = 0;
+  fly.vz = 0;
+  fly.on = true;
+  thirdPerson = false;
+  vx = 0;
+  vy = 0;
+  vz = 0;
+  airborne = false;
+  down.clear();
+  if (hoverIndex >= 0) setHover(-1);
+  if (hoverRobot) {
+    hoverRobot = false;
+    hoverEl.hidden = true;
+  }
+  if (screenHover) {
+    screenHover = false;
+    hoverEl.hidden = true;
+  }
+  if (seatHover) {
+    seatHover = false;
+    hoverEl.textContent = "";
+    hoverEl.hidden = true;
+  }
+  placeVideoHover(false);
+  syncTouchActions(false);
+  document.body.classList.add("flying");
+  if (selfVisitor) selfVisitor.group.visible = false;
+  return true;
+}
+
+function endFly() {
+  if (!fly.on) return;
+  fly.on = false;
+  document.body.classList.remove("flying");
+  // 退出时回到进飞行前的朝向和第三人称，人还在原来站的地方。
+  thirdPerson = fly.wasThird;
+  camera.rotation.set(fly.playerPitch, fly.playerYaw, 0);
+  camera.position.set(px, py + EYE, pz);
+  fly.vx = 0;
+  fly.vy = 0;
+  fly.vz = 0;
+  vx = 0;
+  vy = 0;
+  vz = 0;
+  airborne = false;
+  down.clear();
+}
+
+// WASD 沿镜头全 3D 方向平移，Space 升，C 降，Shift 加速。
+// 不做碰撞也不落地：这是看整馆用的机位，不是另一套走法。
+function flyMove(dt) {
+  camera.rotation.set(fly.pitch, fly.yaw, 0);
+  camera.updateMatrixWorld();
+  camera.getWorldDirection(fwd);
+  right.crossVectors(fwd, camera.up);
+  if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
+  else right.normalize();
+  let ix = 0;
+  let iy = 0;
+  let iz = 0;
+  if (down.has("KeyW") || down.has("ArrowUp")) { ix += fwd.x; iy += fwd.y; iz += fwd.z; }
+  if (down.has("KeyS") || down.has("ArrowDown")) { ix -= fwd.x; iy -= fwd.y; iz -= fwd.z; }
+  if (down.has("KeyD") || down.has("ArrowRight")) { ix += right.x; iz += right.z; }
+  if (down.has("KeyA") || down.has("ArrowLeft")) { ix -= right.x; iz -= right.z; }
+  if (down.has("Space")) iy += 1;
+  if (down.has("KeyC")) iy -= 1;
+  const len = Math.hypot(ix, iy, iz);
+  if (len > 1) {
+    ix /= len;
+    iy /= len;
+    iz /= len;
+  }
+  const speed = down.has("ShiftLeft") || down.has("ShiftRight") ? FLY_SPRINT : FLY_SPEED;
+  const rate = 1 - Math.exp(-dt * FLY_ACCEL);
+  fly.vx += (ix * speed - fly.vx) * rate;
+  fly.vy += (iy * speed - fly.vy) * rate;
+  fly.vz += (iz * speed - fly.vz) * rate;
+  fly.x += fly.vx * dt;
+  fly.y += fly.vy * dt;
+  fly.z += fly.vz * dt;
+  // 留一点余量：能贴地看，也别让人一按就掉进无限空处。
+  if (fly.y < -2) {
+    fly.y = -2;
+    if (fly.vy < 0) fly.vy = 0;
+  }
+  if (fly.y > 160) {
+    fly.y = 160;
+    if (fly.vy > 0) fly.vy = 0;
+  }
 }
 
 function footSurface() {
@@ -3035,6 +3199,13 @@ function advanceArtSeat(dt) {
 
 function applyLook(dx, dy) {
   if (corner.classList.contains("nav-open")) return;
+  if (fly.on) {
+    fly.yaw -= dx * 0.0022;
+    fly.pitch -= dy * 0.0022;
+    if (fly.pitch > FLY_PITCH) fly.pitch = FLY_PITCH;
+    if (fly.pitch < -FLY_PITCH) fly.pitch = -FLY_PITCH;
+    return;
+  }
   if (orbiting) {
     orbitYaw -= dx * 0.0022;
     orbitPitch -= dy * 0.0022;
@@ -3175,6 +3346,7 @@ function onTouchAction(id) {
 }
 
 function step(dt, now) {
+  if (flyBoot && built && hallReady && beginFly()) flyBoot = false;
   for (let f = 0; f < built.floors; f++) {
     const want = floorDoorWanted(f);
     doorHeld[f] = want;
@@ -3203,10 +3375,16 @@ function step(dt, now) {
   const locked = (document.pointerLockElement === view || (touchOn && !modal)) && !corner.classList.contains("nav-open") && !visitorOut;
   document.body.classList.toggle("walking", locked);
   const riding = seatBusy();
-  if (takeTouchJump() && locked && !riding) tryJump();
+  const touchJump = takeTouchJump();
+  if (touchJump && !fly.on && locked && !riding) tryJump();
   if (!locked) {
     vx = 0;
     vz = 0;
+    if (fly.on) {
+      fly.vx = 0;
+      fly.vy = 0;
+      fly.vz = 0;
+    }
     if (hoverIndex >= 0) setHover(-1);
     if (hoverRobot) {
       hoverRobot = false;
@@ -3223,6 +3401,10 @@ function step(dt, now) {
     }
     placeVideoHover(false);
     syncTouchActions(false);
+  } else if (fly.on) {
+    flyMove(dt);
+    if (hoverIndex >= 0) setHover(-1);
+    if (!hoverEl.hidden) hoverEl.hidden = true;
   } else if (!riding) {
     planarBasis(lookSource(), fwd, right);
     let ix = 0;
@@ -3266,12 +3448,12 @@ function step(dt, now) {
       syncTouchActions(true);
     }
   }
-  if (riding) advanceArtSeat(dt);
+  if (!fly.on && riding) advanceArtSeat(dt);
   else {
     eyeLift = EYE;
     eyeBob = 0;
   }
-  settleFeet(dt);
+  if (!fly.on) settleFeet(dt);
   if (seatRide.mode === "seated") {
     const seats = artSeats();
     const seat = seats && seats[seatRide.index];
@@ -3293,7 +3475,7 @@ function step(dt, now) {
     ambience.place({
       outdoor: 1 - indoors,
       surface: footSurface(),
-      speed: airborne ? 0 : Math.hypot(vx, vz),
+      speed: fly.on || airborne ? 0 : Math.hypot(vx, vz),
       day: DAYS[dayCursor].id,
       dt,
       liftY: lift ? lift.y : 0,
@@ -3570,26 +3752,46 @@ function bind() {
       const locked = document.pointerLockElement === view && !corner.classList.contains("nav-open") && !visitorOut;
       if (!locked) return;
       event.preventDefault();
+      if (fly.on) {
+        down.add("Space");
+        return;
+      }
       if (event.repeat) return;
       tryJump();
+      return;
+    }
+    if (fly.on && event.code === "KeyC") {
+      event.preventDefault();
+      down.add(event.code);
       return;
     }
     if (event.code === "KeyE") {
       if (event.repeat) return;
       event.preventDefault();
+      if (fly.on) return;
       onDoorKey();
       return;
     }
     if (event.code === "KeyF") {
       if (event.repeat) return;
       event.preventDefault();
+      if (fly.on) return;
       if (onSeatKey()) return;
       onFloorKey();
+      return;
+    }
+    if (event.code === "KeyG") {
+      if (event.repeat) return;
+      event.preventDefault();
+      if (!LOCAL_ONLY) return;
+      if (fly.on) endFly();
+      else beginFly();
       return;
     }
     if (event.code === "KeyV") {
       if (event.repeat) return;
       event.preventDefault();
+      if (fly.on) return;
       if (thirdPerson) endOrbit();
       thirdPerson = !thirdPerson;
       if (thirdPerson && event.altKey) beginOrbit();
@@ -3602,6 +3804,7 @@ function bind() {
       return;
     }
     if (event.code === "KeyR") {
+      if (fly.on) endFly();
       resetPose();
       return;
     }
@@ -5022,7 +5225,10 @@ async function buildScene(data, arrange) {
     },
     onKick: (active) => {
       visitorOut = !!active;
-      if (active) releaseLook();
+      if (active) {
+        if (fly.on) endFly();
+        releaseLook();
+      }
     },
     onMusic: (view) => {
       if (view && typeof view.sign === "string") applySign(view.sign, view.speed);
@@ -5679,7 +5885,7 @@ function commitPlain(floor) {
 function trackPictures() {
   if (!built) return;
   beginHang();
-  const riding = !!(lift && inLiftCar(px, pz) && lift.phase === "moving");
+  const riding = !fly.on && !!(lift && inLiftCar(px, pz) && lift.phase === "moving");
   if (riding) {
     const dest = lift.dest;
     if (dest === pictureAim) return;
@@ -5688,7 +5894,7 @@ function trackPictures() {
     startBuild(dest, false);
     return;
   }
-  const standing = playerFloor();
+  const standing = viewFloor();
   shownFloor = standing;
   if (pictureAim !== standing) {
     pictureAim = standing;

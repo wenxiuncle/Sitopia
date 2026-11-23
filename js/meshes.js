@@ -3435,10 +3435,11 @@ void main() {
   if (tOut <= tIn + 0.02) discard;
   float span = tOut - tIn;
   float stepLen = span / max(uSteps, 1.0);
-  // 起点抖一下，步数少也不出横条。
-  float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  // 起点抖一下，步数少也不出横条。逐像素散列，别用会排成细网格的固定图案。
+  // 抖幅收到 0.6：采样点仍散得开，颗粒却比满幅细一档；步数同时加了一截。
+  float jitter = 0.5 + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.6;
   vec3 acc = vec3(0.0);
-  for (int i = 0; i < 20; i++) {
+  for (int i = 0; i < 28; i++) {
     if (float(i) >= uSteps) break;
     vec3 p = rayO + rayD * (tIn + (float(i) + jitter) * stepLen);
     // 这一步的光打到画面上的哪里：出了画面就淡掉，不张到白幕上。
@@ -3525,6 +3526,29 @@ function boothShell(booth, linerMat, glassMat, trimMat, rimMat) {
   return root;
 }
 
+// 胶片盘的盘片：外圈 + 中心轴孔 + 六只圆孔，挤一点厚度，斜着看也有盘沿。
+function reelFlangeGeometry(radius, thickness) {
+  const shape = new THREE.Shape();
+  shape.absarc(0, 0, radius, 0, Math.PI * 2, false);
+  const axle = new THREE.Path();
+  axle.absarc(0, 0, radius * 0.2, 0, Math.PI * 2, true);
+  shape.holes.push(axle);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const hole = new THREE.Path();
+    hole.absarc(Math.cos(a) * radius * 0.62, Math.sin(a) * radius * 0.62, radius * 0.19, 0, Math.PI * 2, true);
+    shape.holes.push(hole);
+  }
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: thickness,
+    bevelEnabled: false,
+    curveSegments: 24,
+    steps: 1,
+  });
+  geo.translate(0, 0, -thickness / 2);
+  return geo;
+}
+
 // 一台老式 35 毫米机：机箱、灯箱、镜头筒、两只卷盘。卷盘随放映转。整台在门墙背后，镜头对着投光口。
 function projectorRig(booth, darkMat, trimMat, lensMat) {
   const root = new THREE.Group();
@@ -3543,28 +3567,50 @@ function projectorRig(booth, darkMat, trimMat, lensMat) {
   barrel.rotation.x = Math.PI / 2;
   barrel.position.set(bx, lensY, zIn + 0.1);
   root.add(barrel);
-  const glass = new THREE.Mesh(new THREE.CircleGeometry(0.05, 20), lensMat);
-  glass.position.set(bx, lensY, zIn + 0.03);
+  const glass = new THREE.Mesh(new THREE.CircleGeometry(0.05, 32), lensMat);
+  glass.position.set(bx, lensY, zIn + 0.012);
   glass.rotation.y = Math.PI;
   root.add(glass);
-  // 两只卷盘，轴朝东西。转过就是机器在走片。
+  // 镜头口的一小圈柔光。留在投光口后面，不往口外铺，免得糊掉口形。
+  const lensHalo = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.22, 0.22),
+    new THREE.MeshBasicMaterial({
+      map: spotPoolTexture(),
+      color: MACHINE_LENS,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
+    }),
+  );
+  lensHalo.position.set(bx, lensY, zIn + 0.006);
+  lensHalo.renderOrder = 2;
+  root.add(lensHalo);
+  // 两只卷盘，一前一后、左右对齐，盘心落在机器中心上方；小盘在后。
+  // 前后各让 30 cm，盘心抬到灯箱顶面以上，盘片和轴套都不会切进灯箱。
   const reels = [];
+  const reelY = lensY + 0.66;
+  const reelZ = bodyZ;
   const arms = [
-    { z: zIn + 0.95, r: 0.28 },
-    { z: zIn + 1.35, r: 0.24 },
+    { z: reelZ - 0.30, r: 0.28 },
+    { z: reelZ + 0.30, r: 0.24 },
   ];
   for (let i = 0; i < arms.length; i++) {
     const arm = arms[i];
     const hub = new THREE.Group();
-    hub.position.set(bx, lensY + 0.62, arm.z);
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(arm.r, arm.r, 0.035, 26), darkMat);
-    disc.rotation.z = Math.PI / 2;
-    hub.add(disc);
-    const rimRing = new THREE.Mesh(new THREE.TorusGeometry(arm.r, 0.014, 8, 26), trimMat);
+    hub.position.set(bx, reelY, arm.z);
+    const flange = new THREE.Mesh(reelFlangeGeometry(arm.r, 0.035), darkMat);
+    flange.rotation.y = Math.PI / 2;
+    hub.add(flange);
+    const rimRing = new THREE.Mesh(new THREE.TorusGeometry(arm.r, 0.012, 8, 40), trimMat);
     rimRing.rotation.y = Math.PI / 2;
     hub.add(rimRing);
-    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.02, arm.r * 1.7, 0.03), trimMat);
-    hub.add(spoke);
+    // 中心轴套，压住中心孔边。
+    const axleHub = new THREE.Mesh(new THREE.CylinderGeometry(arm.r * 0.23, arm.r * 0.23, 0.06, 20), trimMat);
+    axleHub.rotation.z = Math.PI / 2;
+    hub.add(axleHub);
     root.add(hub);
     reels.push(hub);
   }
@@ -3572,7 +3618,7 @@ function projectorRig(booth, darkMat, trimMat, lensMat) {
   const table = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.9), trimMat);
   table.position.set(bx, lensY - 0.38, bodyZ + 0.1);
   root.add(table);
-  return { root, reels };
+  return { root, reels, lensHalo };
 }
 
 // 光从投光口张到画面四角。画面换比例时只改这 5 个点。
@@ -3595,7 +3641,7 @@ function beamRig(art) {
     uScreenZ: { value: screen.z },
     uLevel: { value: 0 },
     uTime: { value: 0 },
-    uSteps: { value: coarse ? 6 : 20 },
+    uSteps: { value: coarse ? 8 : 28 },
     uGain: { value: 0.42 },
     // 读不到画面像素，就用这口气代替"片子变了"：低频闪烁 + 每几秒一次的假切镜。
     uPulse: { value: 1 },
@@ -3756,8 +3802,8 @@ function artBoothRig(art, mats, spotsLamp, spotsShade, ceilMat, footMats) {
   let last = typeof performance === "undefined" ? 0 : performance.now();
   let spinFeed = 0;
   let spinTake = 0;
-  // 光束跟着"片子"呼吸。跨域嵌播拿不到像素，只能用节奏冒充：一直有很轻的闪烁，
-  // 每 3.7–7 秒再来一次假切镜（多数暗一下、偶尔亮一下，收尾是 sin 包络）。
+  // 光束跟着"片子"抖：几路不同步的快闪，外加每两三秒一次很短的假切镜。
+  // 切镜是片门"啪"一下，起落快、里面再抖两下，不是慢慢呼吸。
   let cutAt = -1;
   let cutStart = -1e9;
   let cutDur = 1;
@@ -3765,17 +3811,24 @@ function artBoothRig(art, mats, spotsLamp, spotsShade, ceilMat, footMats) {
   function pulseAt(nowMs) {
     if (cutAt < 0) {
       // 头一次开演先不切，让光稳一会儿再进节奏。
-      cutAt = nowMs + 3700 + Math.random() * 3300;
+      cutAt = nowMs + 1600 + Math.random() * 2200;
     } else if (nowMs >= cutAt) {
-      cutAt = nowMs + 3700 + Math.random() * 3300;
+      cutAt = nowMs + 2200 + Math.random() * 2600;
       cutStart = nowMs;
-      cutDur = 220 + Math.random() * 420;
-      cutPeak = (Math.random() < 0.62 ? -1 : 1) * (0.1 + Math.random() * 0.2);
+      cutDur = 90 + Math.random() * 150;
+      cutPeak = (Math.random() < 0.62 ? -1 : 1) * (0.12 + Math.random() * 0.22);
     }
     const t = nowMs * 0.001;
-    let p = 0.94 + 0.06 * Math.sin(t * 2.7 + Math.sin(t * 0.63) * 1.4);
+    let p = 1
+      + 0.022 * Math.sin(t * 8.3)
+      + 0.016 * Math.sin(t * 17.9 + 1.3)
+      + 0.011 * Math.sin(t * 29.7 + 2.4);
     const e = (nowMs - cutStart) / cutDur;
-    if (e > 0 && e < 1) p *= 1 + cutPeak * Math.sin(Math.PI * e);
+    if (e > 0 && e < 1) {
+      const win = Math.sin(Math.PI * e);
+      const gate = 0.55 + 0.45 * Math.cos(Math.PI * 4 * e);
+      p *= 1 + cutPeak * Math.pow(win, 0.4) * gate;
+    }
     return p < 0.62 ? 0.62 : p > 1.14 ? 1.14 : p;
   }
 
@@ -3788,9 +3841,9 @@ function artBoothRig(art, mats, spotsLamp, spotsShade, ceilMat, footMats) {
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
     last = now;
     if (Math.abs(next - level) > 0.0015) level = next;
-    // 片速慢，两只卷盘的转速不一样。卷盘跟着片子转，不跟场灯。
-    spinFeed -= dt * (0.35 + 1.1 * play);
-    spinTake += dt * (0.45 + 1.5 * play);
+    // 片速慢，两只卷盘同向走片；小盘转得快一点。停映就不转。
+    spinFeed -= dt * 2.2 * play;
+    spinTake -= dt * 2.6 * play;
     machine.reels[0].rotation.x = spinFeed;
     machine.reels[1].rotation.x = spinTake;
     // 这口气同时管着光束和镜头的亮：光闪的时候，放映口那点亮也跟着闪。
@@ -3804,6 +3857,7 @@ function artBoothRig(art, mats, spotsLamp, spotsShade, ceilMat, footMats) {
     }
     backGlow.material.opacity = 0.14 + 0.36 * play;
     lensMat.color.setHex(MACHINE_LENS).multiplyScalar((0.3 + 0.7 * play) * (0.9 + 0.1 * pulse));
+    machine.lensHalo.material.opacity = (0.05 + 0.3 * play) * (0.88 + 0.12 * pulse);
     // 厅里那几样：地面已在墙皮着色器里跟着 uHallDim 走，这里补上音响、边框、顶棚边板、射灯灯心。
     // 这几样属于厅里的灯，只认场灯那一路（`level`），放映停不停都不动。
     // 每样各自有个下限：到那儿就不再暗，免得跟黑背景（或者跟顶板）分不开。
