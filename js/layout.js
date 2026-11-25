@@ -2189,11 +2189,13 @@ function describeArt(floor, blocks, cones) {
     { role: "foot", x: (xInL - DOOR) / 2, z: zInS, y: base, lift: footLift, yaw: Math.PI },
     { role: "foot", x: (DOOR + xInR) / 2, z: zInS, y: base, lift: footLift, yaw: Math.PI },
   ];
-  // 体积是原来的两倍，中心再抬高 4 米。
-  const speakerBulk = Math.cbrt(2);
-  const cabW = 0.52 * speakerBulk;
-  const cabH = 0.8 * speakerBulk;
-  const cabD = 0.4 * speakerBulk;
+  // 箱体正面 0.70×1.08，比原来的 0.655×1.008 大一圈；深度从 0.504 收到 0.35。
+  // 位置和朝向都不动，所以箱角到东西墙只有 0.518 米：深度不收的话箱体一转就啃进墙皮
+  // （原来 0.504 的深度已经插进去 1.4 厘米）。深度让出来的体积由正面凸出的障板、
+  // 低音和高音单元补回来，见 js/meshes.js 的 speakerRig。
+  const cabW = 0.7;
+  const cabH = 1.08;
+  const cabD = 0.35;
   const hang = 0.62;
   const margin = 0.6;
   const xL = roomX0 + margin;

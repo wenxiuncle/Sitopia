@@ -26,6 +26,7 @@ import {
   blankMusic,
   blankVideos,
   applyVideos,
+  videoLines,
   videoPack,
   blankRobot,
   applyMusicDesk,
@@ -581,7 +582,7 @@ export class SitopiaLobby extends DurableObject {
         now,
         people: adminPeople(this.roster(), this.solo, now),
         ...signState(this.robot),
-        videos: this.videos.urls.slice(),
+        videos: videoLines(this.videos),
       }, 200);
     }
     if (url.pathname === "/admin/api/visits" && request.method === "GET") {
@@ -699,9 +700,9 @@ export class SitopiaLobby extends DurableObject {
       const view = applyVideos(this.videos, body);
       if (!view) return json({ error: "body" }, 400);
       if (view.error) return json({ error: view.error }, 400);
-      await this.ctx.storage.put("videos", { urls: this.videos.urls });
+      await this.ctx.storage.put("videos", { items: this.videos.items });
       this.fanout(null, [{ who: "all", obj: view }]);
-      return json({ urls: view.urls }, 200);
+      return json({ urls: view.urls, lines: videoLines(this.videos) }, 200);
     }
     return new Response("not found", { status: 404 });
   }

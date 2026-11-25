@@ -284,7 +284,7 @@ async function route(req, res, lobby, path, url) {
       send(res, 400, { error: (saved && saved.error) || "body" });
       return;
     }
-    send(res, 200, { urls: saved.urls });
+    send(res, 200, { urls: saved.urls, lines: lobby.videoLines() });
     return;
   }
   if (path === "/admin/api/kick" && req.method === "POST") {

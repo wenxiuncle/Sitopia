@@ -26,6 +26,7 @@ import {
   signState,
   applyVideos,
   blankVideos,
+  videoLines as videoLinesOf,
   videoPack,
   musicDesk,
   musicView,
@@ -427,7 +428,7 @@ export function attachLobby(server) {
         now,
         people: adminPeople(people, solo, now),
         ...signState(room.robot),
-        videos: room.videos.urls.slice(),
+        videos: videoLinesOf(room.videos),
       };
     },
     setVideos(text) {
@@ -435,6 +436,9 @@ export function attachLobby(server) {
       if (!view || view.error) return view;
       broadcast(view);
       return view;
+    },
+    videoLines() {
+      return videoLinesOf(room.videos);
     },
     setSign(text, speed) {
       const saved = setRobotSign(room.robot, text, speed);

@@ -266,23 +266,34 @@ export function attachMusic(events, music, now) {
   }
 }
 
-// 大屏幕卡片里预填的视频链接。认哪些链接在 js/clips.js。
+// 大屏幕卡片里预填的视频链接。认哪些链接、名称作者怎么写，都在 js/clips.js。
+// 每条是 { url, title, author }：title / author 可以为空，后台填了就照用。
 export function blankVideos() {
-  return { urls: [] };
+  return { items: [] };
+}
+
+function clipItem(row) {
+  const raw = typeof row === "string" ? row : (row && typeof row.url === "string" ? row.url : "");
+  const parsed = parseClip(raw);
+  if (parsed.error || !parsed.url) return null;
+  const title = row && typeof row.title === "string" ? row.title.trim().slice(0, 60) : "";
+  const author = row && typeof row.author === "string" ? row.author.trim().slice(0, 30) : "";
+  return { url: parsed.url, title, author };
 }
 
 export function restoreVideos(saved) {
   const videos = blankVideos();
   if (!saved || typeof saved !== "object") return videos;
-  const raw = Array.isArray(saved.urls) ? saved.urls : [];
-  const urls = [];
-  for (let i = 0; i < raw.length; i++) {
-    const parsed = parseClip(raw[i]);
-    if (parsed.error || !parsed.url) continue;
-    urls.push(parsed.url);
-    if (urls.length >= CLIP_CAP) break;
+  // 旧档只存了 urls，新档存 items，两边都认。
+  const rows = Array.isArray(saved.items)
+    ? saved.items
+    : (Array.isArray(saved.urls) ? saved.urls : []);
+  for (let i = 0; i < rows.length; i++) {
+    const item = clipItem(rows[i]);
+    if (!item) continue;
+    videos.items.push(item);
+    if (videos.items.length >= CLIP_CAP) break;
   }
-  videos.urls = urls;
   return videos;
 }
 
@@ -292,18 +303,31 @@ export function applyVideos(videos, body) {
   if (typeof body.text !== "string") return { error: "这不是 B 站或 YouTube 的视频链接。" };
   const cleaned = cleanClipList(body.text);
   if (cleaned.error) return cleaned;
-  videos.urls = cleaned.urls;
+  videos.items = cleaned.items;
   return videoView(videos);
 }
 
-export function videoView(videos) {
+function itemList(videos) {
   const row = videos || blankVideos();
-  return { t: "videos", urls: row.urls.slice() };
+  return row.items.map((item) => ({ url: item.url, title: item.title || "", author: item.author || "" }));
+}
+
+// 后台那一栏照这个回填：名称 | 作者 | 链接，没名称就只写链接。
+export function videoLines(videos) {
+  return itemList(videos).map((item) => {
+    if (!item.title) return item.url;
+    return (item.author ? item.title + " | " + item.author : item.title) + " | " + item.url;
+  });
+}
+
+export function videoView(videos) {
+  const items = itemList(videos);
+  return { t: "videos", items, urls: items.map((item) => item.url) };
 }
 
 export function videoPack(videos) {
   const view = videoView(videos);
-  return { urls: view.urls };
+  return { items: view.items, urls: view.urls };
 }
 
 export function attachVideos(events, videos) {

@@ -4615,6 +4615,8 @@ async function buildScene(data, arrange) {
     return row;
   };
   sunRoles = {
+    // 天棚那块平板：只吃幕布反光，灯一盏不吃（footFill 给满，免得被当成厅里的脚灯面压暗）。
+    ceiling: Object.assign(role(), { footFill: { value: 1 } }),
     ground: role(),
     open: role(),
     room: role(),
@@ -4676,6 +4678,16 @@ async function buildScene(data, arrange) {
   // 靠幕布这头墙约比地面暗三分之二，门厅那头只剩一成多；天棚靠幕布这头跟墙差不多，往里退得更快。
   const SCREEN_WALL = 0.6;
   const SCREEN_LID = 0.24;
+  // 四只音箱只吃半份：它们离幕布那道边才七米，又是四只大平箱，满份时朝厅心那一面
+  // 比旁边的墙还亮，在暗厅里先跳出来的就是这四个方块。0.5 是把 `screenK` 整份减半，
+  // 地面 wash 和 `screenSide` 那一份同比往下走，「朝厅心亮、背面暗」的形状不变。
+  const SPEAKER_WASH = 0.5;
+  // 墙根脚灯（灯壳 + 灯罩）那份幕布反光：跟墙面/地面同一份（1 倍）。
+  // 灯壳离地半米，朝厅心那面吃的是脚下地面反上来的光，不是墙面那份掠射擦光；
+  // 它比旁边的墙面亮一档，是因为同时吃到地面那份 screenBase 和侧墙那份 screenSide。
+  // 实测（熄灯放片，灯罩上半个面 0–255）：不接 7/8/10；1 倍 15/16/17；1.6 倍 20/21/23；2.5 倍 26/27/29。
+  // 同帧参照：墙面 6、灯前地面 14。1 倍正好跟灯前地面同档，2.5 倍快到地面两倍、像灯自己会亮，没留。
+  const FOOT_WASH = 1;
   // 幕布反光跟光束同一口气，但整间厅的面积比一束光大，摆幅只给一半多点；
   // 要"看得出"就往上加，1 是跟光束同幅（容易像呼吸灯）。
   const SCREEN_PULSE = 0.55;
@@ -4828,9 +4840,12 @@ async function buildScene(data, arrange) {
   }
   // 楼板（也就是厅里走的那层地面）才是放映厅的地面；`floorMat` 是底下的灰色大平原。
   // 楼板全楼共用一套材质，所以压暗交给着色器按厅的盒子判断，只压放映厅这一片。
+  // 只留常数偏移，别再乘深度斜率：楼板和墙根几乎平行视线的角度看过去，斜率项会把
+  // 楼板往镜头这边推出一整像素，压到东墙墙皮上，墙根就多出一条发白的缝。常数偏移
+  // 已经够压住同面的 z-fighting，不乘斜率就不会在墙根翻出来。
   const plateMat = lit(storyFloor, "room", {
     polygonOffset: true,
-    polygonOffsetFactor: -1,
+    polygonOffsetFactor: 0,
     polygonOffsetUnits: -1,
   }, { hallFloor: hallFloorDim, screenK: screenWash });
   const ceilPlateMat = lit(0x2c2c31, "room", {
@@ -4912,11 +4927,10 @@ async function buildScene(data, arrange) {
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   }, { dim: hallDim, screenK: screenWash, screenBase: 0, screenSide: SCREEN_WALL });
-  const jambMat = lit(0x2c2c31, "artWall", {
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
+  // 门厅这面的白皮整块埋在门墙盒子里，两者不共面，不需要 polygonOffset。
+  // 原来跟着门墙写 -2：掠射角下这块端面被推到门墙前面，熄灯后门两侧各印
+  // 出一条从门帘上沿到天棚的亮线。门墙自己的 -2 保留。
+  const jambMat = lit(0x2c2c31, "artWall", {});
   const ceilInner = wallMesh(built.ceilWalls || [], jambMat);
   if (ceilInner) hold(ceilInner);
   // 幕布反光的色调：0xcfcfd7 是用户从冷到暖 10 段里挑的第 5 段，中性。
@@ -4924,6 +4938,11 @@ async function buildScene(data, arrange) {
   const screenGlowBase = new THREE.Color(0xcfcfd7);
   const screenBase = built.art ? new THREE.Color(built.art.screen.idle) : null;
   if (built.art) {
+    // 音箱那五块材质专用的幕布反光系数：满份的一半，见上面 `SPEAKER_WASH`。
+    const speakerWash = { value: SCREEN_WASH * SPEAKER_WASH };
+    // 墙根脚灯专用：跟墙面/地面同一份（见上面 `FOOT_WASH`）。灯壳离地半米，正前方就是
+    // 被幕布照亮的观影台，它吃的是脚下那圈地面反射回来的光，不是墙面上那份擦光。
+    const footWash = { value: SCREEN_WASH * FOOT_WASH };
     // 厅内这块顶棚单独建一个材质：全楼共用的 ceilMat 不能跟着这一厅熄灯。
     const artCeilMat = lit(0x2c2c31, "room", null, { screenK: screenWash, screenBase: 0, screenLid: SCREEN_LID });
     const artRig = artHallMeshes(built.art, {
@@ -4931,12 +4950,38 @@ async function buildScene(data, arrange) {
       walls: artWallMat,
       lid: artCeilMat,
       lips: artCeilMat,
+      // 天棚那块平板原来自己建一块不吃灯、也不吃幕布反光的黑面，放片时一点光都收不到，
+      // 所以墙根那圈退让在天棚上根本看不出来。给它同一块底色，只加天棚那一小份反光。
+      ceiling: lit(0x0f0e0e, "ceiling", { fog: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }, { screenK: screenWash, screenBase: 0, screenLid: SCREEN_LID }),
       curtain: lit(0xffffff, "room", { vertexColors: true }),
       curtainIn: lit(0xffffff, "artCurtain", { vertexColors: true }, { dim: hallDim }),
       screen: new THREE.MeshBasicMaterial({ color: built.art.screen.idle }),
       frame: new THREE.MeshBasicMaterial({ color: 0x2c2e34 }),
-      speaker: new THREE.MeshBasicMaterial({ color: 0x141518 }),
-      grille: new THREE.MeshBasicMaterial({ color: 0x07080a }),
+      // 音响原来是一片平涂死黑：放片时脚灯那几面墙、栏杆、沙发都被幕布擦亮，只有这四个
+      // 方块一点光都不吃，看着像贴在厅角的黑剪影。改成跟沙发、栏杆同一路：吃幕布反光
+      // （含北墙 0.06–0.5 米那道退让），也按 `hallDim` 跟着场灯暗。
+      // 只挂 `screenK` 还不够：那是地面/观影台那一份（0.08），箱体离幕布那道边只有七米，
+      // 朝厅心那一面跟东西侧墙是同一档光，所以再按侧墙的份量给一份 `screenSide`。
+      // 认面靠 `step(0.6, abs(nrm.x))`：箱体、障板和压环朝厅心那一面 |nrm.x|≈0.79，落在这一档里。
+      // 2026-11-24 第十四轮把一只盒子改成「箱体 + 障板 + 低音 + 高音」，拆出四个色阶：
+      // 箱体最深、障板亮一档、压环最亮、锥盆最暗。它们吃的是同一份幕布反光，浅色吃得多
+      // （`uScreenGlow` 那一项带 `2.2 * diffuseColor`），所以单元自己就有一圈明暗。
+      // 网罩（grille）没了：单元直接露在外面，再盖一层平贴的深色板就看不出锥盆了。
+      speaker: lit(0x141518, "artWall", null, { dim: hallDim, screenK: speakerWash, screenSide: SCREEN_WALL }),
+      speakerBaffle: lit(0x23262b, "artWall", null, { dim: hallDim, screenK: speakerWash, screenSide: SCREEN_WALL }),
+      speakerRim: lit(0x3a3e46, "artWall", null, { dim: hallDim, screenK: speakerWash, screenSide: SCREEN_WALL }),
+      speakerCone: lit(0x0b0c0e, "artWall", null, { dim: hallDim, screenK: speakerWash, screenSide: SCREEN_WALL }),
+      speakerCap: lit(0x2a2e35, "artWall", null, { dim: hallDim, screenK: speakerWash, screenSide: SCREEN_WALL }),
+      // 墙根脚灯的灯壳（0x5e636a）和灯罩（0x32363c）原来是两块平涂：熄灯只在自己身上
+      // 乘一个 6%，放片时幕布把两边的墙、栏杆、沙发都擦亮了，灯壳还是死的，看着像贴在
+      // 墙上的剪影。改成跟墙面同一路：按 `hallDim` 跟着场灯暗（跟墙面同一个 0.05），
+      // 也吃幕布反光。暖光和灯心还是光源，留在 fade 表里跟着场灯灭到零。
+      // 用 `open` 这一路（fill 1、不吃灯）是为了亮灯时的底色跟原来一模一样，只多出「暗」
+      // 和「幕布反光」这两层；`screenBase` 留默认的 1，四面的灯都吃得到一份底光，
+      // 东西墙那四盏再按侧墙的份量加一份 `screenSide`。北墙那两盏贴着幕布那面墙，
+      // 照旧被 `screenGap`（0.06–0.5 米退让）收掉，跟旁边的墙一致。
+      footShell: lit(0x5e636a, "open", null, { dim: hallDim, screenK: footWash, screenSide: SCREEN_WALL }),
+      footCap: lit(0x32363c, "open", null, { dim: hallDim, screenK: footWash, screenSide: SCREEN_WALL }),
       // 台身和台面（地毯）都吃幕布反光：从幕布那边看过去，一排排立面正是被幕布擦亮的地方。
       mass: lit(0x2a2c30, "artWall", null, { dim: hallDim, screenK: screenWash }),
       soffit: lit(0x32343a, "artWall", null, { dim: hallDim }),
@@ -5959,3 +6004,5 @@ fetch("data/sites.json")
     const missed = err && String(err.message || "").indexOf("sites.json") >= 0;
     showFatal(missed ? "展品清单没有读到。请先运行 node tools/fetch-sites.mjs" : "展厅没有布置完。请刷新再试。");
   });
+
+

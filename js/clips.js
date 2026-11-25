@@ -27,6 +27,34 @@ function reject(error) {
   return { error };
 }
 
+// 链接前面可以写名称和作者：「名称 | 作者 | 链接」最稳；只隔空格也认，
+// 空格分的最后一段当作者。名称里不再留竖线，免得后台那行读回来错位。
+export function splitClipLine(raw) {
+  const text = String(raw == null ? "" : raw).trim();
+  const found = text.match(/https?:\/\/[^\s]+/i);
+  if (!found) return { title: "", author: "" };
+  const prefix = text.slice(0, found.index).trim().replace(/[|｜\s]+$/g, "");
+  if (!prefix) return { title: "", author: "" };
+  const bars = prefix.split(/[|｜]/).map((part) => part.trim()).filter(Boolean);
+  let title = "";
+  let author = "";
+  if (bars.length >= 2) {
+    title = bars[0];
+    author = bars[1];
+  } else {
+    const words = prefix.split(/\s+/).filter(Boolean);
+    if (words.length === 1) title = words[0];
+    else {
+      title = words.slice(0, -1).join(" ");
+      author = words[words.length - 1];
+    }
+  }
+  return {
+    title: title.replace(/[|｜]/g, "／").slice(0, 60),
+    author: author.replace(/[|｜]/g, "／").slice(0, 30),
+  };
+}
+
 // 收成一条可再解析的地址。短链接和认不出的行整单退回。
 export function parseClip(raw) {
   const url = firstUrl(raw);
@@ -52,18 +80,22 @@ export function parseClip(raw) {
 }
 
 // 一行一条。空行跳过。有一条不认，或超出条数，整单不改。
+// items 是带名称和作者的完整条目，urls 是给旧调用方的纯地址列。
 export function cleanClipList(input) {
   const lines = Array.isArray(input)
     ? input
     : String(input == null ? "" : input).split(/\r?\n/);
+  const items = [];
   const urls = [];
   for (let i = 0; i < lines.length; i++) {
     const text = String(lines[i] == null ? "" : lines[i]).trim();
     if (!text) continue;
-    if (urls.length >= CLIP_CAP) return reject("最多 20 条视频链接。");
+    if (items.length >= CLIP_CAP) return reject("最多 20 条视频链接。");
     const parsed = parseClip(text);
     if (parsed.error) return reject(parsed.error);
+    const meta = splitClipLine(text);
+    items.push({ url: parsed.url, title: meta.title, author: meta.author });
     urls.push(parsed.url);
   }
-  return { urls };
+  return { items, urls };
 }

@@ -374,10 +374,10 @@ export const adminHtml = `<!DOCTYPE html>
     <h2>大屏幕</h2>
     <form id="video-form">
       <label>视频链接
-        <textarea id="video-links" rows="12" autocomplete="off" spellcheck="false" placeholder="https://www.bilibili.com/video/BV...&#10;https://www.youtube.com/watch?v=..."></textarea>
+        <textarea id="video-links" rows="12" autocomplete="off" spellcheck="false" placeholder="名称 | 作者 | https://www.bilibili.com/video/BV...&#10;https://www.youtube.com/watch?v=..."></textarea>
       </label>
       <button class="solid" type="submit">保存</button>
-      <span class="hint">一行一条，最多 20 条。B 站请贴完整的 BV 地址，YouTube 贴 watch、youtu.be 或 shorts。留空就不预填。保存后，正在馆里、还没改过大屏幕卡片的人，输入框会换成这份链接。</span>
+      <span class="hint">一行一条，最多 20 条。行首可以写名称和作者，写成「名称 | 作者 | 链接」；只写链接也行，名称作者留空就按平台显示。B 站请贴完整的 BV 地址，YouTube 贴 watch、youtu.be 或 shorts。留空就不预填。保存后，正在馆里、还没自己改过列表的人，大屏幕卡片会换成这份列表。</span>
     </form>
     <p id="video-status"></p>
     </section>
@@ -498,6 +498,7 @@ export const adminHtml = `<!DOCTYPE html>
         if (typeof data.sign === "string" && document.activeElement !== signInput) signInput.value = data.sign;
         if (Number.isInteger(data.speed) && document.activeElement !== signSpeedInput) signSpeedInput.value = String(data.speed);
       }
+      // 后台给回来的是「名称 | 作者 | 链接」这样的行，直接照抄回输入框。
       if (!videoDirty && stamp === videoStamp && Array.isArray(data.videos) && document.activeElement !== videoInput) {
         videoInput.value = data.videos.join("\\n");
       }
@@ -1433,17 +1434,20 @@ export const adminHtml = `<!DOCTYPE html>
         return;
       }
       const data = await readJson(res);
-      if (!res.ok || !data || !Array.isArray(data.urls)) {
+      const lines = data && (Array.isArray(data.lines)
+        ? data.lines
+        : (Array.isArray(data.urls) ? data.urls : null));
+      if (!res.ok || !lines) {
         videoStatus.textContent = data && typeof data.error === "string" && data.error.length > 8
           ? data.error
           : "没有保存";
         return;
       }
-      videoInput.value = data.urls.join("\\n");
+      videoInput.value = lines.join("\\n");
       videoStamp += 1;
       videoDirty = false;
-      videoStatus.textContent = data.urls.length
-        ? "已保存。正在馆里、还没改过卡片的人，大屏幕输入框会换成这份链接。"
+      videoStatus.textContent = lines.length
+        ? "已保存。正在馆里、还没自己改过列表的人，大屏幕卡片会换成这份列表。"
         : "已保存。大屏幕卡片里先不填链接。";
     });
 

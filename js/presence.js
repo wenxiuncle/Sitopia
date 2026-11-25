@@ -268,9 +268,14 @@ export function mountPresence(options) {
     if (typeof value === "string" && onSign) onSign(value, speed);
   }
 
+  // 新后台给的是 items（带名称、作者），旧后台只有 urls，两种都收。
   function takeVideos(payload) {
-    if (!onVideos || !payload || !Array.isArray(payload.urls)) return;
-    onVideos(payload.urls);
+    if (!onVideos || !payload) return;
+    if (Array.isArray(payload.items)) {
+      onVideos(payload.items);
+      return;
+    }
+    if (Array.isArray(payload.urls)) onVideos(payload.urls);
   }
 
   function beatAddress() {

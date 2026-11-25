@@ -154,13 +154,6 @@ function touchScreen() {
   return !!(coarse && coarse.matches);
 }
 
-function platformName(item) {
-  if (!item) return "";
-  if (item.platform === "bili") return "B站";
-  if (item.platform === "youtube") return "YouTube";
-  return "";
-}
-
 function formatTime(sec) {
   const s = Math.max(0, Math.floor(Number(sec) || 0));
   const m = Math.floor(s / 60);
@@ -446,10 +439,11 @@ export function createArtHall(art, screenMesh, hooks) {
   const veil = document.getElementById("screen-veil");
   const veilTime = document.getElementById("screen-veil-time");
   const gate = document.getElementById("screen-gate");
-  const form = document.getElementById("screen-form");
+  const form = document.getElementById("screen-add");
   const input = document.getElementById("screen-url");
+  const list = document.getElementById("screen-clips");
+  const emptyNote = document.getElementById("screen-empty");
   const error = document.getElementById("screen-error");
-  const nowEl = document.getElementById("screen-now");
   const timeEl = document.getElementById("screen-time");
   const durEl = document.getElementById("screen-dur");
   const seek = document.getElementById("screen-seek");
@@ -499,8 +493,19 @@ export function createArtHall(art, screenMesh, hooks) {
   const flatV = new THREE.Vector3();
   const flatView = new THREE.Vector3();
   let pickedScreen = false;
-  // 房间里的链接。访客没改过输入框时，才用新的一份盖上去。
-  let roomText = null;
+  // 播放列表分三份：厅里给的（每台机器一样）、自己加的（只存这台浏览器）、
+  // 以及自己删掉的后台条目。删后台条目只写进 hidden，不动后台那一份。
+  const CLIPS_KEY = "quzhan-museum-screen-clips";
+  // 厅里那一份是完整条目（后台可以写名称和作者），不再只是地址串。
+  let roomItems = [];
+  let localItems = [];
+  let hiddenKeys = [];
+  let metaCache = {};
+  // 同一条只问一次，卡片反复开关不会连着发同一串请求。
+  const metaPending = {};
+  // 这一趟已经问过、没问到的也不再问：B 站接口在本机/线上都可能 412，
+  // 每开一次卡片重发一遍只会把控制台刷满。
+  const metaTried = {};
 
   let width = window.innerWidth || 1;
   let height = window.innerHeight || 1;
@@ -1137,16 +1142,301 @@ export function createArtHall(art, screenMesh, hooks) {
       seek.disabled = !(duration > 0);
       seek.value = duration > 0 ? String(Math.max(0, Math.min(1000, Math.round(now / duration * 1000)))) : "0";
     }
-    if (!nowEl) return;
-    const item = currentItem();
-    if (mode === "idle" || !item) {
-      nowEl.textContent = "";
+  }
+
+  // ── 播放列表 ────────────────────────────────────────────────────
+  // 每一条除了平台和 id，还带 title / author / seconds 三个可选字段：
+  // 能从网上问到的填上，问不到的留空，界面按平台给个兜底，不挡播放。
+
+  function parseItem(raw) {
+    const item = parseLine(raw);
+    if (item && item.platform && !item.error) item.url = firstUrl(raw);
+    return item;
+  }
+
+  function itemUrl(item) {
+    if (!item) return "";
+    if (item.url) return item.url;
+    if (item.platform === "youtube") return "https://www.youtube.com/watch?v=" + item.id;
+    if (item.platform === "bili") {
+      const base = item.bvid
+        ? "https://www.bilibili.com/video/" + item.bvid
+        : "https://www.bilibili.com/video/av" + item.aid;
+      return base + (item.page > 1 ? "?p=" + item.page : "");
+    }
+    return "";
+  }
+
+  function readStore() {
+    let data = null;
+    try { data = JSON.parse(localStorage.getItem(CLIPS_KEY) || "null"); }
+    catch { data = null; }
+    if (!data || typeof data !== "object") return;
+    if (Array.isArray(data.local)) {
+      for (let i = 0; i < data.local.length; i++) {
+        const row = data.local[i];
+        const url = typeof row === "string" ? row : (row && typeof row.url === "string" ? row.url : "");
+        const item = url ? parseItem(url) : null;
+        if (item && !item.error) localItems.push(item);
+      }
+    }
+    if (Array.isArray(data.hidden)) {
+      hiddenKeys = data.hidden.filter((key) => typeof key === "string" && key);
+    }
+    if (data.meta && typeof data.meta === "object") {
+      Object.keys(data.meta).forEach((key) => {
+        const row = data.meta[key];
+        if (!row || typeof row !== "object") return;
+        metaCache[key] = {
+          title: typeof row.title === "string" ? row.title : "",
+          author: typeof row.author === "string" ? row.author : "",
+          seconds: Number(row.seconds) > 0 ? Math.round(Number(row.seconds)) : 0,
+        };
+      });
+    }
+  }
+
+  // 只留还用得着的元数据，删掉的条目连标题一起清掉，免得越攒越多。
+  function saveStore() {
+    const keep = {};
+    roomItems.forEach((item) => { keep[trackKey(item)] = 1; });
+    localItems.forEach((item) => { keep[trackKey(item)] = 1; });
+    // 后台已经撤掉的链接，本机那条「别再显示」的记录也没用了。
+    // 后台清单还没到（roomItems 空）时先别动 hidden，不然刚删过的条目会冒回来。
+    if (roomItems.length) hiddenKeys = hiddenKeys.filter((key) => keep[key]);
+    hiddenKeys.forEach((key) => { keep[key] = 1; });
+    const meta = {};
+    Object.keys(metaCache).forEach((key) => { if (keep[key]) meta[key] = metaCache[key]; });
+    metaCache = meta;
+    try {
+      localStorage.setItem(CLIPS_KEY, JSON.stringify({
+        local: localItems.map(itemUrl),
+        hidden: hiddenKeys,
+        meta: metaCache,
+      }));
+    } catch { /* 浏览器不许存就只活这一趟。 */ }
+  }
+
+  // 补上本地记着的标题、作者、时长。返回副本，别把后台给的那份改花了——
+  // 改花了下次比对会以为后台换了单。
+  function decorate(item) {
+    if (!item) return item;
+    const out = Object.assign({}, item);
+    const meta = metaCache[trackKey(out)];
+    if (!meta) return out;
+    if (!out.title && meta.title) out.title = meta.title;
+    if (!out.author && meta.author) out.author = meta.author;
+    if (!(out.seconds > 0) && meta.seconds > 0) out.seconds = meta.seconds;
+    return out;
+  }
+
+  function buildPool() {
+    const out = [];
+    const seen = {};
+    const add = (item) => {
+      if (!item) return;
+      const key = trackKey(item);
+      if (!key || seen[key]) return;
+      seen[key] = 1;
+      if (hiddenKeys.indexOf(key) >= 0) return;
+      out.push(item);
+    };
+    roomItems.forEach(add);
+    localItems.forEach(add);
+    return out.map(decorate);
+  }
+
+  // 列表变了（加、删、后台换单）就重建一次。正在放的那条按 key 找回来，
+  // 找不到说明它被撤掉了，先停，再落到同位置的另一条上。
+  function refresh() {
+    const cur = playlist[index];
+    const key = cur ? trackKey(cur) : "";
+    playlist = buildPool();
+    if (!playlist.length) {
+      index = 0;
+      if (mode !== "idle") stop();
+      paintClips();
+      markCurrent();
+      paintProgress();
       return;
     }
-    let text = platformName(item) + " · 第 " + (index + 1) + " / " + playlist.length + " 首";
-    text += paused ? " · 已暂停" : " · 播放中";
-    if (item.platform !== "bili" && mode === "iframe") text += " · 进度用画面里的控件";
-    nowEl.textContent = text;
+    let at = key ? playlist.findIndex((it) => trackKey(it) === key) : -1;
+    if (at < 0 && key && mode !== "idle") stop();
+    if (at < 0) at = Math.min(index, playlist.length - 1);
+    index = at;
+    paintClips();
+    markCurrent();
+    paintProgress();
+  }
+
+  function clipTitle(item) {
+    if (item.title) return item.title;
+    if (item.platform === "bili") {
+      const id = item.bvid || (item.aid ? "av" + item.aid : "");
+      return "B站视频" + (id ? " " + id : "") + (item.page > 1 ? " · 第" + item.page + "集" : "");
+    }
+    return "YouTube 视频";
+  }
+
+  function clipMeta(item) {
+    return (item.seconds > 0 ? formatTime(item.seconds) : "时长 —") + " · " + (item.author || "作者未知");
+  }
+
+  function clipRow(item, i) {
+    const key = trackKey(item);
+    const li = document.createElement("li");
+    li.className = "clip";
+    li.dataset.key = key;
+    const pick = document.createElement("button");
+    pick.type = "button";
+    pick.className = "clip-pick";
+    pick.dataset.index = String(i);
+    pick.innerHTML = '<span class="clip-play" aria-hidden="true"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.2 2.1 9.9 6l-6.7 3.9Z" fill="currentColor"/></svg></span>';
+    const copy = document.createElement("span");
+    copy.className = "clip-copy";
+    const title = document.createElement("span");
+    title.className = "clip-title";
+    title.textContent = clipTitle(item);
+    const meta = document.createElement("span");
+    meta.className = "clip-meta";
+    meta.textContent = clipMeta(item);
+    copy.appendChild(title);
+    copy.appendChild(meta);
+    pick.appendChild(copy);
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "clip-del";
+    del.dataset.key = key;
+    del.title = "删除这条视频";
+    del.setAttribute("aria-label", "删除 " + clipTitle(item));
+    del.textContent = "×";
+    li.appendChild(pick);
+    li.appendChild(del);
+    return li;
+  }
+
+  function paintClips() {
+    if (!list) return;
+    const top = list.scrollTop;
+    list.textContent = "";
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < playlist.length; i++) frag.appendChild(clipRow(playlist[i], i));
+    list.appendChild(frag);
+    if (emptyNote) emptyNote.hidden = playlist.length > 0;
+    list.scrollTop = top;
+  }
+
+  function paintRow(key) {
+    if (!list) return;
+    const rows = list.children;
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].dataset.key !== key) continue;
+      const item = playlist.find((it) => trackKey(it) === key);
+      if (!item) return;
+      const title = rows[i].querySelector(".clip-title");
+      const meta = rows[i].querySelector(".clip-meta");
+      if (title) title.textContent = clipTitle(item);
+      if (meta) meta.textContent = clipMeta(item);
+      return;
+    }
+  }
+
+  function markCurrent() {
+    if (!list) return;
+    const key = playlist[index] ? trackKey(playlist[index]) : "";
+    const rows = list.children;
+    for (let i = 0; i < rows.length; i++) {
+      const on = !!key && rows[i].dataset.key === key;
+      rows[i].classList.toggle("on", on);
+      if (on) rows[i].setAttribute("aria-current", "true");
+      else rows[i].removeAttribute("aria-current");
+    }
+  }
+
+  function mergeMeta(key, meta) {
+    if (!key || !meta) return;
+    const cur = metaCache[key] || { title: "", author: "", seconds: 0 };
+    const next = {
+      title: cur.title || meta.title || "",
+      author: cur.author || meta.author || "",
+      seconds: cur.seconds > 0 ? cur.seconds : (meta.seconds > 0 ? Math.round(meta.seconds) : 0),
+    };
+    if (next.title === cur.title && next.author === cur.author && next.seconds === cur.seconds) return;
+    metaCache[key] = next;
+    saveStore();
+    // decorate 返回副本，得把列表里那一条换掉，界面才会显示新标题。
+    playlist = playlist.map((item) => (trackKey(item) === key ? decorate(item) : item));
+    paintRow(key);
+  }
+
+  function rememberSeconds(item, sec) {
+    if (!item || !(sec > 0)) return;
+    mergeMeta(trackKey(item), { seconds: sec });
+  }
+
+  function fetchTimeout(url, ms) {
+    const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = setTimeout(() => { if (ctrl) ctrl.abort(); }, ms || 6000);
+    return fetch(url, {
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      signal: ctrl ? ctrl.signal : undefined,
+    }).then((res) => (res && res.ok ? res.json() : null)).finally(() => clearTimeout(timer));
+  }
+
+  function fetchYouTubeMeta(item) {
+    const watch = "https://www.youtube.com/watch?v=" + encodeURIComponent(item.id);
+    return fetchTimeout("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent(watch))
+      .then((data) => {
+        if (!data || !data.title) return null;
+        return { title: String(data.title), author: data.author_name ? String(data.author_name) : "" };
+      })
+      .catch(() => null);
+  }
+
+  function fetchBiliMeta(item) {
+    const query = item.bvid
+      ? "bvid=" + encodeURIComponent(item.bvid)
+      : "aid=" + encodeURIComponent(item.aid);
+    return fetchTimeout("https://api.bilibili.com/x/web-interface/view?" + query)
+      .then((data) => {
+        if (!data || Number(data.code) !== 0 || !data.data) return null;
+        const info = data.data;
+        const pages = Array.isArray(info.pages) ? info.pages : [];
+        const page = pages[Math.max(0, (item.page || 1) - 1)] || pages[0] || null;
+        return {
+          title: info.title ? String(info.title) : "",
+          author: info.owner && info.owner.name ? String(info.owner.name) : "",
+          seconds: page && page.duration > 0 ? Number(page.duration) : (info.duration > 0 ? Number(info.duration) : 0),
+        };
+      })
+      .catch(() => null);
+  }
+
+  // 缺什么补什么。标题问不到就一直是平台兜底，但秒数还能从播放器里补。
+  function loadMeta(item) {
+    if (!item) return;
+    const key = trackKey(item);
+    const known = metaCache[key] || {};
+    if (!known.title && !metaPending[key] && !metaTried[key]) {
+      const ask = item.platform === "youtube"
+        ? fetchYouTubeMeta(item)
+        : item.platform === "bili"
+          ? fetchBiliMeta(item)
+          : null;
+      if (ask) {
+        metaPending[key] = 1;
+        metaTried[key] = 1;
+        ask.then((meta) => { if (meta) mergeMeta(key, meta); })
+          .catch(() => {})
+          .finally(() => { delete metaPending[key]; });
+      }
+    }
+    const secKey = "s:" + key;
+    if (!(known.seconds > 0) && item.platform === "bili" && !metaTried[secKey]) {
+      metaTried[secKey] = 1;
+      fetchBiliDuration(item).then((sec) => rememberSeconds(item, sec)).catch(() => {});
+    }
   }
 
   function captureIframeTime() {
@@ -1320,7 +1610,10 @@ export function createArtHall(art, screenMesh, hooks) {
         clearIframe();
         mode = "video";
         clearEndTimer();
-        if (Number.isFinite(video.duration) && video.duration > 0) duration = video.duration;
+        if (Number.isFinite(video.duration) && video.duration > 0) {
+          duration = video.duration;
+          rememberSeconds(currentItem(), duration);
+        }
         if (at > 0.35) {
           try { video.currentTime = at; } catch { /* 还不能拖。 */ }
           resumeSec = at;
@@ -1361,6 +1654,7 @@ export function createArtHall(art, screenMesh, hooks) {
     startedAt = performance.now();
     index = (i % playlist.length + playlist.length) % playlist.length;
     const item = playlist[index];
+    markCurrent();
     token += 1;
     const mine = token;
     paused = false;
@@ -1378,6 +1672,7 @@ export function createArtHall(art, screenMesh, hooks) {
     fetchBiliDuration(item).then((seconds) => {
       if (mine !== token || !(seconds > 0) || duration > 0) return;
       duration = seconds;
+      rememberSeconds(item, seconds);
       paintProgress();
       if (mode === "iframe") armEndTimer();
     }).catch(() => {});
@@ -1385,6 +1680,7 @@ export function createArtHall(art, screenMesh, hooks) {
       if (mine !== token) return;
       if (info && info.duration && !(duration > 0)) {
         duration = info.duration;
+        rememberSeconds(item, info.duration);
         paintProgress();
         if (mode === "iframe") armEndTimer();
       }
@@ -1398,56 +1694,74 @@ export function createArtHall(art, screenMesh, hooks) {
     }).catch(() => {});
   }
 
-  function readPlaylist() {
-    const raw = input ? input.value : "";
-    const lines = raw.split(/\n/).map((line) => line.trim()).filter(Boolean);
-    if (!lines.length) return null;
-    const next = [];
-    for (let i = 0; i < lines.length; i++) {
-      const item = parseLine(lines[i]);
-      if (!item) continue;
-      if (item.error) {
-        fail(item.error);
-        return null;
-      }
-      next.push(item);
-    }
-    if (!next.length) {
+  // 把输入框里的一条链接加进本机列表。重复的直接提出来，不重复添加。
+  function addClip() {
+    const raw = input ? input.value.trim() : "";
+    if (!raw) {
       fail("先贴一个视频链接。");
-      return null;
+      return;
     }
+    const item = parseItem(raw);
+    if (!item) {
+      fail("认不出这条链接。请贴 B 站或 YouTube 的视频地址。");
+      return;
+    }
+    if (item.error) {
+      fail(item.error);
+      return;
+    }
+    const key = trackKey(item);
+    if (hiddenKeys.indexOf(key) >= 0) {
+      // 之前删掉的后台条目：再加一次就是把它放回来，不用另存一份。
+      hiddenKeys = hiddenKeys.filter((it) => it !== key);
+      saveStore();
+      refresh();
+      fail("");
+      if (input) input.value = "";
+      return;
+    }
+    if (playlist.some((it) => trackKey(it) === key)) {
+      fail("这条已经在播放列表里了。");
+      return;
+    }
+    localItems.push(item);
+    saveStore();
+    refresh();
     fail("");
-    return next;
+    if (input) input.value = "";
+    loadMeta(item);
   }
 
-  function sameList(a, b) {
-    if (!a || !b || a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) {
-      if (trackKey(a[i]) !== trackKey(b[i])) return false;
+  function removeClip(key) {
+    if (!key) return;
+    const cur = playlist[index];
+    const playing = !!cur && trackKey(cur) === key;
+    // 两头都清：自己加的从 local 删，后台那条只在本机记一笔「别再显示」。
+    // 同一条既在后台又在 local 时（后台后来也加了这条），两边都要处理，不然删不干净。
+    localItems = localItems.filter((it) => trackKey(it) !== key);
+    let inRoom = false;
+    for (let i = 0; i < roomItems.length; i++) {
+      if (trackKey(roomItems[i]) === key) { inRoom = true; break; }
     }
-    return true;
+    if (inRoom && hiddenKeys.indexOf(key) < 0) hiddenKeys.push(key);
+    saveStore();
+    if (playing && mode !== "idle") stop();
+    refresh();
+    fail("");
   }
 
   function onPlay() {
-    const lines = input ? input.value.trim() : "";
-    if (!lines) {
-      if (mode !== "idle" && paused) {
-        fail("");
-        resumePlayback();
-        return;
-      }
-      if (mode !== "idle") return;
-      fail("先贴一个视频链接。");
+    if (!playlist.length) {
+      fail("播放列表是空的，先贴一条视频链接。");
       return;
     }
-    const next = readPlaylist();
-    if (!next) return;
-    if (sameList(next, playlist) && mode !== "idle") {
-      if (paused) resumePlayback();
+    fail("");
+    if (mode !== "idle" && paused) {
+      resumePlayback();
       return;
     }
-    playlist = next;
-    playIndex(0);
+    if (mode !== "idle") return;
+    playIndex(index || 0);
   }
 
   function pausePlayback() {
@@ -1510,13 +1824,7 @@ export function createArtHall(art, screenMesh, hooks) {
 
   function step(dir) {
     if (!playlist.length) {
-      const next = readPlaylist();
-      if (!next) {
-        if (!(input && input.value.trim())) fail("先贴一个视频链接。");
-        return;
-      }
-      playlist = next;
-      playIndex(dir < 0 ? next.length - 1 : 0);
+      fail("播放列表是空的，先贴一条视频链接。");
       return;
     }
     playIndex(index + dir);
@@ -1550,9 +1858,13 @@ export function createArtHall(art, screenMesh, hooks) {
     if (hooks && hooks.onOpen) hooks.onOpen();
     gate.hidden = false;
     fail("");
+    paintClips();
+    markCurrent();
     paintProgress();
+    fitGate();
     if (hooks && hooks.releaseLook) hooks.releaseLook();
-    if (input) {
+    // 手机上不抢焦点：一弹键盘，半张卡就看不见了。桌面留着手感。
+    if (input && !touchScreen()) {
       try { input.focus({ preventScroll: true }); }
       catch { input.focus(); }
     }
@@ -1562,10 +1874,73 @@ export function createArtHall(art, screenMesh, hooks) {
     if (gate) gate.hidden = true;
   }
 
+  // 卡片上边跟右边那张汉堡卡对在同一条线上——它俩都从左上角胶囊下面开始，不是更靠屏幕顶边；
+  // 底边也跟汉堡卡（#corner 的底边）对在同一条线上。所以卡片是撑满这两条线的固定高度，
+  // 不是「最多这么高」：内容少时多出来的地方全给中间的播放列表，播放键和它下面那些贴着底边。
+  // 汉堡卡的顶边量 #dock（= #corner-bar 底下 + 8 的那一行），量不到就用「菜单按钮底 + 8」兜底；
+  // 左边贴着屏幕留 CSS 那道边距。高度要按量到的顶边和 #corner 底边现算（窗口转屏、地址栏收起都会变）。
+  function fitGate() {
+    if (!gate || gate.hidden) return;
+    gate.style.left = "";
+    gate.style.top = "";
+    gate.style.width = "";
+    gate.style.height = "";
+    gate.style.maxHeight = "";
+    const vh = window.innerHeight || 0;
+    const dock = document.getElementById("dock");
+    const bar = document.getElementById("corner-bar");
+    const corner = document.getElementById("corner");
+    let top = 0;
+    if (dock) {
+      const box = dock.getBoundingClientRect();
+      if (box.top > 0) top = Math.round(box.top);
+    }
+    if (!top && bar) {
+      const box = bar.getBoundingClientRect();
+      if (box.bottom > 0) top = Math.round(box.bottom + 8);
+    }
+    if (!top) {
+      const pill = document.getElementById("place");
+      if (pill) {
+        const box = pill.getBoundingClientRect();
+        if (box.bottom > 0) top = Math.round(box.bottom + 8);
+      }
+    }
+    if (!top) return;
+    let bottom = vh - 18;
+    if (corner) {
+      const box = corner.getBoundingClientRect();
+      if (box.bottom > 0) bottom = Math.round(box.bottom);
+    }
+    gate.style.top = top + "px";
+    if (bottom > top) {
+      // 高度和 max-height 一起写：手机上 CSS 那条 max-height 扣了安全区，留着的它会把底边收上来，
+      // 底边就贴不到汉堡卡了。写死一样的高度，底边正好落在 #corner 底边上。
+      const tall = Math.max(200, bottom - top) + "px";
+      gate.style.height = tall;
+      gate.style.maxHeight = tall;
+    }
+  }
+  window.addEventListener("resize", fitGate);
+
   if (form) {
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      onPlay();
+      addClip();
+    });
+  }
+  if (list) {
+    list.addEventListener("click", (event) => {
+      const del = event.target.closest(".clip-del");
+      if (del) {
+        event.preventDefault();
+        removeClip(del.dataset.key);
+        return;
+      }
+      const pick = event.target.closest(".clip-pick");
+      if (!pick) return;
+      const at = Number(pick.dataset.index);
+      if (Number.isFinite(at)) playIndex(at);
     });
   }
   const playBtn = document.getElementById("screen-play");
@@ -1668,6 +2043,16 @@ export function createArtHall(art, screenMesh, hooks) {
         }
         frameState = state;
       }
+      // 播放器自己知道时长和标题：第一次播到就记下来，列表里立刻补上。
+      const info = data.event === "infoDelivery" && data.info && typeof data.info === "object" ? data.info : null;
+      const item = currentItem();
+      if (info && item && item.platform === "youtube") {
+        const patch = {};
+        if (Number(info.duration) > 0) patch.seconds = Math.round(Number(info.duration));
+        if (info.videoData && info.videoData.title) patch.title = String(info.videoData.title);
+        if (info.videoData && info.videoData.author) patch.author = String(info.videoData.author);
+        if (patch.seconds || patch.title || patch.author) mergeMeta(trackKey(item), patch);
+      }
     }
     if (!playerEnded(event.data)) return;
     // 墙钟还没靠近结尾时，B 站偶发的结束信号不算数，避免正片被提前收掉。
@@ -1716,28 +2101,53 @@ export function createArtHall(art, screenMesh, hooks) {
     video.addEventListener("pause", clipOver);
   }
 
-  // 后台链接预填到卡片。访客改过输入框之后，不再盖掉。
-  function setLinks(urls) {
-    const list = Array.isArray(urls) ? urls : [];
-    const nextLines = [];
-    for (let i = 0; i < list.length; i++) {
-      if (typeof list[i] === "string" && list[i]) nextLines.push(list[i]);
+  // 后台播放列表。厅里每台机器一样；自己加的、删的另存一份，只在本机生效。
+  // 后台可能给「名称 | 作者 | 链接」这样的条目，也可能只给地址串，两种都收。
+  function setLinks(list) {
+    const rows = Array.isArray(list) ? list : [];
+    const next = [];
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const raw = typeof row === "string" ? row : (row && typeof row.url === "string" ? row.url : "");
+      if (!raw) continue;
+      const item = parseItem(raw);
+      if (!item || item.error) continue;
+      if (row && typeof row === "object") {
+        if (typeof row.title === "string" && row.title.trim()) item.title = row.title.trim().slice(0, 60);
+        if (typeof row.author === "string" && row.author.trim()) item.author = row.author.trim().slice(0, 30);
+      }
+      next.push(item);
     }
-    const next = nextLines.join("\n");
-    if (next === roomText) return;
-    const current = input ? input.value.replace(/\r\n/g, "\n") : "";
-    const untouched = roomText == null ? current.trim() === "" : current === roomText;
-    roomText = next;
-    if (input && untouched) input.value = next;
+    const same = next.length === roomItems.length &&
+      next.every((item, i) => {
+        const old = roomItems[i];
+        return itemUrl(item) === itemUrl(old) &&
+          (item.title || "") === (old.title || "") &&
+          (item.author || "") === (old.author || "");
+      });
+    if (same) return;
+    roomItems = next;
+    refresh();
   }
 
+  // 卡片打开时才去问标题和时长，没人看就不发这些请求。
+  function warmMeta() {
+    playlist.forEach((item) => {
+      if (!item.title || !(item.seconds > 0)) loadMeta(item);
+    });
+  }
+
+  readStore();
   resize(width, height);
   hideMount();
-  paintProgress();
+  refresh();
 
   return {
     resize,
-    open,
+    open() {
+      open();
+      warmMeta();
+    },
     closeDialog,
     stop,
     dialogOpen() {
@@ -1746,7 +2156,7 @@ export function createArtHall(art, screenMesh, hooks) {
     hoverLabel() {
       if (mode === "idle") {
         if (gate && !gate.hidden) return "";
-        return "输入视频链接";
+        return "打开放映厅";
       }
       if (!paused) return "";
       return "点击继续播放";
