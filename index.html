@@ -303,7 +303,7 @@
           <p id="music-credit">6首钢琴曲来自公有领域，风声、鸟叫、脚步和电梯是现场合成的。</p>
           <p class="menu-head">更新日志</p>
           <ul id="changelog">
-            <li><span class="log-date">2026-11-25</span>放映厅放片时，四周墙、天棚和从放映间打出来的那束光都不再像水波纹一样一格一格地动：暗厅里的反光只有两三级的落差、光束是从投光口往外缓落的一大片渐变，都被八位输出压成一道道等亮的轮廓，跟着画面抖动往内外滑；现在把这些光散成细颗粒，厅里和那束光都改成整片一起明暗；墙根脚灯的壳子和灯罩跟着大屏的光一起亮，熄灯后收得比原来更暗，厅门两侧到天棚那条亮线一并去掉；大屏卡片搬到屏幕左边、顶边跟右上角菜单对齐，列表改成一排可点的圆角小卡，点一下播放、× 只在本机删、输入框可以自己加链接，后台还能在链接前写「名称 | 作者 | 链接」，卡片就按你写的显示；卡片上下都跟右侧菜单对齐、拉满高度，播放列表吃掉多出来的空白，播放键、音量和添加框一起贴着底边。</li>
+            <li><span class="log-date">2026-11-25</span>放映厅的墙、天棚和光束不再一格一格地动，改成整片明暗；大屏卡片挪到左边，列表变成可点的圆角小卡；白卡统一成 0.92 白底、16 圆角、更深的影子，页签按钮换成砖红细边；抽屉滚动条收进圆角。</li>
             <li><span class="log-date">2026-11-23</span>手机放映厅的画面压在幕布上；菜单分成两页；放映间的卷盘换成镂空胶片盘、光束更细，放 YouTube 时字幕默认关掉，墙根脚灯不再糊到墙脚。</li>
             <li><span class="log-date">2026-11-21</span>开始页重做成左侧渐变展签，进馆后卡片统一成半透明白卡；放映厅加盖二楼放映间，一束光从投光口打到幕布；宽窗口的横向视角封顶在 16:9。</li>
             <li><span class="log-date">2026-11-20</span>B 站外链带上完整控件，改由本地服务代问单段视频；YouTube 收掉多余控件条；关掉页面再回来，从上次站的位置出生。</li>
@@ -330,6 +330,7 @@
   <p id="tab-hint" hidden>按 <kbd>Tab</kbd> 键得到帮助</p>
   <p id="seat-hint" hidden>按 <kbd>F</kbd> 离开座位</p>
   <aside id="panel" hidden>
+    <button id="panel-close" type="button" aria-label="关闭">×</button>
     <p id="panel-hall"></p>
     <h2 id="panel-title"></h2>
     <p id="panel-blurb"></p>
@@ -338,7 +339,6 @@
       <a id="panel-portal" target="_blank" rel="noopener noreferrer">进入这个趣站</a>
       <a id="panel-article" target="_blank" rel="noopener noreferrer">看原文</a>
     </div>
-    <button id="panel-close" type="button">关闭</button>
   </aside>
   <div id="screen-mount" hidden>
     <div id="screen-view">

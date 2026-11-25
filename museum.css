@@ -628,7 +628,8 @@ body.dark-sky #chatter li {
   z-index: 9;
   max-width: min(520px, calc(100% - 40px));
   padding: 4px 8px;
-  background: var(--plate);
+  /* 和大屏卡那批白卡同一个白度：原来是 --plate 的 0.8，压在画框上看字有点飘，2026-11-25 提到 92%。 */
+  background: rgba(255, 255, 255, 0.92);
   font-size: 14px;
   pointer-events: none;
   white-space: nowrap;
@@ -672,7 +673,6 @@ body:has(#corner.nav-open) #panel {
   cursor: pointer;
 }
 #panel-portal { background: #2c2926; color: #fffcf8; }
-#panel-close { margin-top: 16px; color: #6f6a64; border-color: transparent; padding-left: 0; }
 #panel a:focus, #panel button:focus { outline: 1px solid #2c2926; outline-offset: 2px; }
 
 #guestbook {
@@ -1104,7 +1104,7 @@ body.dark-sky #fps { color: rgba(246, 241, 234, 0.86); }
   margin: 0;
   padding: 20px;
   overflow: auto;
-  scrollbar-width: thin;
+  /* 滚动条的样式在下面「滚动条收进卡片圆角」那一块里，分浏览器各写一条。 */
 }
 
 /* 两块都是标签页的内容，紧跟在标签条下面排，不再往卡片底部推。 */
@@ -2788,11 +2788,11 @@ html, body { --plate: rgba(255, 255, 255, 0.8); }
   min-width: 0;
   box-sizing: border-box;
   padding: 3px 2px;
-  font-size: 12px;
+  font-size: 12.5px;
   letter-spacing: 0;
   color: var(--mu-ink-soft);
-  border: 1px solid transparent;
-  border-radius: 999px;
+  border: 1px solid rgba(124, 71, 48, 0.3);
+  border-radius: 9px;
   text-shadow: none;
   white-space: nowrap;
   transition: background 0.16s ease, color 0.16s ease;
@@ -2831,29 +2831,17 @@ body.dark-sky #online-count,
 body.dark-sky #lag,
 body.dark-sky #fps { color: #fdf7ea; }
 
-/* 卡片底照抄羽毛球首页「角色造型」那四块：blur(10px) saturate(1.25)、1.5px 白描边、16 圆角、
-   脚下一点软影。那四块是压在米白面板上的 50% 白，透出来大约八成白；这边直接浮在楼里，
-   所以底子给到 80%（0.7 时抽屉压在画框上，键位那几行会看不清）。 */
-#lift-toggle, #map-card, #lift-pad, .drawer-body, #roster {
-  background: rgba(255, 255, 255, 0.8);
-  border: 1.5px solid rgba(255, 255, 255, 0.9);
-  border-radius: 16px;
-  box-shadow: 0 6px 16px rgba(18, 26, 59, 0.12);
+/* 这几张卡和大浮层（画框介绍、欢迎、留言板、放映厅、踢人）现在同一套，以大屏卡 #screen-gate
+   为准：0.92 白底、1.5px 白描边、16 圆角、深而散的投影、blur(10px) saturate(1.25)——
+   原来是 80% 白配 0 6px 16px 的小软影。具体声明只写在文件末尾「进馆之后所有白卡只此一套」
+   那一条，这里只留文字用色和各自的尺寸，免得同一套参数两处各写一遍、以后改一处漏一处。 */
+#lift-toggle, #map-card, #lift-pad, .drawer-body, #roster, #drawer-toggle {
   color: var(--mu-ink);
-  -webkit-backdrop-filter: blur(10px) saturate(1.25);
-  backdrop-filter: blur(10px) saturate(1.25);
 }
 
 #drawer-toggle {
   width: 40px;
   height: 36px;
-  color: var(--mu-ink);
-  background: rgba(255, 255, 255, 0.8);
-  border: 1.5px solid rgba(255, 255, 255, 0.9);
-  border-radius: 16px;
-  box-shadow: 0 6px 16px rgba(18, 26, 59, 0.12);
-  -webkit-backdrop-filter: blur(10px) saturate(1.25);
-  backdrop-filter: blur(10px) saturate(1.25);
 }
 
 #drawer-toggle[aria-expanded="true"] { color: var(--mu-brick); }
@@ -2884,6 +2872,21 @@ body.dark-sky #fps { color: #fdf7ea; }
 
 .drawer-body { padding: 18px 18px 16px; border-radius: 16px; }
 
+/* 抽屉里的滚动条收在卡片的 16px 圆角以内：轨道上下各让出 18px，滑块只走中间那截直边，
+   右上、右下两个角不再露出系统细条那两截方块和箭头。滑块本身做细、做圆，贴在右侧直边上。
+   两条标签页共用这一条（滚动的是整张 .drawer-body，以后再加页签也照样收在里面）。
+   注意：.drawer-body 上不能写 scrollbar-width，一写非 auto，Chrome 就改回系统细条（带上下箭头），
+   下面的 ::-webkit-scrollbar 只吃进去一部分，箭头仍会从两个角上戳出来；
+   所以标准属性那条放进 @supports not 里，只给没有这套伪元素的浏览器（Firefox）。 */
+.drawer-body::-webkit-scrollbar { width: 8px; background: transparent; }
+.drawer-body::-webkit-scrollbar-track { background: transparent; margin: 18px 0; }
+.drawer-body::-webkit-scrollbar-thumb { background: rgba(44, 41, 38, 0.28); border-radius: 999px; }
+.drawer-body::-webkit-scrollbar-thumb:hover { background: rgba(44, 41, 38, 0.42); }
+
+@supports not selector(::-webkit-scrollbar) {
+  .drawer-body { scrollbar-width: thin; scrollbar-color: rgba(44, 41, 38, 0.3) transparent; }
+}
+
 /* 抽屉里的次要文字（小标题、署名、未选中的标签）统一深一档，
    取 --mu-ink-faint 和 --mu-ink-soft 的中间值，暖白卡上更好认。 */
 #drawer { --mu-ink-faint: #847262; }
@@ -2909,7 +2912,7 @@ body.dark-sky #fps { color: #fdf7ea; }
   letter-spacing: 0.16em;
   color: var(--mu-ink-faint);
   background: transparent;
-  border: 0;
+  border: 1px solid rgba(124, 71, 48, 0.3);
   border-radius: 9px;
   cursor: pointer;
   transition: background 0.16s ease, color 0.16s ease;
@@ -2920,6 +2923,7 @@ body.dark-sky #fps { color: #fdf7ea; }
 .drawer-tab.on {
   color: var(--mu-cream-hi);
   background: linear-gradient(178deg, #ac4a35, #8f3626 88%);
+  border-color: transparent;
   box-shadow: 0 4px 10px rgba(126, 48, 34, 0.22);
 }
 
@@ -2962,11 +2966,11 @@ body.dark-sky #fps { color: #fdf7ea; }
 
 #name-form button {
   padding: 7px 12px;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 700;
   color: #fdf7ea;
   background: linear-gradient(178deg, #ac4a35, #8f3626 88%);
-  border: 0;
+  border: 1px solid transparent;
   border-radius: 9px;
 }
 
@@ -3083,7 +3087,33 @@ body.dark-sky #fps { color: #fdf7ea; }
 }
 
 #panel #panel-portal:hover { filter: brightness(1.06); background: linear-gradient(178deg, #ac4a35, #8f3626 88%); }
-#panel #panel-close { border-color: transparent; color: var(--mu-ink-faint); }
+
+/* 右上角那颗 ×。卡片本身 fixed，它就是定位框，所以绝对定位贴在卡片右上 6px；
+   带的两个 id 是为了压过上面 #panel a / #panel button 的 padding 和描边。 */
+#panel #panel-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  font-size: 21px;
+  font-weight: 400;
+  line-height: 1;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  color: var(--mu-ink-soft);
+  cursor: pointer;
+}
+
+#panel #panel-close:hover { background: rgba(157, 64, 48, 0.1); color: var(--mu-ink); }
+#panel #panel-close:focus-visible { outline: 2px solid rgba(157, 64, 48, 0.45); outline-offset: 2px; }
+
+/* 厅名那一行跟 × 同一高度，右边留出它的宽度，名字长了也不会钻到叉底下。 */
+#panel-hall { padding-right: 26px; }
 
 /* 欢迎卡。 */
 #boot {
@@ -3243,9 +3273,11 @@ body.dark-sky #tab-hint, body.dark-sky #seat-hint { color: var(--mu-ink); text-s
   color: #fdf7ea;
 }
 
-/* 大块浮层（介绍、欢迎、留言板、放映厅、踢人）也换成同一块白卡，字多所以压厚一点；
-   圆角和描边跟汉堡菜单那张卡一致。 */
-#panel, #boot, #guestbook, #screen-gate, #kick-card {
+/* 进馆之后所有白卡只此一套，以大屏卡 #screen-gate 为准：0.92 白底、1.5px 白描边、16 圆角、
+   深而散的投影、blur(10px) saturate(1.25)。大浮层（介绍、欢迎、留言板、放映厅、踢人）和
+   汉堡菜单那一列（抽屉、汉堡按钮、地图、电梯、在线名单）全走这一条，别再各写一套。 */
+#panel, #boot, #guestbook, #screen-gate, #kick-card,
+#drawer-toggle, #lift-toggle, #map-card, #lift-pad, .drawer-body, #roster {
   background: rgba(255, 255, 255, 0.92);
   border: 1.5px solid rgba(255, 255, 255, 0.9);
   border-radius: 16px;

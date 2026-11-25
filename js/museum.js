@@ -3706,6 +3706,14 @@ function bind() {
     if (document.pointerLockElement === view) return;
     enterWalk();
   }, true);
+  // 点卡片以外就收卡。上面那条只在「没有指针锁」时才走 enterWalk，触屏一进馆就提前 return，
+  // 指针还锁着的时候也到不了，所以卡片自己再兜一条：只要点不在卡片里就收。
+  document.addEventListener("click", (event) => {
+    if (panel.hidden) return;
+    if (performance.now() < ignoreUntil) return;
+    if (event.target && event.target.closest && event.target.closest("#panel")) return;
+    closePanel(!interactiveTarget(event.target));
+  }, true);
   document.addEventListener("mousemove", (event) => {
     if (openingNow()) return;
     if (draggingField) return;
