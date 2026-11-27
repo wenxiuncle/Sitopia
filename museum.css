@@ -394,7 +394,6 @@ body.reading #boot,
 body.reading #map-card,
 body.reading #hud-row,
 body.reading #lift-pad,
-body.reading #online-slot,
 body.esc-card #chatter { display: none; }
 
 body.esc-card #boot { pointer-events: auto; }
@@ -937,26 +936,11 @@ body.dark-sky #fps { color: rgba(246, 241, 234, 0.86); }
   text-align: center;
 }
 
-/* 在线/聊天卡片和汉堡菜单并排；上下边由 #dock 的 stretch 拉齐。 */
-#online-slot {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  flex: none;
-  min-height: 0;
-  width: var(--map-w);
-  max-width: 100%;
-  margin-left: 8px;
-}
-
-#online-slot:has(#roster[hidden]) { display: none; }
-
 #online,
 #lift-toggle,
 #drawer-toggle,
 #map-card,
-.drawer-body,
-#roster {
+.drawer-body {
   background: var(--plate);
   border: 1px solid rgba(44, 41, 38, 0.12);
   color: #2c2926;
@@ -1010,17 +994,6 @@ body.dark-sky #fps { color: rgba(246, 241, 234, 0.86); }
 #online[aria-expanded="true"],
 #lift-toggle[aria-expanded="true"],
 #drawer-toggle[aria-expanded="true"] { color: #2c2926; }
-
-#roster {
-  box-sizing: border-box;
-  width: 100%;
-  flex: 1 1 auto;
-  min-height: 0;
-  max-height: none;
-  overflow: auto;
-  padding: 10px 12px 16px;
-  text-align: left;
-}
 
 #hud-row,
 #drawer-toggle { flex: none; }
@@ -1103,13 +1076,28 @@ body.dark-sky #fps { color: rgba(246, 241, 234, 0.86); }
   max-height: none;
   margin: 0;
   padding: 20px;
-  overflow: auto;
-  /* 滚动条的样式在下面「滚动条收进卡片圆角」那一块里，分浏览器各写一条。 */
+  /* 卡片本身不滚：页签钉在顶上，滚动条只出现在页签下面那块内容上（见下一条）。
+     滚整张卡片的话滑块会从页签旁边就开始，右边还要多占 8px，三个页签看着右宽左窄。 */
+  overflow: hidden;
+  /* 滚动条的样式在下面「滚动条全项目只此一套」那一块里，分浏览器各写一条。 */
 }
 
-/* 两块都是标签页的内容，紧跟在标签条下面排，不再往卡片底部推。 */
+/* 页签条不跟着内容滚；两块内容各占标签条以下的整块高度，谁长谁自己滚。
+   scrollbar-gutter 留在内容块上（不是卡片上）：设置、项目两页切换时内容不横跳，
+   而页签条永远没有滚动条，左右留白才一样宽。 */
+#drawer-tabs { flex: none; }
+
 .drawer-main,
-.drawer-foot { flex: none; }
+.drawer-foot {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  /* 滑块贴到卡片右边的描边内侧（负右外边距吃掉卡片右内边距），再用等量的右内边距
+     把字推回页签那条线——文字宽度不变，滑块回到最右边，跟以前挂整张卡片时一个位置。 */
+  margin-right: -18px;
+  padding-right: 18px;
+}
 
 #name-form {
   display: flex;
@@ -1159,7 +1147,6 @@ body.dark-sky #fps { color: rgba(246, 241, 234, 0.86); }
 .menu-head + .drawer-label { margin-top: 0; }
 
 #map-switch,
-#online-switch,
 #music-switch,
 #solo-switch,
 #sort-switch label {
@@ -1289,11 +1276,12 @@ body.dark-sky #seat-hint {
   letter-spacing: 0.06em;
 }
 
-#roster > .menu-head:first-child,
 .drawer-body > .menu-head:first-child,
-.drawer-main > .menu-head:first-child { margin-top: 0; }
+.drawer-main > .menu-head:first-child,
+.drawer-message-list > .menu-head:first-child { margin-top: 0; }
 
 #people,
+#sys-log,
 #chat-log {
   list-style: none;
   margin: 0;
@@ -1301,6 +1289,7 @@ body.dark-sky #seat-hint {
 }
 
 #people li,
+#sys-log li,
 #chat-log li {
   font-size: 13px;
   line-height: 1.55;
@@ -1308,7 +1297,6 @@ body.dark-sky #seat-hint {
   word-break: break-word;
 }
 
-#people li.me { color: #2c2926; }
 
 #chat-log li { margin: 0 0 12px; }
 #chat-log li:last-child { margin-bottom: 0; }
@@ -1341,6 +1329,45 @@ body.dark-sky #seat-hint {
 }
 
 #chat-log .sys { color: #8a847c; }
+
+/* 「消息」页底部的发话条：三段记录在它上面滚，它自己固定在抽屉底部，
+   记录再长也够得着，也不会有字从它底下透出来。 */
+#drawer-compose {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(124, 71, 48, 0.14);
+}
+
+#drawer-chat-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px 13px;
+  font: inherit;
+  font-size: 13.5px;
+  color: var(--mu-ink);
+  background: #fffdf7;
+  border: 1px solid rgba(124, 71, 48, 0.28);
+  border-radius: 999px;
+}
+
+#drawer-chat-input:focus-visible,
+#drawer-chat-send:focus-visible { outline: 1px solid #2c2926; outline-offset: 2px; }
+
+#drawer-chat-send {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: #fdf7ea;
+  background: linear-gradient(178deg, #ac4a35, #8f3626 88%);
+  border: 1px solid transparent;
+  border-radius: 50%;
+  cursor: pointer;
+}
 
 #toasts {
   position: fixed;
@@ -2380,12 +2407,56 @@ body.touch-play #screen-tap-hint {
   line-height: 1.55;
 }
 
-/* 播放列表：一行一个圆角方框，框里是圆圈播放键 + 标题 + 时长/作者，右上角 × 删。 */
+/* 播放列表外面套的那层（index.html 的 .clips-scroll）：列表上下还有没露出来的内容时，
+   那一头把内容本身擦淡。注意这里用的是 mask（擦内容），不是往上盖一层白/白渐变——
+   卡片是 0.92 半透白、底下压着场景，盖上去的那层是叠在已经合成好的画面上，
+   再怎么调都比卡片本身亮，一眼能看出是块白。擦淡才露出卡片自己的底色，接得上。
+   哪一头还有内容，由 js/arthall.js 的 paintClipsFade() 按 scrollTop 挂
+   .more-top / .more-bottom；滚到头那一头就还原成硬边。 */
+#screen-gate > .clips-scroll {
+  /* #screen-gate > * 给的是 flex: none，那一条带 id，只有同样带 id 的选择器才盖得回来。 */
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.clips-scroll {
+  --clip-fade: 20px;
+  /* 两头各淡多少：高度 0 + 实色 1 = 这一头到头了，不淡；高度 --clip-fade + 透明 0 = 这一头还有内容。 */
+  --fade-top-h: 0px;
+  --fade-top-a: 1;
+  --fade-bottom-h: 0px;
+  --fade-bottom-a: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  /* 两层 mask 默认就是叠在一起相加：
+     第一层管上下渐隐，位置和实心值都走上面四个变量；
+     第二层把最右 8px——滚动条占的那一条——整个留成不透明，滑块的两头就不跟着一起淡掉。 */
+  -webkit-mask-image:
+    linear-gradient(to bottom, rgba(0, 0, 0, var(--fade-top-a)) 0, #000 var(--fade-top-h), #000 calc(100% - var(--fade-bottom-h)), rgba(0, 0, 0, var(--fade-bottom-a)) 100%),
+    linear-gradient(to right, transparent calc(100% - 8px), #000 calc(100% - 8px));
+  mask-image:
+    linear-gradient(to bottom, rgba(0, 0, 0, var(--fade-top-a)) 0, #000 var(--fade-top-h), #000 calc(100% - var(--fade-bottom-h)), rgba(0, 0, 0, var(--fade-bottom-a)) 100%),
+    linear-gradient(to right, transparent calc(100% - 8px), #000 calc(100% - 8px));
+}
+.clips-scroll.more-top {
+  --fade-top-h: var(--clip-fade);
+  --fade-top-a: 0;
+}
+.clips-scroll.more-bottom {
+  --fade-bottom-h: var(--clip-fade);
+  --fade-bottom-a: 0;
+}
+
+/* 播放列表：一行一个圆角方框，框里是圆圈播放键 + 标题 + 时长/作者，右上角 × 删。
+   右侧那条滚动条跟汉堡菜单「设置 / 项目」的抽屉是同一套（8px、透明轨道、圆头滑块、不带箭头），
+   规则不写在这里，在文件后面「滚动条全项目只此一套」那一块，改样式去那里改。
+   行和滑块之间那道缝就是下面的 padding-right（现在 8px，跟滑块一样宽），要加宽/收窄动这一个值，
+   别用 margin 给行让位——margin 管不到滑块，只会让行歪。 */
 #screen-clips {
   flex: 1 1 auto;
   min-height: 0;
   margin: 0;
-  padding: 0 2px 0 0;
+  padding: 0 8px 0 0;
   list-style: none;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -2578,7 +2649,6 @@ html.touch-play #guestbook,
 html.touch-play #panel,
 html.touch-play #screen-gate,
 html.touch-play #drawer,
-html.touch-play #roster,
 html.touch-play #lift-list,
 html.touch-play #chat-bar,
 html.touch-play #name-gate,
@@ -2604,7 +2674,8 @@ body.touch-play #chat-bar {
 body.touch-play #self-bubble {
   bottom: calc(192px + 62px + env(safe-area-inset-bottom, 0px));
 }
-body.touch-play #roster { padding-bottom: 120px; }
+/* 手机上聊天栏浮在底部，消息页的最后几行要能滚到它上面去。 */
+body.touch-play #drawer-message-list { padding-bottom: 120px; }
 
 body.touch-play #hud-row { justify-content: flex-end; }
 
@@ -2759,7 +2830,7 @@ html, body { --plate: rgba(255, 255, 255, 0.8); }
 #where, #legend { text-shadow: none; }
 
 /* 白半透的卡底下有时是深色的墙，字下面补一圈白，跟羽毛球面板里的字一个处理。 */
-#lift-toggle, #roster, #people li, #chat-log li,
+#lift-toggle, #people li, #sys-log li, #chat-log li,
 .drawer-body .menu-head, .drawer-label, #help-keys li, #project-link,
 #credit, #music-credit {
   text-shadow: 0 0 10px rgba(255, 255, 255, 0.92);
@@ -2835,7 +2906,7 @@ body.dark-sky #fps { color: #fdf7ea; }
    为准：0.92 白底、1.5px 白描边、16 圆角、深而散的投影、blur(10px) saturate(1.25)——
    原来是 80% 白配 0 6px 16px 的小软影。具体声明只写在文件末尾「进馆之后所有白卡只此一套」
    那一条，这里只留文字用色和各自的尺寸，免得同一套参数两处各写一遍、以后改一处漏一处。 */
-#lift-toggle, #map-card, #lift-pad, .drawer-body, #roster, #drawer-toggle {
+#lift-toggle, #map-card, #lift-pad, .drawer-body, #drawer-toggle {
   color: var(--mu-ink);
 }
 
@@ -2870,39 +2941,97 @@ body.dark-sky #fps { color: #fdf7ea; }
    放开它们（抽屉收起时由 #drawer 自己的 overflow 收着，不会漏出来）。 */
 #dock, #rail { overflow: visible; }
 
-.drawer-body { padding: 18px 18px 16px; border-radius: 16px; }
+.drawer-body {
+  padding: 18px 18px 16px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+}
 
-/* 抽屉里的滚动条收在卡片的 16px 圆角以内：轨道上下各让出 18px，滑块只走中间那截直边，
-   右上、右下两个角不再露出系统细条那两截方块和箭头。滑块本身做细、做圆，贴在右侧直边上。
-   两条标签页共用这一条（滚动的是整张 .drawer-body，以后再加页签也照样收在里面）。
-   注意：.drawer-body 上不能写 scrollbar-width，一写非 auto，Chrome 就改回系统细条（带上下箭头），
-   下面的 ::-webkit-scrollbar 只吃进去一部分，箭头仍会从两个角上戳出来；
+/* 「消息」页：系统消息、在线、聊天三段自己滚，发话框一直落在抽屉底部，
+   滚过去的字不会从发话框底下透出来。外面那层 .drawer-main 也带滚动，
+   这一页不能再让 8px 的槽占进来，否则列表和滑块会多缩一截。 */
+#drawer-pane-messages {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+  /* 消息页自己不出滑块，别跟着设置 / 项目那两块顶到卡片右边，否则列表和发话框会比页签宽一截。 */
+  margin-right: 0;
+  padding-right: 0;
+}
+
+/* 项目页的滑块不贴到描边：离卡片右边留 6px（设置页仍贴边）。负右边距从 18px 收到 12px、
+   右内边距同收 12px，内容右边界仍是 1387 那条线，字的位置不变，只把滑块往里挪了 6px。 */
+#drawer-pane-project {
+  margin-right: -12px;
+  padding-right: 12px;
+}
+#drawer-message-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+/* 页签换了内容，但 #drawer-pane-messages 自己有 display:flex，
+   会盖掉 [hidden] 默认的 display:none；不写这一条，设置页滚到底会露出消息页的发话框。 */
+#drawer-pane-messages[hidden] { display: none; }
+#drawer-compose { flex: none; margin-top: 10px; }
+
+/* 滚动条全项目只此一套，抽屉、消息页的记录列表和大屏卡的播放列表共用：8px 细条、透明轨道、
+   圆头滑块、不带上下箭头。
+   抽屉那条挂在页签下面两块内容（.drawer-main 设置页、.drawer-foot 项目页）上，不挂在整张卡片上：
+   滑块从「设置 / 消息 / 项目」下面 12px 才开始，不会顶到那一排；这两块用负右外边距顶到卡片描边内侧，
+   再用同量右内边距把字推回页签那条线，所以滑块贴着卡片最右边、文字宽度不变（项目页例外，见下面的
+   #drawer-pane-project，滑块离卡片右边留 6px）。滚动体顶在页签下、
+   底在卡片下内边距之上，离卡片圆角还有一段，轨道不用再上下让 18px，滑块走满内容块。
+   消息页滚的是里面那段记录列表（#drawer-message-list），发话框留在列表外面，不跟着滚。
+   大屏卡的播放列表（#screen-clips）滚的是卡片里的一块，轨道同样不让，
+   滑块走满整条；细条、透明轨道、圆头滑块、悬停加深都跟抽屉一样。
+   注意：这些滚动体上都不能写 scrollbar-width，一写非 auto，Chrome 就改回系统细条（带上下箭头），
+   下面的 ::-webkit-scrollbar 只吃进去一部分，箭头仍会从角上戳出来；
    所以标准属性那条放进 @supports not 里，只给没有这套伪元素的浏览器（Firefox）。 */
-.drawer-body::-webkit-scrollbar { width: 8px; background: transparent; }
-.drawer-body::-webkit-scrollbar-track { background: transparent; margin: 18px 0; }
-.drawer-body::-webkit-scrollbar-thumb { background: rgba(44, 41, 38, 0.28); border-radius: 999px; }
-.drawer-body::-webkit-scrollbar-thumb:hover { background: rgba(44, 41, 38, 0.42); }
+.drawer-main::-webkit-scrollbar,
+.drawer-foot::-webkit-scrollbar,
+#drawer-message-list::-webkit-scrollbar,
+#screen-clips::-webkit-scrollbar { width: 8px; background: transparent; }
+.drawer-main::-webkit-scrollbar-track,
+.drawer-foot::-webkit-scrollbar-track { background: transparent; margin: 0; }
+#drawer-message-list::-webkit-scrollbar-track,
+#screen-clips::-webkit-scrollbar-track { background: transparent; }
+.drawer-main::-webkit-scrollbar-thumb,
+.drawer-foot::-webkit-scrollbar-thumb,
+#drawer-message-list::-webkit-scrollbar-thumb,
+#screen-clips::-webkit-scrollbar-thumb { background: rgba(44, 41, 38, 0.28); border-radius: 999px; }
+.drawer-main::-webkit-scrollbar-thumb:hover,
+.drawer-foot::-webkit-scrollbar-thumb:hover,
+#drawer-message-list::-webkit-scrollbar-thumb:hover,
+#screen-clips::-webkit-scrollbar-thumb:hover { background: rgba(44, 41, 38, 0.42); }
 
 @supports not selector(::-webkit-scrollbar) {
-  .drawer-body { scrollbar-width: thin; scrollbar-color: rgba(44, 41, 38, 0.3) transparent; }
+  .drawer-main,
+  .drawer-foot,
+  #drawer-message-list,
+  #screen-clips { scrollbar-width: thin; scrollbar-color: rgba(44, 41, 38, 0.3) transparent; }
 }
 
 /* 抽屉里的次要文字（小标题、署名、未选中的标签）统一深一档，
    取 --mu-ink-faint 和 --mu-ink-soft 的中间值，暖白卡上更好认。 */
 #drawer { --mu-ink-faint: #847262; }
 
-/* 抽屉顶上的两个标签：设置 / 项目，并排、可切换，默认停「设置」。 */
+/* 抽屉顶上的三个标签：设置 / 消息 一排，项目另起一排、占满；默认停「设置」。
+   只留按钮自己的细边，底下不再垫一条底色。 */
 #drawer-tabs {
-  display: flex;
-  gap: 4px;
-  margin: 0 0 6px;
-  padding: 3px;
-  background: rgba(124, 71, 48, 0.08);
-  border-radius: 12px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 4px;
+  margin: 0 0 12px;
 }
 
 .drawer-tab {
-  flex: 1 1 0;
+  position: relative;
   min-width: 0;
   box-sizing: border-box;
   padding: 6px 0;
@@ -2929,13 +3058,20 @@ body.dark-sky #fps { color: #fdf7ea; }
 
 .drawer-tab:focus-visible { outline: 1px solid #2c2926; outline-offset: 2px; }
 
-#roster {
-  padding: 12px 13px 16px;
-  border-radius: 16px;
-  /* 和汉堡菜单同高：上边贴住 #dock 顶，下边贴住 #corner 底。 */
-  flex: 1 1 auto;
-  max-height: none;
+#drawer-tab-project { grid-column: 1 / -1; }
+
+/* 「消息」里有没看过的内容时，页签右上角亮一颗砖红小点。 */
+.drawer-tab-dot {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mu-brick);
+  box-shadow: 0 0 0 2px rgba(255, 253, 247, 0.98);
 }
+.drawer-tab-dot[hidden] { display: none; }
 
 .menu-head {
   margin: 16px 0 8px;
@@ -2982,7 +3118,7 @@ body.dark-sky #fps { color: #fdf7ea; }
   accent-color: var(--mu-brick);
 }
 
-#map-switch, #online-switch, #music-switch, #solo-switch, #sort-switch label {
+#map-switch, #music-switch, #solo-switch, #sort-switch label {
   font-size: 14px;
   color: var(--mu-ink-soft);
 }
@@ -3034,8 +3170,10 @@ body.dark-sky #fps { color: #fdf7ea; }
 #project-link { color: var(--mu-ink-soft); }
 #credit, #music-credit { color: var(--mu-ink-faint); }
 
-#people li, #chat-log li { color: var(--mu-ink-soft); }
-#people li.me { color: var(--mu-brick); font-weight: 700; }
+#people li, #sys-log li, #chat-log li { color: var(--mu-ink-soft); }
+/* 自己在名单里只加粗，不染砖红。 */
+#people li.me { font-weight: 700; }
+#sys-log li { color: var(--mu-ink-faint); }
 #chat-log .chat-time, #chat-log .sys { color: var(--mu-ink-faint); }
 
 /* 画框介绍卡。 */
@@ -3277,7 +3415,7 @@ body.dark-sky #tab-hint, body.dark-sky #seat-hint { color: var(--mu-ink); text-s
    深而散的投影、blur(10px) saturate(1.25)。大浮层（介绍、欢迎、留言板、放映厅、踢人）和
    汉堡菜单那一列（抽屉、汉堡按钮、地图、电梯、在线名单）全走这一条，别再各写一套。 */
 #panel, #boot, #guestbook, #screen-gate, #kick-card,
-#drawer-toggle, #lift-toggle, #map-card, #lift-pad, .drawer-body, #roster {
+#drawer-toggle, #lift-toggle, #map-card, #lift-pad, .drawer-body {
   background: rgba(255, 255, 255, 0.92);
   border: 1.5px solid rgba(255, 255, 255, 0.9);
   border-radius: 16px;
@@ -3319,6 +3457,11 @@ body.dark-sky #tab-hint, body.dark-sky #seat-hint { color: var(--mu-ink); text-s
   #boot h2 { font-size: 19px; }
   #guestbook { padding: 14px 16px 10px; border-radius: 16px; }
   .drawer-body { padding: 14px 14px 12px; }
+  /* 手机上卡片右内边距是 14px，跟着改，滑块才照样贴着描边内侧。 */
+  .drawer-main,
+  .drawer-foot { margin-right: -14px; padding-right: 14px; }
+  /* 项目页同样离边 6px：14px 里让掉 8px。 */
+  #drawer-pane-project { margin-right: -8px; padding-right: 8px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

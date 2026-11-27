@@ -12,7 +12,7 @@ Sitopia 是 [有趣网址之家](https://youquhome.com/) 的一座浏览器展�
 
 ## 技术栈
 
-- 页面是原生 JavaScript 模块。三维场景用仓库里自带的 Three.js r170（`vendor/three.module.js`），克隆下来即可打开，不必安装依赖，也不经过打包。
+- 页面是原生 JavaScript 模块。三维场景用仓库里自带的 Three.js r170 压缩版（`vendor/three.module.min.js`），克隆下来即可打开，不必安装依赖，也不经过打包。
 - 站名、介绍和厅名写在 HTML 浮层里。画框、墙、地板是 Three.js 网格。
 - 展品从有趣网址之家的 WordPress 接口拉取，写入 `data/sites.json`。画芯用文章配图，浏览时向 `img.youquhome.com` 跨域读取，按人所在的楼层合成到画框共用的图集上。
 - 本机用 Node.js 起页面（`tools/serve.mjs`）。一起逛走 WebSocket：线上房间是 Cloudflare Workers 的 Durable Object（sitopia-lobby），经 `lobby.youquhome.com` 反代；本机另有一间，和线上不是同一拨人。静态页面放在 GitHub Pages 上。
@@ -73,7 +73,7 @@ node tools/serve.mjs
 
 ## 展品从哪来
 
-`data/sites.json` 是当前这份清单，字段有标题、简介、传送门、原文、分类，有配图时还有图片地址。传送门取自有趣网址之家原文开篇；原文标了已挂的站仍保留。
+`data/sites.json` 是当前这份清单，字段有标题、传送门、原文、分类，有配图时还有图片地址；文章摘要单独放在 `data/blurbs.json`，点开画框时才取，首屏那份清单因此小了一半。传送门取自有趣网址之家原文开篇；原文标了已挂的站仍保留。
 
 重新拉文：
 
@@ -107,8 +107,9 @@ node tools/selftest.mjs
 | `server/youqu-lobby/index.php` | 有趣网址之家那份房间。仓库里留着作参照 |
 | `tools/fetch-sites.mjs` | 从有趣网址之家拉展品 |
 | `tools/selftest.mjs` | 检查布局、朝向和能不能走到 |
-| `data/sites.json` | 展品清单 |
-| `vendor/three.module.js` | Three.js r170，许可在文件头 |
+| `data/sites.json` | 展品清单（首屏取的就是它） |
+| `data/blurbs.json` | 展品介绍，点开画框时才取 |
+| `vendor/three.module.min.js` | Three.js r170 压缩版，许可在文件头 |
 
 Three.js 已经放在仓库里，不需要 `npm install`。
 

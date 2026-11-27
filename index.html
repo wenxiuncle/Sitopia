@@ -227,18 +227,11 @@
         </div>
         <div id="lift-pad" hidden></div>
       </div>
-      <div id="online-slot">
-        <aside id="roster" hidden>
-          <p class="menu-head">在线</p>
-          <ul id="people"></ul>
-          <p class="menu-head">聊天</p>
-          <ol id="chat-log"></ol>
-        </aside>
-      </div>
       <aside id="drawer" aria-hidden="true" inert>
         <div class="drawer-body">
           <div id="drawer-tabs" role="tablist" aria-label="菜单">
             <button id="drawer-tab-settings" class="drawer-tab on" type="button" role="tab" aria-selected="true" aria-controls="drawer-pane-settings">设置</button>
+            <button id="drawer-tab-messages" class="drawer-tab" type="button" role="tab" aria-selected="false" aria-controls="drawer-pane-messages">消息<span id="drawer-tab-dot" class="drawer-tab-dot" aria-hidden="true" hidden></span></button>
             <button id="drawer-tab-project" class="drawer-tab" type="button" role="tab" aria-selected="false" aria-controls="drawer-pane-project">项目</button>
           </div>
           <div class="drawer-main" id="drawer-pane-settings" role="tabpanel" aria-labelledby="drawer-tab-settings">
@@ -251,10 +244,6 @@
             <label id="map-switch">
               <input id="map-visible" type="checkbox">
               显示地图
-            </label>
-            <label id="online-switch">
-              <input id="online-visible" type="checkbox" aria-controls="roster">
-              显示聊天记录
             </label>
             <label id="music-switch">
               <input id="music-on" type="checkbox" checked>
@@ -296,6 +285,20 @@
             <li class="help-touch">左侧摇杆走动，滑动画面转视角，右下圆圈跳跃。圆圈旁的方块是当前能做的事</li>
           </ul>
           </div>
+          <div class="drawer-main" id="drawer-pane-messages" role="tabpanel" aria-labelledby="drawer-tab-messages" hidden>
+          <div class="drawer-message-list" id="drawer-message-list">
+          <p class="menu-head">系统消息</p>
+          <ul id="sys-log"></ul>
+          <p class="menu-head">在线</p>
+          <ul id="people"></ul>
+          <p class="menu-head">聊天</p>
+          <ol id="chat-log"></ol>
+          </div>
+          <form id="drawer-compose" autocomplete="off">
+            <input id="drawer-chat-input" maxlength="80" autocomplete="off" enterkeyhint="send" aria-label="聊天" placeholder="说点什么">
+            <button id="drawer-chat-send" type="submit" aria-label="发送"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 13.5V3M3.2 7.6 8 2.8l4.8 4.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          </form>
+          </div>
           <div class="drawer-foot" id="drawer-pane-project" role="tabpanel" aria-labelledby="drawer-tab-project" hidden>
           <p class="drawer-label">项目地址</p>
           <p id="project-line"><a id="project-link" href="https://github.com/wenxiuncle/Sitopia" target="_blank" rel="noopener noreferrer">github.com/wenxiuncle/Sitopia</a></p>
@@ -303,6 +306,8 @@
           <p id="music-credit">6首钢琴曲来自公有领域，风声、鸟叫、脚步和电梯是现场合成的。</p>
           <p class="menu-head">更新日志</p>
           <ul id="changelog">
+            <li><span class="log-date">2026-11-27</span>汉堡菜单：一排「设置 / 消息」、一排「项目」，不再垫底色；消息页分系统消息、在线、聊天，自己名字加粗，底下能发话，新消息页签亮红点；放映厅列表换细滚动条，坐下全程看得见人。</li>
+            <li><span class="log-date">2026-11-26</span>放映厅坐着按 V 也能看到自己了，第三人称不再把幕布画面挖成一块纯蓝。</li>
             <li><span class="log-date">2026-11-25</span>放映厅的墙、天棚和光束不再一格一格地动，改成整片明暗；大屏卡片挪到左边，列表变成可点的圆角小卡；白卡统一成 0.92 白底、16 圆角、更深的影子，页签按钮换成砖红细边；抽屉滚动条收进圆角。</li>
             <li><span class="log-date">2026-11-23</span>手机放映厅的画面压在幕布上；菜单分成两页；放映间的卷盘换成镂空胶片盘、光束更细，放 YouTube 时字幕默认关掉，墙根脚灯不再糊到墙脚。</li>
             <li><span class="log-date">2026-11-21</span>开始页重做成左侧渐变展签，进馆后卡片统一成半透明白卡；放映厅加盖二楼放映间，一束光从投光口打到幕布；宽窗口的横向视角封顶在 16:9。</li>
@@ -364,7 +369,9 @@
     <p id="screen-lead">点击播放即可观看趣站短视频！你也可以自己粘贴B站或Youtube视频链接！</p>
     <p id="screen-tap-hint">手机浏览器不让网页自己出声。视频加载后，点一下大屏幕上的播放按钮，片子就开演，声音也一起放开。</p>
     <p id="screen-empty" hidden>播放列表还是空的，在下面贴一条 B 站或 YouTube 链接试试。</p>
-    <ul id="screen-clips" aria-label="播放列表"></ul>
+    <div class="clips-scroll">
+      <ul id="screen-clips" aria-label="播放列表"></ul>
+    </div>
     <div id="screen-transport">
       <button id="screen-prev" type="button">上一首</button>
       <button id="screen-play" type="button">播放</button>

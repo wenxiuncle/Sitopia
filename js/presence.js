@@ -18,7 +18,6 @@ function lobbyBase() {
 const NAME_KEY = "quzhan-museum-name";
 const NAMED_KEY = "quzhan-museum-named";
 const MAP_KEY = "quzhan-museum-map";
-const ONLINE_KEY = "quzhan-museum-online";
 const SOLO_KEY = "quzhan-museum-solo";
 const SORT_KEY = "quzhan-museum-sort";
 const TAB_HINT_KEY = "quzhan-museum-tab-hint";
@@ -133,19 +132,24 @@ export function mountPresence(options) {
   const mapCard = document.getElementById("map-card");
   const mapCanvas = document.getElementById("map");
   const mapToggle = document.getElementById("map-visible");
-  const onlineToggle = document.getElementById("online-visible");
   const soloToggle = document.getElementById("solo-mode");
   const online = document.getElementById("online-count");
-  const rosterEl = document.getElementById("roster");
   const toggle = document.getElementById("drawer-toggle");
   const drawer = document.getElementById("drawer");
   const drawerTabSettings = document.getElementById("drawer-tab-settings");
+  const drawerTabMessages = document.getElementById("drawer-tab-messages");
   const drawerTabProject = document.getElementById("drawer-tab-project");
   const drawerPaneSettings = document.getElementById("drawer-pane-settings");
+  const drawerPaneMessages = document.getElementById("drawer-pane-messages");
   const drawerPaneProject = document.getElementById("drawer-pane-project");
   const peopleEl = document.getElementById("people");
+  const sysLogEl = document.getElementById("sys-log");
   const logEl = document.getElementById("chat-log");
+  const messageListEl = document.getElementById("drawer-message-list");
   const chatterEl = document.getElementById("chatter");
+  const drawerTabDot = document.getElementById("drawer-tab-dot");
+  const drawerCompose = document.getElementById("drawer-compose");
+  const drawerChatInput = document.getElementById("drawer-chat-input");
   const toasts = document.getElementById("toasts");
   const chatBar = document.getElementById("chat-bar");
   const chatInput = document.getElementById("chat-input");
@@ -200,8 +204,9 @@ export function mountPresence(options) {
   let sentYaw = NaN;
   let selfBubbleUntil = 0;
   let composing = false;
+  // 进馆时回放旧的聊天记录，那时候不该亮「消息」页签上的小点。
+  let replaying = false;
   let showMap = false;
-  let showOnline = false;
   let freshHint = false;
   let tabHintHold = false;
   try {
@@ -516,7 +521,17 @@ export function mountPresence(options) {
   function appendLine(node) {
     logEl.prepend(node);
     while (logEl.children.length > 80) logEl.lastChild.remove();
-    logEl.scrollTop = 0;
+    // 新行插在最上头：人本来就看着最上头才跟过去，翻着旧记录时不把人拽回来。
+    if (messageListEl && messageListEl.scrollTop < 40) messageListEl.scrollTop = 0;
+  }
+
+  // 「消息」页开着时不用提示；收着（或抽屉关着）才在页签右上角亮小点。
+  function messagesOpen() {
+    return !!(drawerPaneMessages && !drawerPaneMessages.hidden && drawer && !drawer.inert);
+  }
+
+  function markMessagesUnread() {
+    if (drawerTabDot && !messagesOpen()) drawerTabDot.hidden = false;
   }
 
   function stampSay(li, msg, stamp) {
@@ -620,6 +635,7 @@ export function mountPresence(options) {
     li.append(meta, body);
     stampSay(li, msg, stamp);
     appendLine(li);
+    if (!replaying && !(me && msg && msg.id && me.id === msg.id)) markMessagesUnread();
   }
 
   function appendSay(msg) {
@@ -640,10 +656,13 @@ export function mountPresence(options) {
   }
 
   function appendSys(text) {
+    if (!sysLogEl) return;
     const li = document.createElement("li");
-    li.className = "sys";
     li.textContent = text;
-    appendLine(li);
+    sysLogEl.prepend(li);
+    while (sysLogEl.children.length > 40) sysLogEl.lastChild.remove();
+    if (messageListEl && messageListEl.scrollTop < 40) messageListEl.scrollTop = 0;
+    markMessagesUnread();
   }
 
   function showSelfBubble(text, now) {
@@ -700,7 +719,9 @@ export function mountPresence(options) {
         logEl.replaceChildren();
         if (chatterEl) chatterEl.replaceChildren();
         const history = msg.log || [];
+        replaying = true;
         for (let i = 0; i < history.length; i++) appendHistory(history[i]);
+        replaying = false;
         if (!document.hidden) {
           if (others.length) toast("你进入了展厅，馆里已有 " + others.length + " 人");
           else toast("你进入了展厅");
@@ -1113,11 +1134,6 @@ export function mountPresence(options) {
     }
   }
 
-  function setRoster(open) {
-    rosterEl.hidden = !open;
-    if (onlineToggle) onlineToggle.checked = open;
-  }
-
   function shelve() {
     if (dead || stillKicked() || !document.hidden) return;
     shelved = true;
@@ -1168,17 +1184,6 @@ export function mountPresence(options) {
     }
     if (link.target !== "_blank" && url.origin === location.origin) return;
     holdPresence(HOLD_MS);
-  }
-
-  function applyOnline(show) {
-    showOnline = show;
-    setRoster(show);
-    if (show && onExclusive) onExclusive("roster");
-    try {
-      localStorage.setItem(ONLINE_KEY, show ? "1" : "0");
-    } catch {
-      /* 记不住就这次先按勾选来。 */
-    }
   }
 
   function applyMap(show) {
@@ -1249,8 +1254,6 @@ export function mountPresence(options) {
 
   showMap = readToggle(MAP_KEY, false);
   applyMap(showMap);
-  showOnline = readToggle(ONLINE_KEY, false);
-  applyOnline(showOnline);
   try {
     solo = localStorage.getItem(SOLO_KEY) === "1";
   } catch {
@@ -1263,24 +1266,34 @@ export function mountPresence(options) {
     setDrawer(!corner.classList.contains("nav-open"));
   });
 
-  // 抽屉顶上「设置」「项目」两个标签：并排、可切换，默认停「设置」。
-  // 只换内容，不落盘；每次打开菜单也回「设置」。
+  // 抽屉顶上「设置」「消息」「项目」三个标签：设置、消息一排，项目另起一排，默认停「设置」。
+  // 只换内容，不落盘；每次打开菜单也回「设置」。点「消息」时把电梯选层收起来。
   function setDrawerTab(name) {
-    if (!drawerTabSettings || !drawerTabProject || !drawerPaneSettings || !drawerPaneProject) return;
+    if (!drawerTabSettings || !drawerTabMessages || !drawerTabProject) return;
+    if (!drawerPaneSettings || !drawerPaneMessages || !drawerPaneProject) return;
     const project = name === "project";
-    drawerTabSettings.classList.toggle("on", !project);
+    const messages = name === "messages";
+    const settings = !project && !messages;
+    drawerTabSettings.classList.toggle("on", settings);
+    drawerTabMessages.classList.toggle("on", messages);
     drawerTabProject.classList.toggle("on", project);
-    drawerTabSettings.setAttribute("aria-selected", project ? "false" : "true");
+    drawerTabSettings.setAttribute("aria-selected", settings ? "true" : "false");
+    drawerTabMessages.setAttribute("aria-selected", messages ? "true" : "false");
     drawerTabProject.setAttribute("aria-selected", project ? "true" : "false");
-    drawerPaneSettings.hidden = project;
+    drawerPaneSettings.hidden = !settings;
+    drawerPaneMessages.hidden = !messages;
     drawerPaneProject.hidden = !project;
-    // 换页从顶上开始，上一页滚到一半的位置不会跟过来。
-    const body = drawer.querySelector(".drawer-body");
-    if (body) body.scrollTop = 0;
+    if (messages && onExclusive) onExclusive("roster");
+    // 人已经站在这一页上，页签上的小点可以收了。
+    if (messages && drawerTabDot) drawerTabDot.hidden = true;
+    // 换页从顶上开始，上一页滚到一半的位置不会跟过来（滚的是页签下面那块内容，不是整张卡片）。
+    if (settings) drawerPaneSettings.scrollTop = 0;
+    if (project) drawerPaneProject.scrollTop = 0;
   }
 
-  if (drawerTabSettings && drawerTabProject) {
+  if (drawerTabSettings && drawerTabMessages && drawerTabProject) {
     drawerTabSettings.addEventListener("click", () => setDrawerTab("settings"));
+    drawerTabMessages.addEventListener("click", () => setDrawerTab("messages"));
     drawerTabProject.addEventListener("click", () => setDrawerTab("project"));
   }
 
@@ -1290,11 +1303,6 @@ export function mountPresence(options) {
   mapToggle.addEventListener("change", () => {
     applyMap(mapToggle.checked);
   });
-  if (onlineToggle) {
-    onlineToggle.addEventListener("change", () => {
-      applyOnline(onlineToggle.checked);
-    });
-  }
   if (soloToggle) {
     soloToggle.addEventListener("change", () => {
       applySolo(soloToggle.checked);
@@ -1461,6 +1469,27 @@ export function mountPresence(options) {
     closeChat();
   });
 
+  // 「消息」页底下那条发话框：和底部聊天栏走同一条发送路径，只是不关抽屉。
+  if (drawerCompose) {
+    watchCompose(drawerChatInput);
+    drawerCompose.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (composing) return;
+      const text = drawerChatInput.value.trim();
+      if (!text) return;
+      if (solo) {
+        toast("单人模式，没有连上");
+        return;
+      }
+      if (!confirmed) {
+        toast("还没连上大厅");
+        return;
+      }
+      send({ t: "say", text });
+      drawerChatInput.value = "";
+    });
+  }
+
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) return;
     if (!nameGate.hidden || (kickGate && !kickGate.hidden) || event.repeat) return;
@@ -1487,7 +1516,7 @@ export function mountPresence(options) {
       return;
     }
     if (kickGate && !kickGate.hidden) return;
-    if (el && el.closest && el.closest("input, textarea, button, select, #drawer, #roster, #name-gate, #kick-gate, #day, #panel")) return;
+    if (el && el.closest && el.closest("input, textarea, button, select, #drawer, #name-gate, #kick-gate, #day, #panel")) return;
     if (!nameGate.hidden && event.key === "Enter" && !event.repeat) {
       event.preventDefault();
       nameInput.focus();
@@ -1665,11 +1694,9 @@ export function mountPresence(options) {
       send(msg);
       return true;
     },
-    closeRoster() { setRoster(false); },
     syncTabHint,
     setTabHintHold,
-    dismiss(keepRoster) {
-      if (!keepRoster) setRoster(false);
+    dismiss() {
       if (corner.classList.contains("nav-open")) setDrawer(false);
       closeChat();
     },
@@ -1680,7 +1707,9 @@ export function mountPresence(options) {
       // 跟人每一帧的位置走。原先约 140 毫秒才重画，人标会一跳一跳。
       if (showMap) drawPlan();
       sweepChatter(now);
-      if (showOnline && !rosterEl.hidden && (!peopleAt || now - peopleAt > 280)) {
+      // 聊天记录只在「消息」页里看；抽屉收起时不白刷。
+      if (drawerPaneMessages && !drawerPaneMessages.hidden && !drawer.inert
+        && (!peopleAt || now - peopleAt > 280)) {
         peopleAt = now;
         renderPeople();
       }

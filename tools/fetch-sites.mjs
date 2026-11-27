@@ -6,6 +6,7 @@ import { usableFrameImage } from "../js/meshes.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const outFile = path.join(root, "data", "sites.json");
+const blurbFile = path.join(root, "data", "blurbs.json");
 const logFile = path.join(root, "data", "fetch-log.txt");
 const endpoint = "https://youquhome.com/wp-json/wp/v2/posts";
 const UA = {
@@ -368,9 +369,7 @@ async function refreshFrameImages() {
   const data = JSON.parse(await readFile(outFile, "utf8"));
   const result = await fillFrameImages(data.sites);
   data.frameImages = result.got;
-  const tmp = outFile + ".tmp";
-  await writeFile(tmp, JSON.stringify(data));
-  await rename(tmp, outFile);
+  await writePack(data);
   console.log(`frame images ${result.got} missing ${result.missing}`);
   console.log(outFile);
 }
@@ -410,6 +409,61 @@ function assignPosts(byCat, seen) {
   return sites;
 }
 
+// 介绍文字单独一份：首屏的 sites.json 只留逛楼要用的字（两千多条介绍能到四百多 KB），
+// 点开画框时才去取 blurbs.json。两份都由这里写，免得哪天只改了其中一份。
+// previous 是上一版 blurbs.json：这一轮没带介绍的老条目（比如 --images 只补配图时）要留着。
+export function splitBlurbs(data, previous) {
+  const map = Object.create(null);
+  const old = previous && previous.blurbs && typeof previous.blurbs === "object" ? previous.blurbs : null;
+  if (old) {
+    const keys = Object.keys(old);
+    for (let i = 0; i < keys.length; i++) map[keys[i]] = old[keys[i]];
+  }
+  const sites = [];
+  for (let i = 0; i < data.sites.length; i++) {
+    const site = data.sites[i];
+    const text = typeof site.blurb === "string" ? site.blurb : "";
+    if (text) map[site.id] = text;
+    const copy = { ...site };
+    delete copy.blurb;
+    sites.push(copy);
+  }
+  // 已经不在清单里的 id 不往下留，免得这份文件只涨不跌。
+  const blurbs = {};
+  let count = 0;
+  for (let i = 0; i < sites.length; i++) {
+    const key = String(sites[i].id);
+    const text = map[key];
+    if (!text) continue;
+    blurbs[key] = text;
+    count++;
+  }
+  return {
+    sites: { ...data, sites },
+    blurbs: { source: data.source, fetched: data.fetched, count, blurbs },
+  };
+}
+
+async function readBlurbs() {
+  try {
+    return JSON.parse(await readFile(blurbFile, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+async function writePack(data) {
+  const split = splitBlurbs(data, await readBlurbs());
+  // 先写介绍再写清单：清单里没有 blurb 了，介绍这份先落盘，画框上才总有字。
+  const blurbTmp = blurbFile + ".tmp";
+  await writeFile(blurbTmp, JSON.stringify(split.blurbs));
+  await rename(blurbTmp, blurbFile);
+  const tmp = outFile + ".tmp";
+  await writeFile(tmp, JSON.stringify(split.sites));
+  await rename(tmp, outFile);
+  console.log(`blurbs ${split.blurbs.count}`);
+}
+
 function pack(sites) {
   let missingPortal = 0;
   for (let i = 0; i < sites.length; i++) if (!sites[i].portal) missingPortal++;
@@ -441,7 +495,7 @@ async function main() {
     }
     const sites = mergeFresh(old, fresh);
     const data = pack(sites);
-    await writeFile(outFile, JSON.stringify(data));
+    await writePack(data);
     console.log(`sites ${sites.length} missingPortal ${data.missingPortal}`);
     console.log(outFile);
     return;
@@ -450,7 +504,7 @@ async function main() {
   const sites = assignPosts(await collect(""), new Set());
   await keepImages(sites);
   const data = pack(sites);
-  await writeFile(outFile, JSON.stringify(data));
+  await writePack(data);
   console.log(`sites ${sites.length} missingPortal ${data.missingPortal}`);
   console.log(outFile);
 }

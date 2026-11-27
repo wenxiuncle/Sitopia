@@ -1,5 +1,5 @@
 // 一楼门厅的接待机器人。一个网格，基本材质。胸前屏幕是这一台自己的字，不是展品站名。
-import * as THREE from "../vendor/three.module.js";
+import * as THREE from "../vendor/three.module.min.js";
 import { attachSun } from "./meshes.js";
 import { DEFAULT_SIGN, DEFAULT_SIGN_SPEED, cleanSign, readSignSpeed, signTravel } from "./sign.js";
 

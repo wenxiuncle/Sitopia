@@ -1,4 +1,4 @@
-import * as THREE from "../vendor/three.module.js";
+import * as THREE from "../vendor/three.module.min.js";
 import { createAmbience } from "./ambience.js";
 import { createArtHall } from "./arthall.js";
 import { createVisitor, placeBodyShadow, poseVisitor, setBodyLight, setVisitorSit } from "./avatar.js";
@@ -829,13 +829,13 @@ function closePanel(relock) {
 
 function interactiveTarget(target) {
   return !!(target && target.closest && target.closest(
-    "#panel, #guestbook, #screen-gate, #roster, #drawer, #name-gate, #kick-gate, #chat-bar, #lift-pad, #boot, #day, #hud-row, #drawer-toggle, #map-card, #map-switch, #touch-pad, a, button, input, textarea, label",
+    "#panel, #guestbook, #screen-gate, #drawer, #name-gate, #kick-gate, #chat-bar, #lift-pad, #boot, #day, #hud-row, #drawer-toggle, #map-card, #map-switch, #touch-pad, a, button, input, textarea, label",
   ));
 }
 
 function enterWalk() {
   hideEscCard();
-  if (presence) presence.dismiss(true);
+  if (presence) presence.dismiss();
   closePanel(false);
   closeGuestbook(false);
   if (artHall) artHall.closeDialog();
@@ -1935,6 +1935,56 @@ function updateReception(dt, now) {
   }
 }
 
+// 介绍文字不跟清单一起下发（清单那份要给首屏省字），点开画框时才取 data/blurbs.json。
+// 取不到就当没有介绍：面板照旧打开，原文和传送门不受影响。
+let blurbMap = null;
+let blurbPending = null;
+let blurbWantId = 0;
+
+function loadBlurbs() {
+  if (blurbMap) return Promise.resolve(blurbMap);
+  if (blurbPending) return blurbPending;
+  blurbPending = fetch("data/blurbs.json")
+    .then((res) => (res.ok ? res.json() : null))
+    .then((data) => {
+      blurbMap = data && data.blurbs && typeof data.blurbs === "object" ? data.blurbs : {};
+      return blurbMap;
+    })
+    .catch(() => {
+      blurbMap = {};
+      return blurbMap;
+    })
+    .finally(() => {
+      blurbPending = null;
+    });
+  return blurbPending;
+}
+
+function fillBlurb(site) {
+  blurbWantId = site.id;
+  const inline = typeof site.blurb === "string" ? site.blurb : "";
+  if (inline) {
+    panelBlurb.hidden = false;
+    panelBlurb.textContent = inline;
+    return;
+  }
+  if (blurbMap) {
+    const text = blurbMap[site.id] || "";
+    panelBlurb.hidden = !text;
+    panelBlurb.textContent = text;
+    return;
+  }
+  panelBlurb.hidden = true;
+  panelBlurb.textContent = "";
+  const want = site.id;
+  loadBlurbs().then((map) => {
+    if (blurbWantId !== want || panel.hidden) return;
+    const text = map[want] || "";
+    panelBlurb.hidden = !text;
+    panelBlurb.textContent = text;
+  });
+}
+
 function openFrame(index) {
   if (!guestbook.hidden) closeGuestbook(false);
   const siteIndex = built.frames[index].siteIndex;
@@ -1943,8 +1993,7 @@ function openFrame(index) {
   const hall = HALLS.find((item) => item.cat === cat);
   panelHall.textContent = hall ? hall.name : "";
   panelTitle.textContent = site.title;
-  panelBlurb.hidden = !site.blurb;
-  panelBlurb.textContent = site.blurb || "";
+  fillBlurb(site);
   panelDown.hidden = !site.down;
   if (site.portal) {
     panelPortal.hidden = false;
@@ -1998,6 +2047,8 @@ function pickFrame() {
     aimHit.t = t;
   }
   framePickDist = best >= 0 ? bestT : Infinity;
+  // 瞄上画框就开始取介绍文字，等手点下去多半已经到了。
+  if (best >= 0 && !blurbMap && !blurbPending) loadBlurbs();
   return best;
 }
 
@@ -2390,7 +2441,6 @@ function paintLiftChoices() {
 
 function onFloorKey() {
   if (!lift || !built || !insideLift()) return;
-  if (presence) presence.closeRoster();
   if (!liftPadOpen) {
     openLiftPad();
     return;
@@ -2448,7 +2498,11 @@ function poseSelf(pulled) {
   selfVisitor.group.visible = pulled.dist > 0.9;
   selfVisitor.group.position.set(px, py, pz);
   planarBasis(lookSource(), fwd, right);
-  const yaw = yawFacing(fwd);
+  const sit = selfSitAmount();
+  // 坐下以后人固定朝银幕（座位正面是 -Z），第三人称转视角只是绕着人看，不带着人转。
+  // 坐下、站起那两段按 sit 把人慢慢转正，跟 js/avatar.js 里别的访客坐下的做法一致。
+  let yaw = yawFacing(fwd);
+  if (sit > 0) yaw += shortAngle(yaw, 0) * sit;
   selfVisitor.group.rotation.y = yaw;
   placeBodyShadow(selfVisitor, px, py, pz, yaw);
   if (airborne && selfVisitor.shadow) {
@@ -2456,9 +2510,9 @@ function poseSelf(pulled) {
     const feet = ground == null ? takeoffY : ground;
     selfVisitor.shadow.position.y = feet - py + 0.035;
   }
-  const speed = Math.hypot(vx, vz);
+  // 自动走到座位这一段，step() 里全局 vx/vz 被清掉了，腿要按座位的速度迈。
+  const speed = seatRide.mode === "walk" ? Math.hypot(seatRide.vx, seatRide.vz) : Math.hypot(vx, vz);
   if (!airborne && speed > 0.2) walkPhase += speed * 0.02;
-  const sit = selfSitAmount();
   poseVisitor(selfVisitor.parts, walkPhase, !airborne && speed > 0.2 ? 1 : 0, sit);
   if (airborne && sit < 0.2) {
     const rise = Math.min(1, Math.max(0, py - takeoffY) / 0.35);
@@ -2478,11 +2532,21 @@ function placeCamera() {
   }
   const eyeY = py + eyeLift + eyeBob;
   const aimY = py + eyeLift * 0.7;
+  // 坐着的时候退相机得从头顶起退。平常那个取景点（py + 眼高*0.7）比座椅靠背低，
+  // 正好落在自己这张沙发那一块碰撞盒里，射线一出发就撞盒子（hit≈0 → travel 0.2），
+  // 于是第三人称只退 0.2 米、身子被 poseSelf 藏掉——坐姿按 V 什么都看不到。
+  // 抬到眼睛高度以上就出了盒子（坐垫顶 py+0.92），后排沙发背照样挡。
+  // 坐下那 1.15 秒也照样抬：按眼高算比例，从 aimY 匀到眼睛以上。
+  // 不用 selfSitAmount()：站起来时它按人离座位的远近算，人会先停一下、再滑出去，
+  // 取景点跟着先高后低再回弹；按眼高算是一条平滑的下降线，眼睛没升到站姿高度之前，
+  // 取景点也一直在沙发盒顶上方（eyeLift=1.08 时取景点 1.53，站直时 1.13，盒顶 0.92）。
+  const lift = Math.min(1, Math.max(0, (EYE - eyeLift) / (EYE - SIT_EYE)));
+  const seatPullY = aimY + (py + eyeLift + SEAT_PULL_LIFT - aimY) * lift;
   if (thirdPerson && orbiting) {
     orbitRig.rotation.set(orbitPitch, orbitYaw, 0);
     orbitRig.updateMatrixWorld();
     orbitRig.getWorldDirection(lookDir);
-    const pulled = pullCamera(px, aimY, pz, lookDir.x, lookDir.y, lookDir.z, 3.2, collide());
+    const pulled = pullCamera(px, seatPullY, pz, lookDir.x, lookDir.y, lookDir.z, 3.2, collide());
     let top = py + WALL_H - 0.45;
     if (insideLift()) top = Math.min(top, py + LIFT.cabH - 0.35);
     camera.position.set(pulled.x, Math.min(top, Math.max(py + 0.28, pulled.y)), pulled.z);
@@ -2498,7 +2562,7 @@ function placeCamera() {
   }
   camera.updateMatrixWorld();
   camera.getWorldDirection(lookDir);
-  const pulled = pullCamera(px, aimY, pz, lookDir.x, lookDir.y, lookDir.z, 3.2, collide());
+  const pulled = pullCamera(px, seatPullY, pz, lookDir.x, lookDir.y, lookDir.z, 3.2, collide());
   let top = py + WALL_H - 0.45;
   if (insideLift()) top = Math.min(top, py + LIFT.cabH - 0.35);
   camera.position.set(pulled.x, Math.min(top, Math.max(py + 0.28, pulled.y)), pulled.z);
@@ -2633,6 +2697,11 @@ function liftNear() {
 }
 
 const SIT_EYE = 1.08;
+// 坐着按 V：退相机的起点 = 眼睛高度 + 这一点。
+// 只抬到眼睛高度（py+1.08）就够出开自己那张沙发的碰撞盒（坐垫顶 py+0.92；不抬的话
+// 射线从盒子里面出发，pullCamera 只肯给 0.2 米），但机位还在自己椅背的高度上，
+// 退出去只看得到一个头顶；再抬这些，整张沙发带人就都进画面了（2026-11-26 截图比过）。
+const SEAT_PULL_LIFT = 0.45;
 const SEAT_WALK = 2.05;
 // 贴着这张沙发的前、左、右或后面才坐下。再远就不自动绕过去。
 const SEAT_REACH = 1.5;

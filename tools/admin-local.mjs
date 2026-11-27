@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { adminHtml } from "./admin-page.mjs";
+import { adminHtml, adminLoginHtml } from "./admin-page.mjs";
 import { COOKIE, adminMac, cookieHeader, readCookie, safeEqual } from "./admin-auth.mjs";
 import { musicForm, resolveOrder } from "./audio-catalog.mjs";
 import { scanAudioDir } from "./audio-scan.mjs";
@@ -107,12 +107,17 @@ export function handleLocalAdmin(req, res, lobby) {
   }
   if (path !== "/admin" && path !== "/admin/" && !path.startsWith("/admin/api/")) return false;
   if (path === "/admin" || path === "/admin/") {
-    res.writeHead(200, {
-      "content-type": "text/html; charset=utf-8",
-      "cache-control": "no-store",
-      "x-robots-tag": "noindex",
+    // 和线上一样：口令对了才发整页后台。本机没设口令时照旧直接放行（只监听 127.0.0.1）。
+    allowed(req).then((ok) => {
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+        "x-robots-tag": "noindex",
+        "x-frame-options": "DENY",
+        "referrer-policy": "no-referrer",
+      });
+      res.end(ok || !token ? adminHtml : adminLoginHtml);
     });
-    res.end(adminHtml);
     return true;
   }
   route(req, res, lobby, path, url);

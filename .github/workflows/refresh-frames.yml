@@ -34,11 +34,11 @@ jobs:
         run: |
           git config user.name "Wenxi闻西"
           git config user.email "226676894+wenxiuncle@users.noreply.github.com"
-          if git diff --quiet -- data/sites.json; then
+          if git diff --quiet -- data/sites.json data/blurbs.json; then
             echo "unchanged"
             exit 0
           fi
           node --input-type=module -e "import { readFileSync, writeFileSync } from 'node:fs'; const data = JSON.parse(readFileSync('data/sites.json','utf8')); writeFileSync('data/refresh.json', JSON.stringify({ at: new Date().toISOString(), count: data.count || 0, missingPortal: data.missingPortal || 0 }) + '\n');"
-          git add data/sites.json data/refresh.json
+          git add data/sites.json data/blurbs.json data/refresh.json
           git commit -m "${{ (inputs.full == true || inputs.full == 'true') && '重读馆内画框' || '更新馆内画框' }}"
           git push

@@ -19,12 +19,12 @@ function lookBlocked(target) {
   if (!target || !target.closest) return true;
   if (target.closest("#touch-pad")) return true;
   if (target.closest("button, a, input, textarea, select, label")) return true;
-  return !!target.closest("#panel, #guestbook, #screen-gate, #drawer, #roster, #name-gate, #kick-gate, #chat-bar, #lift-pad, #day, #hud-row, #map-card");
+  return !!target.closest("#panel, #guestbook, #screen-gate, #drawer, #name-gate, #kick-gate, #chat-bar, #lift-pad, #day, #hud-row, #map-card");
 }
 
 function scrollable(target) {
   if (!target || !target.closest) return false;
-  return !!target.closest("#guestbook, #panel, #screen-gate, #drawer, #roster, #lift-list, #chat-bar, #name-gate, textarea");
+  return !!target.closest("#guestbook, #panel, #screen-gate, #drawer, #lift-list, #chat-bar, #name-gate, textarea");
 }
 
 function placeKnob(dx, dy) {

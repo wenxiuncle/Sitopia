@@ -1489,3 +1489,69 @@ export const adminHtml = `<!DOCTYPE html>
 </body>
 </html>
 `;
+
+// 没登录时只发这一页：后台界面（adminHtml，1400 多行）要等口令对了才下发。
+// 这样 /admin 对扫描器只是一张登录卡，页面里没有名单结构、没有接口名。
+export const adminLoginHtml = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>趣站博物馆后台 · 登录</title>
+<style>
+  :root { color-scheme: light }
+  * { box-sizing: border-box }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
+    background: #f4f1ea; color: #2c2a26;
+    font: 15px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif }
+  form { width: min(340px, 100%); padding: 28px 26px 24px; background: #fff;
+    border: 1px solid #e2ddd2; border-radius: 14px; box-shadow: 0 12px 32px rgba(60, 52, 38, .08) }
+  h1 { margin: 0 0 4px; font-size: 17px; font-weight: 600 }
+  .hint { margin: 0 0 18px; font-size: 13px; color: #807a6e }
+  input { width: 100%; padding: 10px 12px; font: inherit; color: inherit;
+    background: #fbfaf7; border: 1px solid #d9d3c6; border-radius: 9px }
+  input:focus { outline: 2px solid #b9a77e; outline-offset: 1px }
+  button { width: 100%; margin-top: 12px; padding: 10px 12px; font: inherit; font-weight: 600;
+    color: #fff; background: #2c2a26; border: 0; border-radius: 9px; cursor: pointer }
+  button:disabled { opacity: .55; cursor: default }
+  #err { margin: 12px 0 0; min-height: 20px; font-size: 13px; color: #b03a2e }
+</style>
+</head>
+<body>
+<form id="login-form" autocomplete="off">
+  <h1>趣站博物馆后台</h1>
+  <p class="hint">先输入口令，进去之后才能看到名单和人流。</p>
+  <input id="token" type="password" placeholder="后台口令" aria-label="后台口令" autocomplete="current-password" required>
+  <button id="go" type="submit">进去</button>
+  <p id="err" role="status"></p>
+</form>
+<script>
+  const form = document.getElementById("login-form");
+  const token = document.getElementById("token");
+  const go = document.getElementById("go");
+  const err = document.getElementById("err");
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    err.textContent = "";
+    go.disabled = true;
+    try {
+      const res = await fetch("/admin/api/login", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token: token.value }),
+      });
+      if (res.ok) { location.replace("/admin"); return; }
+      err.textContent = res.status === 503 ? "后台口令还没设置"
+        : res.status === 429 ? "试得太频繁，过一会儿再来" : "口令不对";
+    } catch {
+      err.textContent = "连不上，稍后再试";
+    }
+    go.disabled = false;
+    token.select();
+  });
+</script>
+</body>
+</html>
+`;

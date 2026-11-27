@@ -3,7 +3,7 @@
 // 只有接口真的给出可跨域读取的音轨时，才改走环绕总线，并且先拆掉 iframe，避免两路一起响。
 // B 站、YouTube 播不了文件时用官方播放器，那一层拿不到比例，按 16:9 铺满。
 
-import * as THREE from "../vendor/three.module.js";
+import * as THREE from "../vendor/three.module.min.js";
 
 
 function epsilon(value) {
@@ -442,6 +442,8 @@ export function createArtHall(art, screenMesh, hooks) {
   const form = document.getElementById("screen-add");
   const input = document.getElementById("screen-url");
   const list = document.getElementById("screen-clips");
+  // 列表外面那层，上下两道渐隐挂在它身上（见 museum.css 的 .clips-scroll）。
+  const clipsWrap = list ? list.closest(".clips-scroll") : null;
   const emptyNote = document.getElementById("screen-empty");
   const error = document.getElementById("screen-error");
   const timeEl = document.getElementById("screen-time");
@@ -489,7 +491,6 @@ export function createArtHall(art, screenMesh, hooks) {
     screenMesh.material.color.setHex(screen.idle);
   }
   const fwd = new THREE.Vector3();
-  const ndc = new THREE.Vector3();
   const flatV = new THREE.Vector3();
   const flatView = new THREE.Vector3();
   let pickedScreen = false;
@@ -1063,66 +1064,13 @@ export function createArtHall(art, screenMesh, hooks) {
     plane.style.transform = getObjectCSSMatrix(anchor.matrixWorld);
   }
 
-  function bodyBeforeScreen(camera, player) {
-    const dz = player.z - camera.position.z;
-    if (Math.abs(dz) < 1e-4) return false;
-    const t = (screen.z - camera.position.z) / dz;
-    return t > 1.02;
-  }
-
-  function occludeBody(camera, player) {
-    if (!mount || mount.hidden || !player || !player.third || !bodyBeforeScreen(camera, player)) {
-      clearBodyHole();
-      return;
-    }
-    camera.getWorldDirection(fwd);
-    const xs = [player.x - 0.5, player.x + 0.5];
-    const ys = [player.y + 0.02, player.y + 1.92];
-    const zs = [player.z - 0.46, player.z + 0.46];
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    let n = 0;
-    for (let ix = 0; ix < 2; ix++) {
-      for (let iy = 0; iy < 2; iy++) {
-        for (let iz = 0; iz < 2; iz++) {
-          const x = xs[ix];
-          const y = ys[iy];
-          const z = zs[iz];
-          const dx = x - camera.position.x;
-          const dy = y - camera.position.y;
-          const dz = z - camera.position.z;
-          if (dx * fwd.x + dy * fwd.y + dz * fwd.z < 0.25) continue;
-          ndc.set(x, y, z).project(camera);
-          const sx = (ndc.x * 0.5 + 0.5) * width;
-          const sy = (-ndc.y * 0.5 + 0.5) * height;
-          if (sx < minX) minX = sx;
-          if (sy < minY) minY = sy;
-          if (sx > maxX) maxX = sx;
-          if (sy > maxY) maxY = sy;
-          n += 1;
-        }
-      }
-    }
-    if (n < 1 || maxX < 0 || maxY < 0 || minX > width || minY > height) {
-      clearBodyHole();
-      return;
-    }
-    const pad = 14;
-    const x0 = Math.max(0, Math.floor(minX) - pad);
-    const y0 = Math.max(0, Math.floor(minY) - pad);
-    const x1 = Math.min(width, Math.ceil(maxX) + pad);
-    const y1 = Math.min(height, Math.ceil(maxY) + pad);
-    if (x1 - x0 < 4 || y1 - y0 < 4) {
-      clearBodyHole();
-      return;
-    }
-    const d = "M0 0H" + width + "V" + height + "H0Z M" + x0 + " " + y0 + "H" + x1 + "V" + y1 + "H" + x0 + "Z";
-    const value = "path(evenodd,\"" + d + "\")";
-    mount.style.clipPath = value;
-    mount.style.webkitClipPath = value;
-  }
+  // 这里原来有 bodyBeforeScreen() + occludeBody()：第三人称站到幕布前时，把
+  // #screen-mount 剪掉一块跟着人影走的矩形，让身子不被视频盖住。2026-11-26 实测
+  // 它帮不上忙，只会添乱：身子是画布里不透明的网格，画布那块「洞」
+  // （meshes.js 的 art-screen-hole，只在深度测试通过处清 alpha）本来就绕开了身子，
+  // 身子自带压在视频上面的效果；而剪掉的矩形在人身四周露出一圈页面底色（浅蓝），
+  // 坐姿相机退不开时这个矩形还会胀满全屏，整块画面就成了纯蓝。
+  // 所以整块删掉；clearBodyHole() 留着给 hideMount()/dimPicture() 收尾。
 
   function currentItem() {
     return playlist[index] || null;
@@ -1324,6 +1272,20 @@ export function createArtHall(art, screenMesh, hooks) {
     list.appendChild(frag);
     if (emptyNote) emptyNote.hidden = playlist.length > 0;
     list.scrollTop = top;
+    paintClipsFade();
+  }
+
+  // 播放列表上下还有没有没露出来的内容：有就让那一头显渐变，滚到头就收起来（渐变本身写在 museum.css）。
+  // 两边各留 1px 容差：scrollTop 和可视高度都是取整过的，正好卡在边上时会来回抖。
+  function paintClipsFade() {
+    if (!clipsWrap) return;
+    const over = list.scrollHeight - list.clientHeight;
+    if (over < 2) {
+      clipsWrap.classList.remove("more-top", "more-bottom");
+      return;
+    }
+    clipsWrap.classList.toggle("more-top", list.scrollTop > 1);
+    clipsWrap.classList.toggle("more-bottom", list.scrollTop < over - 1);
   }
 
   function paintRow(key) {
@@ -1862,6 +1824,8 @@ export function createArtHall(art, screenMesh, hooks) {
     markCurrent();
     paintProgress();
     fitGate();
+    // 高度要等 fitGate 写完再量：列表可视高度变了，上下哪头还有内容也跟着变。
+    paintClipsFade();
     if (hooks && hooks.releaseLook) hooks.releaseLook();
     // 手机上不抢焦点：一弹键盘，半张卡就看不见了。桌面留着手感。
     if (input && !touchScreen()) {
@@ -1922,6 +1886,8 @@ export function createArtHall(art, screenMesh, hooks) {
     }
   }
   window.addEventListener("resize", fitGate);
+  // 排在后头：让 fitGate 先把卡片高度写完，再按新的可视高度重算上下两道渐变。
+  window.addEventListener("resize", paintClipsFade);
 
   if (form) {
     form.addEventListener("submit", (event) => {
@@ -1942,6 +1908,10 @@ export function createArtHall(art, screenMesh, hooks) {
       const at = Number(pick.dataset.index);
       if (Number.isFinite(at)) playIndex(at);
     });
+    list.addEventListener("scroll", paintClipsFade, { passive: true });
+    // 列表高度不只会因为窗口变，还会因为下面的播放键那排、自动连播那行冒出来而变；
+    // 尺寸一改就重算，省得渐隐停在旧状态上。
+    if (typeof ResizeObserver === "function") new ResizeObserver(paintClipsFade).observe(list);
   }
   const playBtn = document.getElementById("screen-play");
   const pauseBtn = document.getElementById("screen-pause");
@@ -2241,7 +2211,6 @@ export function createArtHall(art, screenMesh, hooks) {
           if (mode === "iframe" && !tryingVideo && frame && !frame.getAttribute("src")) mountFrameStill(resumeSec);
           showMount();
           present(camera);
-          occludeBody(camera, player);
         } else {
           if (mode === "iframe" && !tryingVideo && frame && !frame.getAttribute("src")) mountIframe(resumeSec);
           // 播完时元素也会变成暂停。这时不能再 play()，否则最后一帧又被拉起来。
@@ -2251,7 +2220,6 @@ export function createArtHall(art, screenMesh, hooks) {
           }
           showMount();
           present(camera);
-          occludeBody(camera, player);
           if (bus) hear(camera, mode === "video" && !paused);
         }
       }

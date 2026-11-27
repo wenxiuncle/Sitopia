@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import * as THREE from "../vendor/three.module.js";
+import * as THREE from "../vendor/three.module.min.js";
 import { forwardFromYaw, planarBasis, yawFacing } from "../js/basis.js";
 import { bodyShadowLocal, createVisitor, poseVisitor } from "../js/avatar.js";
 import { attachLobby } from "./lobby.mjs";
@@ -1469,6 +1469,18 @@ if (!process.argv.includes("--fixture")) {
     const data = JSON.parse(await readFile(dataPath, "utf8"));
     if (data.sites && data.sites.length > 100) checkBuild(data.sites, "archive");
     else failures.push("sites.json is too small to be the archive");
+    const blurbs = JSON.parse(await readFile(path.join(root, "data", "blurbs.json"), "utf8"));
+    const map = blurbs.blurbs || {};
+    if (Object.keys(map).length < 100) failures.push("blurbs.json is too small to be the blurbs");
+    // 清单里已经没有 blurb 了：介绍要在 blurbs.json 里查得到，点开画框才不会空着。
+    const sites = data.sites || [];
+    let missing = 0;
+    for (let i = 0; i < sites.length; i++) {
+      if (!sites[i].blurb && !map[String(sites[i].id)]) missing++;
+    }
+    if (missing > Math.round(sites.length * 0.02)) {
+      failures.push(`blurbs.json misses ${missing} of ${sites.length} sites`);
+    }
   } catch (err) {
     failures.push("sites.json unreadable: " + err.message);
   }

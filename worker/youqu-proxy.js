@@ -3,7 +3,7 @@
 // 每天 09:07（北京时间）由本文件的 scheduled 去叫 GitHub 抓新文章。
 // 09:41 只在当天还没抓成功时补一次。中午和傍晚不再另抓。
 
-import { adminHtml } from "../tools/admin-page.mjs";
+import { adminHtml, adminLoginHtml } from "../tools/admin-page.mjs";
 import { COOKIE, adminMac, cookieHeader, readCookie, safeEqual } from "../tools/admin-auth.mjs";
 import { musicForm, resolveOrder } from "../tools/audio-catalog.mjs";
 import { listRepoAudio } from "../tools/audio-remote.mjs";
@@ -28,6 +28,16 @@ function json(body, status, extra) {
     "x-robots-tag": "noindex",
   }, extra || {});
   return new Response(JSON.stringify(body), { status, headers });
+}
+
+function robotsTxt() {
+  return new Response("User-agent: *\nDisallow: /admin\nDisallow: /admin/api/\n", {
+    status: 200,
+    headers: {
+      "content-type": "text/plain; charset=utf-8",
+      "cache-control": "public, max-age=86400",
+    },
+  });
 }
 
 function upstream(request) {
@@ -108,15 +118,22 @@ async function adminOk(request, env) {
   return safeEqual(got, await adminMac(token));
 }
 
+const ADMIN_HEADERS = {
+  "content-type": "text/html; charset=utf-8",
+  "cache-control": "no-store",
+  "x-robots-tag": "noindex",
+  "x-frame-options": "DENY",
+  "referrer-policy": "no-referrer",
+  "x-content-type-options": "nosniff",
+};
+
+// 口令对了才发整页后台；没对只发一张一千多字的登录卡。
 function adminPage() {
-  return new Response(adminHtml, {
-    status: 200,
-    headers: {
-      "content-type": "text/html; charset=utf-8",
-      "cache-control": "no-store",
-      "x-robots-tag": "noindex",
-    },
-  });
+  return new Response(adminHtml, { status: 200, headers: ADMIN_HEADERS });
+}
+
+function adminLoginPage() {
+  return new Response(adminLoginHtml, { status: 200, headers: ADMIN_HEADERS });
 }
 
 async function adminLogin(request, env) {
@@ -224,7 +241,10 @@ export default {
   },
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === "/admin" || url.pathname === "/admin/") return adminPage();
+    if (url.pathname === "/robots.txt") return robotsTxt();
+    if (url.pathname === "/admin" || url.pathname === "/admin/") {
+      return (await adminOk(request, env)) ? adminPage() : adminLoginPage();
+    }
     if (url.pathname === "/admin/api/login" && request.method === "POST") return adminLogin(request, env);
     if (url.pathname === "/admin/api/logout" && request.method === "POST") return adminLogout(request);
     if (url.pathname === "/admin/api/frames") {
