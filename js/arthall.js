@@ -439,6 +439,19 @@ export function createArtHall(art, screenMesh, hooks) {
   const veil = document.getElementById("screen-veil");
   const veilTime = document.getElementById("screen-veil-time");
   const gate = document.getElementById("screen-gate");
+  // 卡片正在往屏幕外收：这 0.32s 里 gate.hidden 还是 false，dialogOpen() 靠这个挡掉，
+  // 不然调用方会以为卡还开着（Escape、触屏模态、指针锁、飞行入口都吃这个判定）。
+  let gateClosing = false;
+  let gateCloseTimer = 0;
+  // 位移动画放完再收尾：入场只摘类；退场摘类并真正 hidden。
+  // 卡片里子元素自己的动画也会冒到 gate 上，所以只认 target 就是 gate、名字也对得上的那一次。
+  if (gate) {
+    gate.addEventListener("animationend", (event) => {
+      if (event.target !== gate) return;
+      if (event.animationName === "gate-fade-out") finishClose();
+      else gate.classList.remove("gate-in");
+    });
+  }
   const form = document.getElementById("screen-add");
   const input = document.getElementById("screen-url");
   const list = document.getElementById("screen-clips");
@@ -1819,6 +1832,13 @@ export function createArtHall(art, screenMesh, hooks) {
     if (!gate) return;
     if (hooks && hooks.onOpen) hooks.onOpen();
     gate.hidden = false;
+    // 正收着的时候又打开：撤销退场，别让兜底定时器过一会儿把卡片重新藏起来。
+    clearTimeout(gateCloseTimer);
+    gateClosing = false;
+    gate.classList.remove("gate-out");
+    // 先把卡片里的布局都摊完，最后再挂 .gate-in（用户 m00549 报动画卡顿）：
+    // paintClips / fitGate 会读写尺寸、写 top 和 height，如果在动画已经开始之后才做，
+    // 头几帧会插进一次同步布局，看上去就是起手一顿。顺序反过来，动画一开始就是稳定版式。
     fail("");
     paintClips();
     markCurrent();
@@ -1826,16 +1846,40 @@ export function createArtHall(art, screenMesh, hooks) {
     fitGate();
     // 高度要等 fitGate 写完再量：列表可视高度变了，上下哪头还有内容也跟着变。
     paintClipsFade();
+    // 从停位左边 60px 处淡进来（样式在 museum.css 的 #screen-gate.gate-in）。关着的时候类已经摘过，
+    // 这里再摘一次并强制回流，接着挂上，重开时 keyframes 才会从头放，而不是一直停在结束帧。
+    gate.classList.remove("gate-in");
+    void gate.offsetWidth;
+    gate.classList.add("gate-in");
     if (hooks && hooks.releaseLook) hooks.releaseLook();
-    // 手机上不抢焦点：一弹键盘，半张卡就看不见了。桌面留着手感。
-    if (input && !touchScreen()) {
-      try { input.focus({ preventScroll: true }); }
-      catch { input.focus(); }
-    }
+    // 打开时不去点「粘贴链接」那一格（用户 m00333 要求）：一开卡就闪光标、手机上还弹键盘顶掉半张卡。
+    // 要贴链接点一下输入框就行；卡里其它按钮照旧可以 Tab 过去。
+  }
+
+  // 退场收尾：动画放完（或没动画、等不到 animationend）才真正把卡片藏掉。幂等，两边都能调。
+  function finishClose() {
+    if (!gate || !gateClosing) return;
+    clearTimeout(gateCloseTimer);
+    gateClosing = false;
+    gate.hidden = true;
+    gate.classList.remove("gate-out");
   }
 
   function closeDialog() {
-    if (gate) gate.hidden = true;
+    if (!gate || gate.hidden || gateClosing) return;
+    // 收起也淡一段：透明度退回 0、同时往左退 60px，再 hidden（样式在 museum.css 的 #screen-gate.gate-out）。
+    // 这 0.32s 里 #lower 那条 :has 已经不看这张卡了，左下角同一节奏滑回原位。
+    gateClosing = true;
+    gate.classList.remove("gate-in");
+    gate.classList.add("gate-out");
+    // 系统关了动效（prefers-reduced-motion 那条把 animation 归零）时不会来 animationend，直接收。
+    if (getComputedStyle(gate).animationName === "none") {
+      finishClose();
+      return;
+    }
+    // 动画被打断、页面切后台都可能等不到 animationend，兜一层超时；先到先算，另一路会被幂等挡掉。
+    // 380 比动画的 320ms 多留一点余量：小于 320 会在滑到一半时就把卡片 hidden 掉。以后改 duration 记得一起改。
+    gateCloseTimer = setTimeout(finishClose, 380);
   }
 
   // 卡片上边跟右边那张汉堡卡对在同一条线上——它俩都从左上角胶囊下面开始，不是更靠屏幕顶边；
@@ -2121,7 +2165,7 @@ export function createArtHall(art, screenMesh, hooks) {
     closeDialog,
     stop,
     dialogOpen() {
-      return !!(gate && !gate.hidden);
+      return !!(gate && !gate.hidden && !gateClosing);
     },
     hoverLabel() {
       if (mode === "idle") {

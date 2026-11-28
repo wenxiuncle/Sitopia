@@ -332,9 +332,49 @@ body.opening #touch-pad {
   gap: 12px;
   width: min(560px, calc(100vw - 44px));
   pointer-events: none;
+  transition: left 0.32s ease, width 0.32s ease;
 }
 
 #lower #boot { width: 100%; }
+
+/* 放映厅大屏卡（#screen-gate）一开，左边整条从上到下都被卡片占住：卡片 z-index 8、这摞只有 3，
+   系统消息和聊天就整个藏在卡片后面。卡片开着时把这摞推到卡片右边，卡片收走再回来。
+   判据是「卡片没 hidden、也没在收（.gate-out）」：收的时候卡片往左退，这摞跟着同步往左滑回原位，
+   两者都走 0.32s ease，卡片右沿和这摞左沿一路差着 4–16px，不会互相盖住。
+   18 / 338 就是 #screen-gate 的 left 与 --gate-w，动那两处时把这里一起改。 */
+body:has(#screen-gate:not([hidden]):not(.gate-out)) #lower {
+  left: calc(18px + 338px + 16px);
+  width: min(560px, calc(100vw - 18px - 338px - 16px - 22px));
+}
+
+/* 手机档卡片 left 12、宽 min(338px, 100vw - 24px)（见下面 @media (max-width:720px) 那条），
+   推过去的落点和剩下的宽度都得跟着换算式：右边界留 12px。 */
+@media (max-width: 720px) {
+  body:has(#screen-gate:not([hidden]):not(.gate-out)) #lower {
+    left: calc(12px + min(338px, calc(100vw - 24px)) + 12px);
+    width: calc(100vw - min(338px, calc(100vw - 24px)) - 36px);
+  }
+}
+
+/* 竖屏手机：卡片基本占满整宽，右边剩不下能读的一列。这一档先把这摞收起来，
+   同样的系统消息和聊天在右上菜单「消息」页里；卡片一关就回来。 */
+@media (max-width: 600px) {
+  body:has(#screen-gate:not([hidden]):not(.gate-out)) #lower { display: none; }
+}
+
+/* 机器人留言卡（#guestbook）也占住左下角：桌面固定 472，把系统消息和聊天推到卡片右边。
+   落点 18 + 472 + 16，宽度按右边界留 22 算；.guest-out 退场时同大屏卡一样先退回去，
+   卡片收走再归位。 */
+body:has(#guestbook:not([hidden]):not(.guest-out)) #lower {
+  left: calc(18px + 472px + 16px);
+  width: min(560px, calc(100vw - 18px - 472px - 16px - 22px));
+}
+
+/* 手机档留言卡是 left/right 12 的满宽卡，右边没有一列可放；和 #screen-gate 的窄屏档一样收起来，
+   消息改从右上菜单「消息」页看，卡片一关就回来。 */
+@media (max-width: 720px) {
+  body:has(#guestbook:not([hidden]):not(.guest-out)) #lower { display: none; }
+}
 
 #boot h2, #where strong, #panel h2, #guestbook-tabs button {
   font-family: "Palatino Linotype", "Songti SC", "SimSun", serif;
@@ -394,6 +434,7 @@ body.reading #boot,
 body.reading #map-card,
 body.reading #hud-row,
 body.reading #lift-pad,
+body.esc-card #sys-peek,
 body.esc-card #chatter { display: none; }
 
 body.esc-card #boot { pointer-events: auto; }
@@ -488,6 +529,8 @@ body.dark-sky #day button.on {
 #legend li { opacity: 0.72; white-space: nowrap; }
 #legend li.on { opacity: 1; color: #2c2926; }
 
+/* 左下角聊天记录：不带底的发光字。系统消息排在它上面，同一套字号与行距。 */
+#sys-peek,
 #chatter {
   margin: 0;
   padding: 0;
@@ -495,38 +538,114 @@ body.dark-sky #day button.on {
   pointer-events: none;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  align-items: flex-start;
+  gap: 6px;
   max-width: 100%;
 }
 
+/* 没有系统消息时不占位置，免得聊天上面永远空出一道缝。 */
+#sys-peek:empty { display: none; }
+
+#sys-peek li,
 #chatter li {
-  color: #161412;
-  font-size: 14px;
+  box-sizing: border-box;
+  /* 一行最多 20 个汉字宽：20 个字 + 字距（.06em×20）。 */
+  max-width: 21.2em;
+  font-size: 12px;
+  font-weight: 400;
   line-height: 1.45;
-  text-shadow:
-    0 0 1px rgba(255, 252, 248, 0.95),
-    0 0 6px rgba(255, 252, 248, 0.95),
-    0 0 14px rgba(255, 252, 248, 0.8);
+  letter-spacing: 0.06em;
+  white-space: normal;
+  overflow-wrap: anywhere;
   transition: opacity 0.28s linear;
 }
 
-/* 从上到下五档。行号由脚本按当前所在的一档写上，不按 DOM 序号，最下面到期下移后才对得上。 */
-#chatter li.fade-0 { opacity: 1; }
-#chatter li.fade-1 { opacity: 0.8; }
-#chatter li.fade-2 { opacity: 0.6; }
-#chatter li.fade-3 { opacity: 0.42; }
-#chatter li.fade-4 { opacity: 0.24; }
-
-body.dark-sky #chatter li {
-  color: #161412;
-  text-shadow:
-    0 0 2px rgba(255, 252, 248, 0.95),
-    0 0 8px rgba(255, 252, 248, 0.9),
-    0 0 16px rgba(255, 252, 248, 0.7);
+/* 聊天也做成同一张深色聊天条；不带“系统”签，人名加粗。
+   保留换行：聊天比系统消息长，裁成一行会把话截掉。 */
+#chatter li {
+  padding: 4px 9px 5px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 6px;
+  /* 不加 backdrop-filter（用户 m00549 报滑动卡顿）：这摞在卡片开合时整条要横移 356px，
+     每条带 blur(5px) 的聊天条都会在移动的每一帧重新采样身后的场景，十几条一起就把帧吃光了。
+     深色底本来就压得住，0.63 提到 0.72 补回一点对比，肉眼几乎看不出差别。 */
+  background: rgba(26, 18, 14, 0.72);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+  color: #f7f0e4;
+  font-weight: 400;
+  letter-spacing: 0.03em;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.3);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
+
+#chatter li b {
+  font-weight: 700;
+}
+
+/* 人名五色：色号由 js/presence.js 的 nameTint 按第一次出现的顺序发，同一个人固定一色。
+   五色都从馆里的陶土、赭金、苔绿、雾蓝、藕紫里提亮，压得住 0.63 的深底；
+   正文仍是上面的暖白 #f7f0e4，不跟着人名变色。 */
+#chatter {
+  --say-0: #f2ae96;
+  --say-1: #efcb86;
+  --say-2: #c8d7b0;
+  --say-3: #b3cfe5;
+  --say-4: #e0c7de;
+}
+#chatter li b[data-tint="0"] { color: var(--say-0); }
+#chatter li b[data-tint="1"] { color: var(--say-1); }
+#chatter li b[data-tint="2"] { color: var(--say-2); }
+#chatter li b[data-tint="3"] { color: var(--say-3); }
+#chatter li b[data-tint="4"] { color: var(--say-4); }
+
+/* 系统消息：左下角的一行“聊天条”。深色半透底 + 砖红“系统”签，字用暖白；
+   只留两条，各占一行（长了末尾省略，全文在抽屉里），约一分钟自己消失。
+   签用 ::before 画，不改 pushSysPeek 的 textContent；不再用文字描边，
+   12px 上描边会压掉笔画芯。 */
+#sys-peek li {
+  padding: 4px 9px 5px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 6px;
+  /* 同 #chatter li：不挂 blur，靠把深色底从 0.63 提到 0.72 找回对比，横向滑动才不掉帧。 */
+  background: rgba(26, 18, 14, 0.72);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+  color: #f7f0e4;
+  font-weight: 400;
+  letter-spacing: 0.03em;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#sys-peek li::before {
+  content: "系统";
+  display: inline-block;
+  margin-right: 7px;
+  padding: 1px 5px 1.5px;
+  border-radius: 3px;
+  background: #a8452f;
+  color: #f8ecdf;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 1.5;
+  vertical-align: middle;
+  text-shadow: none;
+}
+
+/* 从上到下五档，从最上面 1 匀着降到最下面 0.6，每档差 0.1。
+   行号由脚本按当前所在的一档写上，不按 DOM 序号，最下面到期下移后才对得上。 */
+#chatter li.fade-0 { opacity: 1; }
+#chatter li.fade-1 { opacity: 0.9; }
+#chatter li.fade-2 { opacity: 0.8; }
+#chatter li.fade-3 { opacity: 0.7; }
+#chatter li.fade-4 { opacity: 0.6; }
 
 #lift-pad {
   box-sizing: border-box;
+  position: relative;
   display: none;
   flex-direction: column;
   gap: 4px;
@@ -534,7 +653,7 @@ body.dark-sky #chatter li {
   flex: 1 1 auto;
   min-height: 0;
   max-height: none;
-  padding: 8px 8px 20px;
+  padding: 8px 8px 61px;
   overflow: hidden;
   background: var(--plate);
   border: 1px solid rgba(44, 41, 38, 0.12);
@@ -639,8 +758,12 @@ body.dark-sky #chatter li {
 #panel {
   position: fixed;
   top: 50%;
-  right: 28px;
-  transform: translateY(-50%);
+  /* 2026-11-28 桌面右距 28px → 128px → 178px（用户先后要求左移 100px、再左移 50px）；
+     手机档见下面 720px 那条，仍贴右下角。 */
+  right: 178px;
+  /* 竖向居中故意用 translate 而不是 transform：transform 整条留给下面的开合动画（keyframes 要写
+     translate3d，写在 transform 里会把居中顶掉）。两个属性互不覆盖，各管各的。 */
+  translate: 0 -50%;
   width: min(380px, calc(100% - 36px));
   padding: 26px 26px 20px;
   background: var(--plate);
@@ -651,8 +774,38 @@ body.dark-sky #chatter li {
 
 /* 抽屉从右边展开时，画框卡跟地图一样让出菜单的宽度。 */
 body:has(#corner.nav-open) #panel {
-  right: calc(28px + 260px + 8px);
-  width: min(380px, calc(100vw - 28px - 260px - 8px - 22px));
+  right: calc(178px + 260px + 8px);
+  width: min(380px, calc(100vw - 178px - 260px - 8px - 22px));
+}
+
+/* 画框卡开合：跟汉堡菜单卡（.drawer-body.drawer-in / .drawer-out）同一套——0.32s、
+   cubic-bezier(.35,.5,.35,1)、整张淡入淡出 + 从右侧 60px 处滑到位，退场原路退回，进退同一条曲线。
+   类由 js/museum.js 的 openFrame() / closePanel() 挂摘：入场放完就摘，退场要等 animationend
+   才把 hidden 置上。参数、坑和复用写法见 交接.md「卡片开合动画（入场 / 退场，可复用）」。 */
+#panel.panel-in { animation: panel-fade-in 0.32s cubic-bezier(0.35, 0.5, 0.35, 1) both; }
+
+@keyframes panel-fade-in {
+  from { opacity: 0; transform: translate3d(60px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+/* 动起来这 0.32s 先关掉糊底、单独声明一层（理由同 #screen-gate / .drawer-body）：卡片带
+   backdrop-filter，逐帧挪会重采身后的场景。 */
+#panel.panel-in, #panel.panel-out {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  will-change: transform, opacity;
+}
+
+#panel.panel-out {
+  opacity: 1;
+  pointer-events: none;
+  animation: panel-fade-out 0.32s cubic-bezier(0.35, 0.5, 0.35, 1) both;
+}
+
+@keyframes panel-fade-out {
+  from { opacity: 1; transform: translate3d(0, 0, 0); }
+  to { opacity: 0; transform: translate3d(60px, 0, 0); }
 }
 
 #panel p { margin: 0; }
@@ -674,16 +827,23 @@ body:has(#corner.nav-open) #panel {
 #panel-portal { background: #2c2926; color: #fffcf8; }
 #panel a:focus, #panel button:focus { outline: 1px solid #2c2926; outline-offset: 2px; }
 
+/* 四边跟放映厅大屏卡 #screen-gate 同一条线：左 18、上 62（#corner 的 18 + 汉堡按钮 36 + 间距 8）、
+   下 18（#corner 的 bottom）。62 就是 fitGate() 量到的 #dock 顶边；按钮在 3143 行是 36 高，别再按
+   1102 行那条旧的 32 算成 58。位置全在这里定死，js/museum.js 不再每帧写 top / bottom。
+   卡片一开就占住左下角；下面 body:has(#guestbook…) 那条把系统消息和聊天推到卡右，
+   手机档卡片满宽时直接收起（消息在右上菜单），别改这里的边距。 */
 #guestbook {
   position: fixed;
-  top: 160px;
-  left: 28px;
-  bottom: 48px;
+  top: 62px;
+  left: 18px;
+  bottom: 18px;
   z-index: 6;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  width: min(560px, calc(100% - 36px));
+  /* 宽度固定 472：原来按楼层说明实宽收到 462，用户 m01015 要「当前的宽度再加 10px」。
+     不再跟着字宽变；最多不越过屏幕右边 18px。 */
+  width: min(472px, calc(100% - 36px));
   height: auto;
   overflow: hidden;
   padding: 16px 22px 12px;
@@ -692,6 +852,35 @@ body:has(#corner.nav-open) #panel {
   box-shadow: 0 18px 50px rgba(44, 41, 38, 0.08);
 }
 #guestbook[hidden] { display: none; }
+
+/* 展厅机器人（留言板）卡的开合，照放映厅大屏卡那套参数（0.32s、同一条缓动、
+   整张淡入淡出 + 从停位侧面 60px 处滑到位、退场不反演）。卡片贴在屏幕左边，
+   所以和大屏卡一样从左侧进、往左侧退。类由 js/museum.js 的 openGuestbook() /
+   closeGuestbook() 挂摘；退场期间 hidden 仍是 false，等 animationend 才收。 */
+#guestbook.guest-in { animation: guest-fade-in 0.32s cubic-bezier(0.35, 0.5, 0.35, 1) both; }
+
+@keyframes guest-fade-in {
+  from { opacity: 0; transform: translate3d(-60px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+/* 动起来这 0.32s 先关掉糊底、声明卡片单开一层（理由同 #screen-gate / .drawer-body）：
+   卡片自带 backdrop-filter，逐帧挪会重采身后场景；类一摘，「白卡只此一套」那条自己回来。 */
+#guestbook.guest-in, #guestbook.guest-out {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  will-change: transform, opacity;
+}
+
+#guestbook.guest-out {
+  pointer-events: none;
+  animation: guest-fade-out 0.32s cubic-bezier(0.35, 0.5, 0.35, 1) both;
+}
+
+@keyframes guest-fade-out {
+  from { opacity: 1; transform: translate3d(0, 0, 0); }
+  to { opacity: 0; transform: translate3d(-60px, 0, 0); }
+}
 #guestbook p { margin: 0; }
 #guestbook-tabs {
   display: flex;
@@ -734,6 +923,9 @@ body:has(#corner.nav-open) #panel {
   line-height: 1.5;
 }
 #guestbook-plan-scroll {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   flex: 1 1 auto;
   min-height: 0;
   min-width: 0;
@@ -743,8 +935,12 @@ body:has(#corner.nav-open) #panel {
 }
 #guestbook-plan-scroll svg {
   display: block;
+  flex: none;
   max-width: 100%;
   height: auto;
+  /* 图比可视区矮时，上下 auto 外边距把整张示意图（含楼层说明）居中；
+     图比可视区高时 auto 边距归零，仍从顶部开始滚，不会把顶上的楼层切掉。 */
+  margin-block: auto;
 }
 #guestbook-plan[hidden],
 #guestbook-notes[hidden] { display: none; }
@@ -761,8 +957,7 @@ body:has(#corner.nav-open) #panel {
 }
 #guestbook-hint,
 #guestbook-form,
-#guestbook-pages,
-#guestbook-close { flex: none; }
+#guestbook-pages { flex: none; }
 #guestbook-form { margin-top: 0; text-align: right; }
 #guestbook #guestbook-replying {
   display: flex;
@@ -855,8 +1050,7 @@ body:has(#corner.nav-open) #panel {
   margin-top: 8px;
 }
 #guestbook-page { color: #6f6a64; font-size: 13px; }
-#guestbook-pages button,
-#guestbook-close {
+#guestbook-pages button {
   font: inherit;
   font-size: 14px;
   border: 1px solid transparent;
@@ -866,6 +1060,30 @@ body:has(#corner.nav-open) #panel {
   cursor: pointer;
 }
 #guestbook-pages button:disabled { opacity: 0.35; cursor: default; }
+
+/* 右上角那颗 ×，位置和样式跟画框卡的 #panel-close 一模一样：
+   卡片本身 fixed，它就是定位框，所以绝对定位贴右上 6px。留在最后一个子元素，
+   绝对定位不占 flex 位，又画在 tabs 上面，不会被 tab 行截走点击。 */
+#guestbook #guestbook-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  font-size: 21px;
+  font-weight: 400;
+  line-height: 1;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  color: var(--mu-ink-soft);
+  cursor: pointer;
+}
+#guestbook #guestbook-close:hover { background: rgba(157, 64, 48, 0.1); color: var(--mu-ink); }
+#guestbook #guestbook-close:focus-visible { outline: 2px solid rgba(157, 64, 48, 0.45); outline-offset: 2px; }
 #guestbook button:focus, #guestbook textarea:focus { outline: 1px solid #2c2926; outline-offset: 2px; }
 #guestbook-tabs button:focus,
 #guestbook-tabs button:focus-visible { outline: none; }
@@ -1009,7 +1227,6 @@ body.dark-sky #fps { color: rgba(246, 241, 234, 0.86); }
 }
 
 .toast,
-#self-bubble,
 #chat-input,
 #name-gate {
   background: var(--plate);
@@ -1047,12 +1264,19 @@ body.dark-sky #fps { color: rgba(246, 241, 234, 0.86); }
   flex: none;
   align-self: stretch;
   min-height: 0;
-  overflow: hidden;
+  /* 卡片（.drawer-body）现在绝对定位钉在右缘，关着时靠它自己的 opacity / visibility 收着，
+     不再靠这里的 overflow 裁。所以这里要放开：宽度 0 → 260 的那 0.32s 里，卡片不能被抽屉
+     的临时宽度一格格裁开——那样看着还是「从右往左长出来」，不是整张淡进来（用户 m00001 要的是
+     大屏卡那套）。放开之后卡片自己的投影也不再被切平，跟其它白卡一样露出来。 */
+  position: relative;
+  overflow: visible;
   pointer-events: none;
   background: transparent;
   border: 0;
   box-shadow: none;
-  transition: width 0.32s ease, margin-left 0.32s ease;
+  /* 缓动跟卡片那 0.32s 用同一条曲线（见下面「汉堡卡的开合动画」）：左边地图卡、画框卡都是
+     跟着这道宽度让位的，两条曲线不一样，卡片自己淡自己的、旁边那几块各走各的，看着就散了。 */
+  transition: width 0.32s cubic-bezier(0.35, 0.5, 0.35, 1), margin-left 0.32s cubic-bezier(0.35, 0.5, 0.35, 1);
 }
 
 #corner.nav-open #drawer {
@@ -1080,6 +1304,61 @@ body.dark-sky #fps { color: rgba(246, 241, 234, 0.86); }
      滚整张卡片的话滑块会从页签旁边就开始，右边还要多占 8px，三个页签看着右宽左窄。 */
   overflow: hidden;
   /* 滚动条的样式在下面「滚动条全项目只此一套」那一块里，分浏览器各写一条。 */
+  /* 钉在抽屉右缘、上下撑满（父 #drawer 是 position: relative）：抽屉宽度 0 → 260 的那段里
+     卡片不跟着变宽变窄，停在最终位置上整张淡进来。关着时靠下面这几种收起来——它是绝对定位，
+     不占布局、不推挤地图卡，所以也不吃抽屉那道 width 的缓动。 */
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  /* 入场从右侧屏幕边缘进来：收着的时候卡片往右偏 60px（右边那截在屏幕外），滑回来才到位。 */
+  opacity: 0;
+  visibility: hidden;
+  transform: translate3d(60px, 0, 0);
+}
+
+/* 开着的时候就是最终停位：不透明、不偏。入场动画放完把 .drawer-in 摘掉，落回这一条。 */
+#corner.nav-open .drawer-body {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+
+/* 汉堡卡的开合动画：跟放映厅大屏卡（#screen-gate 的 gate-in / gate-out）同一套做法，参数照
+   `交接.md`「卡片开合动画（入场 / 退场，可复用）」那一节：0.32s、cubic-bezier(.35,.5,.35,1)、
+   整张淡入淡出 + 从右往左挪 60px（入场自右侧屏幕边缘进来，退场原路退回）、进退同一条曲线
+   （不做时间反演）、透明度只跟位移走同一条曲线。
+   类由 js/presence.js 的 setDrawer() 挂摘：先摘类 → void offsetWidth 强制回流 → 再挂，
+   关掉重开才从第 0 帧放；放完 animationend 摘掉，别让 fill 的 opacity / transform 一直挂着。 */
+.drawer-body.drawer-in { animation: drawer-fade-in 0.32s cubic-bezier(0.35, 0.5, 0.35, 1) both; }
+
+@keyframes drawer-fade-in {
+  from { opacity: 0; transform: translate3d(60px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+/* 动起来这 0.32s 先关掉糊底、并声明这卡自己单开一层（理由同 #screen-gate 那组，用户 m00523）：
+   卡片带 backdrop-filter，每挪一寸身后的场景就要重新采样、重新糊一遍；0.92 白底下这点糊底
+   基本看不出来，关掉不亏，类一摘下面「白卡只此一套」那条自己回来。 */
+.drawer-body.drawer-in, .drawer-body.drawer-out {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  will-change: transform, opacity;
+}
+
+/* 退场：同一条缓动、方向反过来，透明度跟位移共用曲线、不插帧（到右边 60px 时一起归零）。
+   这会儿 .nav-open 已经摘了（抽屉自己宽回去、地图卡跟着归位），卡片先靠 .drawer-out 撑着不消失：
+   它是绝对定位、#drawer 又放开了 overflow，所以收这一路不会被缩窄的抽屉裁掉。 */
+.drawer-body.drawer-out {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: none;
+  animation: drawer-fade-out 0.32s cubic-bezier(0.35, 0.5, 0.35, 1) both;
+}
+
+@keyframes drawer-fade-out {
+  from { opacity: 1; transform: translate3d(0, 0, 0); }
+  to { opacity: 0; transform: translate3d(60px, 0, 0); }
 }
 
 /* 页签条不跟着内容滚；两块内容各占标签条以下的整块高度，谁长谁自己滚。
@@ -1093,10 +1372,11 @@ body.dark-sky #fps { color: rgba(246, 241, 234, 0.86); }
   min-height: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
-  /* 滑块贴到卡片右边的描边内侧（负右外边距吃掉卡片右内边距），再用等量的右内边距
-     把字推回页签那条线——文字宽度不变，滑块回到最右边，跟以前挂整张卡片时一个位置。 */
-  margin-right: -18px;
-  padding-right: 18px;
+  /* 滑块不贴着卡片右边的描边：留 6px。负右外边距把这层顶出去、等量的右内边距再把字推回来，
+     内容右边界不动，只把滑块往里挪 6px——设置、项目两页都是这个口径，不再一页贴边一页缩进。
+     手机上卡片右内边距是 14px，见文件末尾那档跟着让 8px，仍是 6px。 */
+  margin-right: -12px;
+  padding-right: 12px;
 }
 
 #name-form {
@@ -1143,7 +1423,10 @@ body.dark-sky #fps { color: rgba(246, 241, 234, 0.86); }
   margin: 2px 0 4px;
 }
 
+/* 页签条下面那第一行：label 自带 8px 上边距，别让它顶进来，「设置」「项目」两页才和「消息」页一样紧贴页签条 */
 .drawer-body > .drawer-label:first-child,
+.drawer-main > .drawer-label:first-child,
+.drawer-foot > .drawer-label:first-child,
 .menu-head + .drawer-label { margin-top: 0; }
 
 #map-switch,
@@ -1386,31 +1669,6 @@ body.dark-sky #seat-hint {
   padding: 8px 14px;
   font-size: 14px;
   white-space: nowrap;
-}
-
-#self-bubble {
-  position: fixed;
-  left: 50%;
-  bottom: calc(14vh + 62px);
-  transform: translateX(-50%);
-  z-index: 5;
-  max-width: min(360px, calc(100% - 40px));
-  margin: 0;
-  padding: 8px 12px 10px;
-  font-size: 14px;
-  line-height: 1.5;
-  pointer-events: none;
-}
-
-#self-bubble::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: -7px;
-  transform: translateX(-50%);
-  border: 7px solid transparent;
-  border-top-color: var(--plate);
-  border-bottom: 0;
 }
 
 #chat-bar {
@@ -2091,14 +2349,22 @@ body.touch-play .gate-foot-touch { display: flex; }
     height: 112px;
     margin-left: -56px;
   }
-  #panel { right: 12px; top: auto; bottom: 12px; transform: none; }
+  /* 手机档不跟着左移：390px 宽的屏上卡片本来就占满宽度，再往左推会顶出屏幕左边。
+     居中靠的是上面的 translate，这里一并归零（不是 transform——那条留给开合动画）。
+     box-sizing 必须是 border-box：上面 width 是 min(380px, 100% - 36px)，按 content-box 算
+     的只是内容区，再加上 20×2 内边距和 1.5×2 描边，390 屏上卡实宽 397、左沿落到屏外 -19；
+     改 border-box 后宽度含内边距与描边，左沿回到 24。 */
+  #panel { right: 12px; top: auto; bottom: 12px; translate: none; box-sizing: border-box; }
   body:has(#corner.nav-open) #panel {
     right: calc(12px + 260px + 8px);
     width: min(380px, calc(100vw - 12px - 260px - 8px - 12px));
   }
+  /* 跟手机档 #screen-gate 同一组边距：左 12、上 安全区+56、下 12（#corner 的 12/12）。 */
   #guestbook {
     left: 12px;
     right: 12px;
+    top: calc(env(safe-area-inset-top, 0px) + 56px);
+    bottom: 12px;
     width: auto;
   }
   #corner { --nav-w: 260px; --map-w: 168px; top: 12px; right: 12px; bottom: 12px; }
@@ -2371,16 +2637,17 @@ body.watching #day button { pointer-events: auto; }
   --gate-w: 338px;
   position: fixed;
   /* 顶边不贴屏幕顶（18px），而是跟右上角那张汉堡卡同一条线：胶囊下面那条。
-     58 = #corner 的 18 + 汉堡按钮 32 + #corner 的间距 8；JS 里的 fitGate() 会再量一次盖上来。 */
+     62 = #corner 的 18 + 汉堡按钮 36（#drawer-toggle 在 3143 行的 height）+ #corner 的间距 8；
+     JS 里的 fitGate() 会量 #dock 的顶边再盖一次，值相同。早先按按钮 32 写成 58，短了 4px。 */
   left: 18px;
-  top: 58px;
+  top: 62px;
   z-index: 8;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   width: var(--gate-w);
   max-width: calc(100vw - 36px);
-  max-height: calc(100vh - 76px);
+  max-height: calc(100vh - 80px);
   overflow: hidden;
   padding: 18px 18px 16px;
   background: var(--plate);
@@ -2392,6 +2659,57 @@ body.watching #day button { pointer-events: auto; }
 /* [hidden] 的 UA 规则是 display:none，但压不过上面那条 id 选择器里的 display:flex，
    不补这一行，卡片一进页面就一直挂在那儿。 */
 #screen-gate[hidden] { display: none; }
+
+/* 打开时淡进来：透明度 0 → 1，同时从停位左边 60px 处往右挪 60px 落到位（用户 m00391 / m00420 / m00441 要的效果），
+   不再从屏幕最左边缘横扫过来。停位 left:18px 不动，位移只用 transform
+   （宽度是 --gate-w 定的，动 left 会先触发 #lower 那条 :has 判定跳一下）。
+   收尾要「快停下的时候速度变慢、缓缓停下」（用户 m00612 / m00660）：曲线从 ease 换成
+   cubic-bezier(.35,.5,.35,1)——走到一半已走完 83% 行程，剩下那 10px 摊在最后一半时间里，
+   越接近停位越慢、末速≈0.02，不会到点就戛然而止。0.32s 没动（用户只说改加速度）。
+   透明度跟着位移走同一条曲线、不再单独插帧（用户 m00702）：0 → 1 也是前快后慢，
+   快停住那一下才缓缓到 100%，和滑动同一口气，不会出现「位置停了、透明度还在追」。
+   整段只有首尾两帧，**别在中途插帧写 transform**：CSS 的关键帧缓动是逐段的，
+   中间帧一写位移，60px 就被切成两段、每段各走一遍缓动，到 40px 处刹停再重新加速
+   （用户 m00593 见过的「顺滑、停一下、又猛地到位」）。真要插帧，那帧只能写 opacity。
+   起点 left 在 -42px，左边会探出屏幕一点，透明度从 0 起所以看不出来。
+   类由 js/arthall.js 的 open() 挂上（先摘、强制回流、再挂，关掉重开才从头放），
+   放完 animationend 再摘掉，别让 fill 的 opacity/transform 一直挂着。 */
+#screen-gate.gate-in { animation: gate-fade-in 0.32s cubic-bezier(0.35, 0.5, 0.35, 1) both; }
+
+@keyframes gate-fade-in {
+  from { opacity: 0; transform: translate3d(-60px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+/* 动起来这 0.32s 先把糊底关掉、并声明这卡自己单开一层（用户 m00523 说滑动不顺畅）：
+   #screen-gate 在第 3547 行那组白卡里带 backdrop-filter，卡片每挪一寸，身后的场景都要重新
+   采样、重新糊一遍；同时左下角那摞又在改 width（文字重排）。两件事撞一帧就掉帧。
+   卡片是 92% 白，糊底在 0.32s 里几乎看不出来，关掉不亏；类一摘，3547 那条自己回来。
+   translate3d 而不是 translateX，是为了让浏览器走合成层，不留在主线程重绘。 */
+#screen-gate.gate-in, #screen-gate.gate-out {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  will-change: transform, opacity;
+}
+
+/* 收起跟入场用**同一条**缓动，只是方向反过来（用户 m00732：镜像那版「效果不好」，
+   除了透明度不改，速度曲线和透明度曲线都跟入场一样）。所以这里直接抄
+   cubic-bezier(.35,.5,.35,1)，不做时间反演：起步快、越走越慢，到左边 60px 处
+   速度收到≈0 才消失；透明度同样跟位移共用这条曲线、不插帧，1 → 0 一并收尾。
+   行程 t25/50/75 = 44% / 83% / 97%，和入场一模一样，只是从停位往外走。
+   别改回反演版 (.65,0,.65,.5)：那版起步几乎不动、最后猛退，用户已否掉。
+   时长 0.32s 跟入场一致；JS 的 380ms 兜底仍大于它，不用改。
+   退场期间卡片还挂在屏幕上，所以先掐掉点击，别让人点中一张正在退场的卡；
+   gate-in 先摘掉，两段动画不会叠在同一个元素上。 */
+#screen-gate.gate-out {
+  pointer-events: none;
+  animation: gate-fade-out 0.32s cubic-bezier(0.35, 0.5, 0.35, 1) both;
+}
+
+@keyframes gate-fade-out {
+  from { opacity: 1; transform: translate3d(0, 0, 0); }
+  to { opacity: 0; transform: translate3d(-60px, 0, 0); }
+}
 #screen-gate h2 { margin: 0 0 8px; font-size: 20px; }
 #screen-lead { margin: 0 0 12px; color: var(--mu-ink-soft); font-size: 13.5px; line-height: 1.6; }
 /* 手机上才说的一句：为什么要亲手点画面里那个播放键。桌面自动就播，说了反而奇怪。 */
@@ -2612,10 +2930,10 @@ body.touch-play #screen-tap-hint {
 @media (max-width: 720px) {
   #screen-gate {
     left: 12px;
-    top: calc(env(safe-area-inset-top, 0px) + 52px);
+    top: calc(env(safe-area-inset-top, 0px) + 56px);
     width: min(338px, calc(100vw - 24px));
     max-width: calc(100vw - 24px);
-    max-height: calc(100vh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 64px);
+    max-height: calc(100vh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 68px);
   }
 }
 
@@ -2671,9 +2989,6 @@ body.touch-play #where {
 body.touch-play #chat-bar {
   bottom: calc(192px + env(safe-area-inset-bottom, 0px));
 }
-body.touch-play #self-bubble {
-  bottom: calc(192px + 62px + env(safe-area-inset-bottom, 0px));
-}
 /* 手机上聊天栏浮在底部，消息页的最后几行要能滚到它上面去。 */
 body.touch-play #drawer-message-list { padding-bottom: 120px; }
 
@@ -2699,7 +3014,7 @@ body.touch-play #lift-pad {
   z-index: 5;
   width: min(280px, calc(100vw - 48px));
   flex: none;
-  padding-bottom: 12px;
+  padding-bottom: 61px;
 }
 
 body.touch-play:has(#guestbook:not([hidden])) #touch-pad,
@@ -2938,11 +3253,12 @@ body.dark-sky #fps { color: #fdf7ea; }
 #map { border-radius: 8px; }
 
 /* 卡片贴着右上角，外阴影左右两边会被 #dock / #rail 的 overflow:hidden 切平；
-   放开它们（抽屉收起时由 #drawer 自己的 overflow 收着，不会漏出来）。 */
+   放开它们。汉堡那张卡收起时也不再靠 #drawer 的 overflow 裁了（它自己 opacity/visibility 收着），
+   三个 overflow 都放开，卡片的投影才和别的白卡一样整圈都在。 */
 #dock, #rail { overflow: visible; }
 
 .drawer-body {
-  padding: 18px 18px 16px;
+  padding: 18px 18px 61px;
   border-radius: 16px;
   display: flex;
   flex-direction: column;
@@ -2959,21 +3275,22 @@ body.dark-sky #fps { color: #fdf7ea; }
   box-sizing: border-box;
   overflow: hidden;
   scrollbar-gutter: auto;
-  /* 消息页自己不出滑块，别跟着设置 / 项目那两块顶到卡片右边，否则列表和发话框会比页签宽一截。 */
-  margin-right: 0;
-  padding-right: 0;
-}
-
-/* 项目页的滑块不贴到描边：离卡片右边留 6px（设置页仍贴边）。负右边距从 18px 收到 12px、
-   右内边距同收 12px，内容右边界仍是 1387 那条线，字的位置不变，只把滑块往里挪了 6px。 */
-#drawer-pane-project {
+  /* 滑块要跟项目页落在同一条线上：这层先顶出去 12px，右内边距再把字和发话框推回 1387；
+     列表自己也顶出去 12px（见下），滑块才到 1391–1399，不会被这层的 overflow 裁掉。 */
   margin-right: -12px;
   padding-right: 12px;
 }
+
+/* 设置页的滚动体就是它自己（.drawer-main），6px 的口径在 `.drawer-main, .drawer-foot` 那条里定；
+   项目页同理（.drawer-foot）。消息页的滚动体是里面的列表（#drawer-message-list），见下。 */
 #drawer-message-list {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  /* 滚动体是它自己：得比页的内容盒再宽 12px，滑块才落到项目页那条线上（1391–1399）；
+     右内边距补回 12px，文字仍然停在 1379。 */
+  margin-right: -12px;
+  padding-right: 12px;
 }
 /* 页签换了内容，但 #drawer-pane-messages 自己有 display:flex，
    会盖掉 [hidden] 默认的 display:none；不写这一条，设置页滚到底会露出消息页的发话框。 */
@@ -2984,10 +3301,12 @@ body.dark-sky #fps { color: #fdf7ea; }
    圆头滑块、不带上下箭头。
    抽屉那条挂在页签下面两块内容（.drawer-main 设置页、.drawer-foot 项目页）上，不挂在整张卡片上：
    滑块从「设置 / 消息 / 项目」下面 12px 才开始，不会顶到那一排；这两块用负右外边距顶到卡片描边内侧，
-   再用同量右内边距把字推回页签那条线，所以滑块贴着卡片最右边、文字宽度不变（项目页例外，见下面的
-   #drawer-pane-project，滑块离卡片右边留 6px）。滚动体顶在页签下、
+   再用同量右内边距把字推回页签那条线，所以滑块贴着卡片最右边、文字宽度不变（项目页和消息页例外，
+   滑块离卡片右边留 6px：项目页见下面的 #drawer-pane-project，消息页见 #drawer-pane-messages
+   和 #drawer-message-list）。滚动体顶在页签下、
    底在卡片下内边距之上，离卡片圆角还有一段，轨道不用再上下让 18px，滑块走满内容块。
-   消息页滚的是里面那段记录列表（#drawer-message-list），发话框留在列表外面，不跟着滚。
+   消息页滚的是里面那段记录列表（#drawer-message-list），发话框留在列表外面，不跟着滚；
+   列表跟着页一起顶出去 6px，滑块才跟项目页落在同一条线上。
    大屏卡的播放列表（#screen-clips）滚的是卡片里的一块，轨道同样不让，
    滑块走满整条；细条、透明轨道、圆头滑块、悬停加深都跟抽屉一样。
    注意：这些滚动体上都不能写 scrollbar-width，一写非 auto，Chrome 就改回系统细条（带上下箭头），
@@ -3021,7 +3340,8 @@ body.dark-sky #fps { color: #fdf7ea; }
    取 --mu-ink-faint 和 --mu-ink-soft 的中间值，暖白卡上更好认。 */
 #drawer { --mu-ink-faint: #847262; }
 
-/* 抽屉顶上的三个标签：设置 / 消息 一排，项目另起一排、占满；默认停「设置」。
+/* 抽屉顶上的四个标签：设置 / 消息 一排，帮助 / 项目 一排（帮助在项目左边），两个都按 1fr 分半；
+   默认停「设置」，第一次进馆的新玩家默认停「帮助」（见 js/presence.js 的 setDrawer）。
    只留按钮自己的细边，底下不再垫一条底色。 */
 #drawer-tabs {
   display: grid;
@@ -3058,8 +3378,6 @@ body.dark-sky #fps { color: #fdf7ea; }
 
 .drawer-tab:focus-visible { outline: 1px solid #2c2926; outline-offset: 2px; }
 
-#drawer-tab-project { grid-column: 1 / -1; }
-
 /* 「消息」里有没看过的内容时，页签右上角亮一颗砖红小点。 */
 .drawer-tab-dot {
   position: absolute;
@@ -3084,11 +3402,59 @@ body.dark-sky #fps { color: #fdf7ea; }
   color: var(--mu-brick);
 }
 
+/* 「消息」页的系统消息、在线默认只露最新 5 条（多出来的 li 由 .is-folded 压掉），
+   标题右边的箭头表示还能展开：有第 6 条才出现，点一下全展开、再点收起。
+   折叠状态和箭头显隐都在 js/presence.js 的 paintFold()；聊天（#chat-log）不折。 */
+.menu-head.has-fold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.menu-fold {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px 0;
+  padding: 0;
+  font: inherit;
+  color: var(--mu-ink-faint);
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.menu-fold:hover { color: var(--mu-brick); background: rgba(157, 64, 48, 0.09); }
+.menu-fold:focus-visible { outline: 1px solid #2c2926; outline-offset: 2px; }
+.menu-fold[hidden] { display: none; }
+.menu-fold svg { display: block; transition: transform 0.18s ease; }
+.menu-fold[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+#sys-log.is-folded li:nth-child(n + 6),
+#people.is-folded li:nth-child(n + 6) { display: none; }
+
 .drawer-label {
   font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.14em;
   color: var(--mu-ink-faint);
+}
+
+/* 「设置」页的时辰、展厅趣站排序：跟同一页的「操作说明」(.menu-head) 一个样——砖红字 +
+   底下那道细线，线下面空 8px 再放控件。颜色、线色、粗细、留白都照抄上面 `.menu-head`
+   那条（它是 margin-bottom 8px），两边要一起改。 */
+#day-label,
+#sort-label {
+  color: var(--mu-brick);
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(124, 71, 48, 0.22);
+  margin-bottom: 8px;
 }
 
 #name-form input {
@@ -3110,7 +3476,7 @@ body.dark-sky #fps { color: #fdf7ea; }
   border-radius: 9px;
 }
 
-#drawer-switches input,
+/* 「显示地图 / 声音 / 单人模式」不用原生方框，也不再占排序那对圆点（排序仍是 radio）。 */
 #sort-switch input {
   width: 15px;
   height: 15px;
@@ -3121,6 +3487,98 @@ body.dark-sky #fps { color: #fdf7ea; }
 #map-switch, #music-switch, #solo-switch, #sort-switch label {
   font-size: 14px;
   color: var(--mu-ink-soft);
+}
+
+/* 「显示地图 / 声音 / 单人模式」这三行的字跟上面「聊天昵称」(.drawer-label) 一个样：
+   700 字重、.14em 字距、颜色 --mu-ink-faint（字号 14px 本来就一样，不再重复写）。
+   只点这三行——下面排序那对 radio（#sort-switch label）不动。 */
+#map-switch, #music-switch, #solo-switch {
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--mu-ink-faint);
+}
+
+/* 只有右边那枚滑块能点：文字点下去不再切换。label 整体让开指针事件，input 自己再收回来，
+   所以滑块照常点、键盘也照常 Tab 进去按空格——只是文字不再是热区。 */
+#map-switch, #music-switch, #solo-switch { pointer-events: none; }
+#map-switch input, #music-switch input, #solo-switch input { pointer-events: auto; }
+
+/* 「时辰」那一排到「展厅趣站排序」标题的净空，跟它到「操作说明」一样是 16px
+   （.menu-head 的 margin-top）；#day 自带 margin-bottom 4px，跟这里的 16px 合并后取 16。 */
+#sort-label { margin-top: 16px; }
+
+/* 设置里「显示地图 / 声音 / 单人模式」是圆球左右滑的开关：一条一行，字在左、开关在右。
+   底下仍是 input[type=checkbox]——js/presence.js 的 mapToggle / soloToggle、
+   js/ambience.js 的 music-on 都只读 .checked，换成按钮要连带改 JS，所以只换皮。
+   尺寸只认这一处：轨道 38×22、球 16、球内缩 3、行程 38 - 16 - 3×2 = 16px。 */
+#drawer-switches {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+
+#drawer-switches #map-switch,
+#drawer-switches #music-switch,
+#drawer-switches #solo-switch {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 0;
+}
+
+#drawer-switches #map-visible,
+#drawer-switches #music-on,
+#drawer-switches #solo-mode {
+  position: relative;
+  flex: none;
+  width: 38px;
+  height: 22px;
+  margin: 0;
+  border: 0;
+  border-radius: 999px;
+  background: #ded6c9;
+  box-shadow: inset 0 1px 2px rgba(124, 71, 48, 0.24);
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: background 0.18s ease;
+}
+
+#drawer-switches #map-visible::after,
+#drawer-switches #music-on::after,
+#drawer-switches #solo-mode::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fffdf7;
+  box-shadow: 0 1px 3px rgba(60, 40, 30, 0.35);
+  transition: transform 0.18s cubic-bezier(0.35, 0.5, 0.35, 1);
+}
+
+#drawer-switches #map-visible:checked,
+#drawer-switches #music-on:checked,
+#drawer-switches #solo-mode:checked {
+  background: linear-gradient(178deg, #ac4a35, #8f3626 88%);
+  box-shadow: inset 0 1px 2px rgba(90, 32, 22, 0.3);
+}
+
+#drawer-switches #map-visible:checked::after,
+#drawer-switches #music-on:checked::after,
+#drawer-switches #solo-mode:checked::after {
+  transform: translateX(16px);
+}
+
+/* 键盘聚焦：上面那条「馆内输入控件聚焦时不再画黑色外圈」会连它一起 outline:none，
+   这里用更高特异度补一道砖红细环，别让开关没有焦点提示。 */
+#drawer-switches #map-visible:focus-visible,
+#drawer-switches #music-on:focus-visible,
+#drawer-switches #solo-mode:focus-visible {
+  outline: 2px solid rgba(143, 54, 38, 0.55);
+  outline-offset: 2px;
 }
 
 #help-keys li {
@@ -3176,15 +3634,93 @@ body.dark-sky #fps { color: #fdf7ea; }
 #sys-log li { color: var(--mu-ink-faint); }
 #chat-log .chat-time, #chat-log .sys { color: var(--mu-ink-faint); }
 
-/* 画框介绍卡。 */
+/* 画框介绍卡。底边留 61px，给底下那道光带让位——光带容器贴着卡底往上 16px、
+   高 20px，图标顶在离卡底 45px 处，所以这 61px 里正好 16px 是按钮与图标之间的空
+   （用户 m01050 定的死数；按钮到光带顶部约 25px）。手机档同为 61px，光带几何一样。
+   底色、描边、圆角、投影以 3930 那条「所有白卡只此一套」为准（0.92 白），这里不另写。 */
 #panel {
-  padding: 26px 26px 20px;
-  background: rgba(250, 243, 230, 0.96);
-  border: 1px solid var(--mu-line);
-  border-radius: 18px;
-  box-shadow: var(--mu-shadow);
-  backdrop-filter: blur(9px);
+  padding: 26px 26px 61px;
 }
+
+/* 画框卡底部一段暖香槟色的光：中间给图标留断口，两侧化进卡面。
+   色是「米金抬明度」第二档——色相 30°、饱和度 34%、明度 71%（取样亮度 216，卡底 249）。
+   想再淡就往上一档 #d7c2ad（L76，几乎只剩一道暖影）；想更实就往回走
+   #c6a88b（L66）/ #c09e7e（L62.4）。派生色只跟着色芯走：soft = 同色 α .54、
+   glow = 各通道 +（19,29,39）α .42、halo = +（9,15,19）α .20；alpha 别动。
+   汉堡、大屏、机器人、电梯、ESC 五张卡也共用这一组（用户 m00001）：几何一律照画框卡，
+   宽度靠两侧渐隐光线来调——每张卡在下面定自己的 --ph-inset（横向内边距 + 5px），
+   中间的博物馆图标始终 50% 居中、24px 不动，所以改宽只动两侧，不碰图标。 */
+.p-light {
+  position: absolute;
+  left: var(--ph-inset, 7%);
+  right: var(--ph-inset, 7%);
+  bottom: 16px;
+  height: 20px;
+  pointer-events: none;
+  --ph-core: #ceb59c;
+  --ph-hot: rgba(255, 249, 240, 0.88);
+  --ph-soft: rgba(206, 181, 156, 0.54);
+  --ph-glow: rgba(225, 210, 195, 0.42);
+  --ph-halo: rgba(215, 196, 175, 0.2);
+}
+
+.p-light i { position: absolute; left: 0; right: 0; display: block; }
+
+.p-light .halo {
+  top: 6px;
+  height: 5px;
+  background: linear-gradient(90deg, transparent 0%, var(--ph-halo) 42%, transparent 46%, transparent 54%, var(--ph-halo) 58%, transparent 100%);
+  filter: blur(2.5px);
+  opacity: 0.5;
+}
+
+.p-light .glow {
+  top: 6px;
+  height: 3px;
+  background: linear-gradient(90deg, transparent 0%, var(--ph-glow) 36%, transparent 45%, transparent 55%, var(--ph-glow) 64%, transparent 100%);
+  filter: blur(1.5px);
+  opacity: 0.66;
+}
+
+.p-light .core {
+  top: 5px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent 0%, var(--ph-soft) 18%, var(--ph-core) 42%, transparent 46%, transparent 54%, var(--ph-core) 58%, var(--ph-soft) 82%, transparent 100%);
+}
+
+.p-light .hot {
+  top: 5px;
+  height: 1px;
+  opacity: 0.7;
+  background: linear-gradient(90deg, transparent 24%, var(--ph-hot) 38%, transparent 45%, transparent 55%, var(--ph-hot) 62%, transparent 76%);
+}
+
+.p-light .p-icon {
+  position: absolute;
+  left: 50%;
+  top: -9px;
+  z-index: 1;
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--ph-core);
+  background: radial-gradient(circle at 50% 50%, var(--ph-halo) 0%, transparent 46%);
+  filter: drop-shadow(0 0 1px var(--ph-halo)) drop-shadow(0 0 3px var(--ph-halo));
+}
+
+.p-light svg { width: 16px; height: 16px; }
+
+/* 光带宽度：按各卡横向内边距 + 5px 收，跟画框卡（26px 内边距、7% 约 31px）同一个口径。
+   只改两侧光线起点，图标仍是 50% 居中那枚，不跟着移动或缩放。 */
+.drawer-body .p-light { --ph-inset: 23px; }
+#screen-gate .p-light { --ph-inset: 23px; }
+#guestbook .p-light { --ph-inset: 25px; }
+#lift-pad .p-light { --ph-inset: 13px; }
+#boot .p-light { --ph-inset: 27px; }
 
 #panel-hall {
   font-size: 11px;
@@ -3256,7 +3792,7 @@ body.dark-sky #fps { color: #fdf7ea; }
 /* 欢迎卡。 */
 #boot {
   width: min(460px, calc(100% - 32px));
-  padding: 20px 22px 18px;
+  padding: 20px 22px 61px;
   background: rgba(250, 243, 230, 0.95);
   border: 1px solid var(--mu-line);
   border-radius: 18px;
@@ -3277,7 +3813,7 @@ body.dark-sky #fps { color: #fdf7ea; }
 
 /* 留言板。 */
 #guestbook {
-  padding: 16px 20px 12px;
+  padding: 16px 20px 61px;
   background: rgba(250, 243, 230, 0.96);
   border: 1px solid var(--mu-line);
   border-radius: 18px;
@@ -3319,7 +3855,7 @@ body.dark-sky #fps { color: #fdf7ea; }
 
 /* 放映厅设置卡。 */
 #screen-gate {
-  padding: 18px 18px 16px;
+  padding: 18px 18px 61px;
   background: rgba(250, 243, 230, 0.96);
   border: 1px solid var(--mu-line);
   border-radius: 16px;
@@ -3356,13 +3892,6 @@ body.dark-sky #fps { color: #fdf7ea; }
   box-shadow: 0 12px 26px rgba(58, 33, 24, 0.16);
 }
 
-#self-bubble {
-  padding: 9px 13px 10px;
-  font-size: 13.5px;
-  border-radius: 12px;
-  box-shadow: 0 12px 26px rgba(58, 33, 24, 0.16);
-}
-
 #hover, #lift-hint {
   padding: 6px 10px;
   font-size: 13.5px;
@@ -3373,7 +3902,8 @@ body.dark-sky #fps { color: #fdf7ea; }
 #tab-hint, #seat-hint { color: var(--mu-ink); }
 body.dark-sky #tab-hint, body.dark-sky #seat-hint { color: var(--mu-ink); text-shadow: 0 0 2px rgba(255, 252, 248, 1), 0 0 8px rgba(255, 252, 248, 0.95); }
 
-#chatter li { color: var(--mu-ink); font-size: 13.5px; }
+/* 聊天和系统消息的胶囊壳子在上半截就定好了：深色半透底、暖白字，跟右上角延迟一致，
+   这里不再改字色和字号，否则会被这行的 --mu-ink 压成深字、看不见。 */
 
 #lift-pad button {
   border: 1px solid rgba(124, 71, 48, 0.2);
@@ -3452,20 +3982,46 @@ body.dark-sky #tab-hint, body.dark-sky #seat-hint { color: var(--mu-ink); text-s
     left: calc(env(safe-area-inset-left, 0px) + 12px);
     height: 36px;
   }
-  #panel { padding: 22px 20px 16px; border-radius: 16px; }
-  #boot { padding: 16px 18px 14px; border-radius: 16px; }
+  #panel { padding: 22px 20px 61px; border-radius: 16px; }
+  #boot { padding: 16px 18px 61px; border-radius: 16px; }
   #boot h2 { font-size: 19px; }
-  #guestbook { padding: 14px 16px 10px; border-radius: 16px; }
-  .drawer-body { padding: 14px 14px 12px; }
-  /* 手机上卡片右内边距是 14px，跟着改，滑块才照样贴着描边内侧。 */
+  #guestbook { padding: 14px 16px 61px; border-radius: 16px; }
+  .drawer-body { padding: 14px 14px 61px; }
+  /* 手机档内边距收窄，光带两侧跟着内收同样的口径（横向内边距 + 5px）。 */
+  #boot .p-light { --ph-inset: 23px; }
+  #guestbook .p-light { --ph-inset: 21px; }
+  .drawer-body .p-light { --ph-inset: 19px; }
+  /* 手机上卡片右内边距是 14px，跟着改，滑块照样离描边 6px。 */
   .drawer-main,
-  .drawer-foot { margin-right: -14px; padding-right: 14px; }
-  /* 项目页同样离边 6px：14px 里让掉 8px。 */
-  #drawer-pane-project { margin-right: -8px; padding-right: 8px; }
+  .drawer-foot { margin-right: -8px; padding-right: 8px; }
+  /* 消息页里面的列表再顶出去 8px，滑块跟设置、项目两页落在同一条竖线上。 */
+  #drawer-message-list { margin-right: -8px; padding-right: 8px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #drawer, #panel, #chatter li, #loading, #name-gate,
-  .gate-enter, .gate-card, #drawer-toggle, #online, #day button { transition: none; }
-  #tab-hint, #seat-hint, .load-earth, .load-stars { animation: none; }
+  #drawer, #panel, #lower, #sys-peek li, #chatter li, #loading, #name-gate,
+  .gate-enter, .gate-card, #drawer-toggle, #online, #day button,
+  .menu-fold, .menu-fold svg { transition: none; }
+  #tab-hint, #seat-hint, .load-earth, .load-stars,
+  #screen-gate.gate-in, #screen-gate.gate-out,
+  .drawer-body.drawer-in, .drawer-body.drawer-out,
+  #guestbook.guest-in, #guestbook.guest-out,
+  #panel.panel-in, #panel.panel-out { animation: none; }
+}
+
+/* 馆内输入控件聚焦时不再画黑色外圈。开始页的昵称框本来就没有黑圈，
+   用砖红描边和柔光表示聚焦，保持原样；后台登录页是独立样式，也不受影响。 */
+#corner input:focus,
+#corner input:focus-visible,
+#name-gate input:focus,
+#name-gate input:focus-visible,
+#chat-input:focus,
+#chat-input:focus-visible,
+#drawer-chat-input:focus,
+#drawer-chat-input:focus-visible,
+#guestbook textarea:focus,
+#guestbook textarea:focus-visible,
+#screen-gate input:focus,
+#screen-gate input:focus-visible {
+  outline: none;
 }

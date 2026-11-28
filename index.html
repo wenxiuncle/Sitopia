@@ -127,7 +127,12 @@
     <p>这里是有趣网址之家3D虚拟展厅，你可以在这个三维空间里走动，像参观博物馆一样浏览各种有趣的网站；走近画框单击左键即可看到趣站的介绍和链接；馆内左侧有电梯，可以快速到达指定层，虽然可能走楼梯更快。。。如果有多人在线，还可以和小伙伴一起浏览、聊天。</p>
     <ol id="legend"></ol>
     <p class="boot-exit">关闭本浏览器标签页即可退出游戏</p>
+    <div class="p-light" aria-hidden="true">
+      <i class="halo"></i><i class="glow"></i><i class="core"></i><i class="hot"></i>
+      <span class="p-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 9.2 12 4.3l8.5 4.9"/><path d="M5.6 10.6v7M9.5 10.6v7M14.5 10.6v7M18.4 10.6v7"/><path d="M3 19.7h18"/></svg></span>
+    </div>
   </div>
+  <ol id="sys-peek"></ol>
   <ol id="chatter"></ol>
   </div>
   <form id="name-gate" hidden>
@@ -225,13 +230,19 @@
         <div id="hud-row">
           <button id="lift-toggle" type="button" hidden aria-expanded="false" aria-controls="lift-pad">1F</button>
         </div>
-        <div id="lift-pad" hidden></div>
+        <div id="lift-pad" hidden>
+          <div class="p-light" aria-hidden="true">
+            <i class="halo"></i><i class="glow"></i><i class="core"></i><i class="hot"></i>
+            <span class="p-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 9.2 12 4.3l8.5 4.9"/><path d="M5.6 10.6v7M9.5 10.6v7M14.5 10.6v7M18.4 10.6v7"/><path d="M3 19.7h18"/></svg></span>
+          </div>
+        </div>
       </div>
       <aside id="drawer" aria-hidden="true" inert>
         <div class="drawer-body">
           <div id="drawer-tabs" role="tablist" aria-label="菜单">
             <button id="drawer-tab-settings" class="drawer-tab on" type="button" role="tab" aria-selected="true" aria-controls="drawer-pane-settings">设置</button>
             <button id="drawer-tab-messages" class="drawer-tab" type="button" role="tab" aria-selected="false" aria-controls="drawer-pane-messages">消息<span id="drawer-tab-dot" class="drawer-tab-dot" aria-hidden="true" hidden></span></button>
+            <button id="drawer-tab-help" class="drawer-tab" type="button" role="tab" aria-selected="false" aria-controls="drawer-pane-help">帮助</button>
             <button id="drawer-tab-project" class="drawer-tab" type="button" role="tab" aria-selected="false" aria-controls="drawer-pane-project">项目</button>
           </div>
           <div class="drawer-main" id="drawer-pane-settings" role="tabpanel" aria-labelledby="drawer-tab-settings">
@@ -267,6 +278,8 @@
               时间排序
             </label>
           </div>
+          </div>
+          <div class="drawer-main" id="drawer-pane-help" role="tabpanel" aria-labelledby="drawer-tab-help" hidden>
           <p class="menu-head">操作说明</p>
           <ul id="help-keys">
             <li><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> 走动</li>
@@ -287,9 +300,9 @@
           </div>
           <div class="drawer-main" id="drawer-pane-messages" role="tabpanel" aria-labelledby="drawer-tab-messages" hidden>
           <div class="drawer-message-list" id="drawer-message-list">
-          <p class="menu-head">系统消息</p>
+          <p class="menu-head has-fold"><span>系统消息</span><button id="sys-fold" class="menu-fold" type="button" hidden aria-expanded="false" aria-controls="sys-log" aria-label="查看更多系统消息" title="查看更多"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3.6 6 8 10.4 12.4 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></p>
           <ul id="sys-log"></ul>
-          <p class="menu-head">在线</p>
+          <p class="menu-head has-fold"><span>在线</span><button id="people-fold" class="menu-fold" type="button" hidden aria-expanded="false" aria-controls="people" aria-label="查看更多在线名单" title="查看更多"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3.6 6 8 10.4 12.4 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></p>
           <ul id="people"></ul>
           <p class="menu-head">聊天</p>
           <ol id="chat-log"></ol>
@@ -306,7 +319,11 @@
           <p id="music-credit">6首钢琴曲来自公有领域，风声、鸟叫、脚步和电梯是现场合成的。</p>
           <p class="menu-head">更新日志</p>
           <ul id="changelog">
-            <li><span class="log-date">2026-11-27</span>汉堡菜单：一排「设置 / 消息」、一排「项目」，不再垫底色；消息页分系统消息、在线、聊天，自己名字加粗，底下能发话，新消息页签亮红点；放映厅列表换细滚动条，坐下全程看得见人。</li>
+            <li><span class="log-date">2026-11-29</span>汉堡、放映厅、留言、电梯、说明五张白卡底部也接上暖香槟色光带，图标居中，宽度随卡宽两侧渐隐。</li>
+            <li><span class="log-date">2026-11-28</span>画框介绍卡底部多了一道暖香槟色的光，正中立着博物馆图标，两侧渐隐到看不见。</li>
+            <li><span class="log-date">2026-11-28</span>汉堡菜单加「帮助」页签，按 Tab 先落这里；Ctrl+滚轮不放大网页；留言卡滑入滑出、宽 472、开卡时消息与聊天推到卡右；画框卡左移 150px、开合照留言卡、手机卡宽收进屏内。</li>
+            <li><span class="log-date">2026-11-28</span>汉堡菜单开合改成滑入滑出；消息页的系统消息和在线名单各只露最新五条，标题右边多一个箭头，点开看全部、再点收起；聊天一栏照旧；退出单人模式后，左下角系统消息不再被清掉。</li>
+            <li><span class="log-date">2026-11-27</span>汉堡菜单：设置 / 消息、项目两排；消息页分系统消息、在线、聊天，能发话、亮红点；放映厅列表细滚动条；输入框聚焦不冒黑框；左下聊天和系统消息同款胶囊，聊天人名分五色，系统在上加粗。</li>
             <li><span class="log-date">2026-11-26</span>放映厅坐着按 V 也能看到自己了，第三人称不再把幕布画面挖成一块纯蓝。</li>
             <li><span class="log-date">2026-11-25</span>放映厅的墙、天棚和光束不再一格一格地动，改成整片明暗；大屏卡片挪到左边，列表变成可点的圆角小卡；白卡统一成 0.92 白底、16 圆角、更深的影子，页签按钮换成砖红细边；抽屉滚动条收进圆角。</li>
             <li><span class="log-date">2026-11-23</span>手机放映厅的画面压在幕布上；菜单分成两页；放映间的卷盘换成镂空胶片盘、光束更细，放 YouTube 时字幕默认关掉，墙根脚灯不再糊到墙脚。</li>
@@ -317,18 +334,17 @@
             <li><span class="log-date">2026-10-26</span>数字艺术厅改成趣站放映厅：厅内加高、大屏放大、地面倒影与画面对齐；随后加上阶梯观影台，B 站外链播完自动接下一条；天棚有了射灯，可以走到座位坐下。</li>
             <li><span class="log-date">2026-10-18</span>后台分成在线、来访、聊天、留言四栏；画框按原图完整放入；联机共用一台电梯；顶层加盖数字艺术厅，门帘隔开，北墙可贴 B 站和 YouTube 链接播放。</li>
             <li><span class="log-date">2026-10-12</span>新访客先在远景里起名，再滑进广场；加载页改成全屏标题和进度。</li>
-            <li><span class="log-date">2026-10-11</span>一楼来了接待机器人，加上访客留言簿；展厅可按分类或时间排序；展厅里循环播放全部钢琴曲。</li>
-            <li><span class="log-date">2026-10-04</span>馆务后台：在线名单、人数上限、踢人、来访记录；画框每天自动抓取，可以抓取和重排。</li>
-            <li><span class="log-date">2026-10-03</span>馆内钢琴、单人模式；大门和欢迎卡就位；代码以 GPL-3.0 开源。</li>
-            <li><span class="log-date">2026-09-24</span>开馆：门厅、展厅、广场三层的 3D 博物馆，接上大厅聊天室；几天后展厅做成多层，能在「一起逛」里看见彼此。</li>
           </ul>
+          </div>
+          <div class="p-light" aria-hidden="true">
+            <i class="halo"></i><i class="glow"></i><i class="core"></i><i class="hot"></i>
+            <span class="p-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 9.2 12 4.3l8.5 4.9"/><path d="M5.6 10.6v7M9.5 10.6v7M14.5 10.6v7M18.4 10.6v7"/><path d="M3 19.7h18"/></svg></span>
           </div>
         </div>
       </aside>
     </div>
   </div>
   <div id="toasts"></div>
-  <p id="self-bubble" hidden></p>
   <form id="chat-bar" hidden>
     <input id="chat-input" maxlength="80" autocomplete="off" enterkeyhint="send" aria-label="聊天" placeholder="说点什么，回车发送">
   </form>
@@ -343,6 +359,10 @@
     <div id="panel-actions">
       <a id="panel-portal" target="_blank" rel="noopener noreferrer">进入这个趣站</a>
       <a id="panel-article" target="_blank" rel="noopener noreferrer">看原文</a>
+    </div>
+    <div class="p-light" aria-hidden="true">
+      <i class="halo"></i><i class="glow"></i><i class="core"></i><i class="hot"></i>
+      <span class="p-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 9.2 12 4.3l8.5 4.9"/><path d="M5.6 10.6v7M9.5 10.6v7M14.5 10.6v7M18.4 10.6v7"/><path d="M3 19.7h18"/></svg></span>
     </div>
   </aside>
   <div id="screen-mount" hidden>
@@ -393,6 +413,10 @@
     </form>
     <p id="screen-error" hidden></p>
     <button id="screen-close" type="button">关闭</button>
+    <div class="p-light" aria-hidden="true">
+      <i class="halo"></i><i class="glow"></i><i class="core"></i><i class="hot"></i>
+      <span class="p-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 9.2 12 4.3l8.5 4.9"/><path d="M5.6 10.6v7M9.5 10.6v7M14.5 10.6v7M18.4 10.6v7"/><path d="M3 19.7h18"/></svg></span>
+    </div>
   </aside>
   <aside id="guestbook" hidden>
     <div id="guestbook-tabs" role="tablist">
@@ -417,7 +441,11 @@
         <button id="guestbook-next" type="button">下一页</button>
       </div>
     </div>
-    <button id="guestbook-close" type="button">关闭</button>
+    <button id="guestbook-close" type="button" aria-label="关闭">×</button>
+    <div class="p-light" aria-hidden="true">
+      <i class="halo"></i><i class="glow"></i><i class="core"></i><i class="hot"></i>
+      <span class="p-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 9.2 12 4.3l8.5 4.9"/><path d="M5.6 10.6v7M9.5 10.6v7M14.5 10.6v7M18.4 10.6v7"/><path d="M3 19.7h18"/></svg></span>
+    </div>
   </aside>
   <div id="touch-pad" hidden>
     <div id="stick">

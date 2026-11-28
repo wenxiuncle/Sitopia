@@ -181,7 +181,14 @@ let hoverRobot = false;
 let planSig = "";
 let planSeenFloor = -2;
 let planPeopleKey = "";
-let guestPlaceKey = "";
+let guestClosing = false;
+let guestCloseTimer = 0;
+let guestInTimer = 0;
+let guestPointerTimer = 0;
+let panelClosing = false;
+let panelCloseTimer = 0;
+let panelInTimer = 0;
+let panelPointerTimer = 0;
 let remoteFace = null;
 let robotLookHeld = false;
 let robotAimSent = false;
@@ -725,7 +732,6 @@ function fitView() {
   camera.updateProjectionMatrix();
   // 盒子变了，准星和取景射线的中心跟着换。
   placeAim();
-  placeGuestbook();
   if (artHall) artHall.resize(box.w, box.h);
 }
 
@@ -820,8 +826,50 @@ function lookSource() {
   return bodyLook;
 }
 
-function closePanel(relock) {
+// 画框卡的开合动画照汉堡菜单卡那套（museum.css 的 #panel.panel-in / .panel-out，参数和写法见
+// 交接.md「卡片开合动画（入场 / 退场，可复用）」）：入场放完摘类，退场也要等放完才 hidden，
+// 卡片才撑得到动画结束。收尾可能从 animationend 或超时进来，得幂等。
+function settlePanelClose() {
+  if (!panelClosing) return;
+  panelClosing = false;
+  clearTimeout(panelCloseTimer);
+  panelCloseTimer = 0;
   panel.hidden = true;
+  panel.classList.remove("panel-out");
+}
+
+// 卡片里子元素自己的动画也会冒上来，只认 target 就是卡片、名字也对得上的那一次。
+panel.addEventListener("animationend", (event) => {
+  if (event.target !== panel) return;
+  if (event.animationName === "panel-fade-out") {
+    settlePanelClose();
+    return;
+  }
+  clearTimeout(panelInTimer);
+  panelInTimer = 0;
+  panel.classList.remove("panel-in");
+});
+
+function closePanel(relock) {
+  if (panelClosing) return;
+  const wasOpen = !panel.hidden;
+  if (wasOpen) {
+    // 先挂 .panel-out 再收：hidden 一置上卡片就从布局里摘掉，动画根本没机会放。
+    // 退场期间卡片还在屏幕上，先掐掉点击；内联的 auto 会压过类的 none，这里一起收。
+    panelClosing = true;
+    clearTimeout(panelInTimer);
+    panelInTimer = 0;
+    clearTimeout(panelPointerTimer);
+    panelPointerTimer = 0;
+    panel.classList.remove("panel-in");
+    panel.classList.add("panel-out");
+    panel.style.pointerEvents = "none";
+    // 系统关了动效时不会来 animationend，直接收；有动效则等放完（380ms 是兜底）。
+    if (getComputedStyle(panel).animationName === "none") settlePanelClose();
+    else panelCloseTimer = window.setTimeout(settlePanelClose, 380);
+  } else {
+    panel.hidden = true;
+  }
   if (guestbook.hidden) document.body.classList.remove("reading");
   if (!relock || corner.classList.contains("nav-open")) return;
   requestWalk();
@@ -1369,6 +1417,24 @@ function drawMuseumPlan() {
   svg.appendChild(you);
   const host = guestbookPlanScroll || guestbookPlan;
   host.replaceChildren(svg);
+
+  // 卡片宽度已经固定（museum.css 的 #guestbook），这里只量每行楼层说明的真实字宽，
+  // 把 SVG 的 viewBox 收到最右一行字 + 2px，图里不空一截。
+  let labelRight = labelX;
+  const labelNodes = svg.querySelectorAll("text[id^='plan-label-']");
+  for (const node of labelNodes) {
+    let len = 0;
+    if (typeof node.getComputedTextLength === "function") len = node.getComputedTextLength();
+    if (!len) {
+      try { len = node.getBBox().width; } catch { len = 0; }
+    }
+    if (len > 0) labelRight = Math.max(labelRight, labelX + len);
+  }
+  if (labelRight > labelX) {
+    const tightWidth = Math.ceil(labelRight + 2);
+    svg.setAttribute("width", String(tightWidth));
+    svg.setAttribute("viewBox", "0 0 " + tightWidth + " " + height);
+  }
   planPeopleKey = "";
 }
 
@@ -1411,36 +1477,10 @@ function syncPlanPeople() {
   }
 }
 
-function placeGuestbook() {
-  if (!guestbook || guestbook.hidden) return;
-  const gap = 16;
-  const placePill = document.getElementById("place");
-  const chat = document.getElementById("chatter");
-  const vh = window.innerHeight || 0;
-  let top = 160;
-  if (placePill) {
-    const box = placePill.getBoundingClientRect();
-    if (box.height > 0) top = Math.round(box.bottom + gap);
-  }
-  let bottom = 22 + gap;
-  if (chat) {
-    const box = chat.getBoundingClientRect();
-    const edge = box.height > 1 ? box.top : (box.bottom > 0 ? box.bottom : vh - 22);
-    bottom = Math.round(vh - edge + gap);
-  }
-  if (bottom < gap) bottom = gap;
-  const minH = 160;
-  if (vh - top - bottom < minH) bottom = Math.max(gap, vh - top - minH);
-  const key = top + "," + bottom;
-  if (key === guestPlaceKey) return;
-  guestPlaceKey = key;
-  guestbook.style.top = top + "px";
-  guestbook.style.bottom = bottom + "px";
-  guestbook.style.height = "auto";
-}
-
 function syncMuseumPlan(forceScroll) {
-  if (!built || !guestbookPlan || guestbook.hidden) return;
+  // 示意图页签藏着时不画、也不量：display:none 下 getComputedTextLength() 是 0，
+  // 会把卡片宽度算回固定值。等 showGuestTab("plan") 亮出来再按新签名重画。
+  if (!built || !guestbookPlan || guestbook.hidden || guestbookPlan.hidden) return;
   const sig = planSignature();
   const floor = playerFloor();
   if (sig !== planSig) {
@@ -1591,9 +1631,50 @@ function renderGuestbook() {
   placeReplyForm();
 }
 
-function closeGuestbook(relock) {
-  const wasOpen = !guestbook.hidden;
+// 机器人（留言板）卡的开合动画照大屏卡那套（museum.css 的 #guestbook.guest-in / .guest-out，
+// 参数和写法见 交接.md「卡片开合动画（入场 / 退场，可复用）」）：入场放完摘类，退场也要
+// 等放完才 hidden，卡片才撑得到动画结束。收尾可能从 animationend 或超时进来，得幂等。
+function settleGuestbookClose() {
+  if (!guestClosing) return;
+  guestClosing = false;
+  clearTimeout(guestCloseTimer);
+  guestCloseTimer = 0;
   guestbook.hidden = true;
+  guestbook.classList.remove("guest-out");
+}
+
+// 卡片里子元素自己的动画也会冒上来，只认 target 就是卡片、名字也对得上的那一次。
+guestbook.addEventListener("animationend", (event) => {
+  if (event.target !== guestbook) return;
+  if (event.animationName === "guest-fade-out") {
+    settleGuestbookClose();
+    return;
+  }
+  clearTimeout(guestInTimer);
+  guestInTimer = 0;
+  guestbook.classList.remove("guest-in");
+});
+
+function closeGuestbook(relock) {
+  if (guestClosing) return;
+  const wasOpen = !guestbook.hidden;
+  if (wasOpen) {
+    // 先挂 .guest-out 再收：hidden 一置上卡片就从布局里摘掉，动画根本没机会放。
+    // 退场期间卡片还在屏幕上，先掐掉点击；内联的 auto 会压过类的 none，这里一起收。
+    guestClosing = true;
+    clearTimeout(guestInTimer);
+    guestInTimer = 0;
+    clearTimeout(guestPointerTimer);
+    guestPointerTimer = 0;
+    guestbook.classList.remove("guest-in");
+    guestbook.classList.add("guest-out");
+    guestbook.style.pointerEvents = "none";
+    // 系统关了动效时不会来 animationend，直接收；有动效则等放完（380ms 是兜底）。
+    if (getComputedStyle(guestbook).animationName === "none") settleGuestbookClose();
+    else guestCloseTimer = window.setTimeout(settleGuestbookClose, 380);
+  } else {
+    guestbook.hidden = true;
+  }
   if (wasOpen && !hoverRobot && presence && presence.linked() && presence.sendRobotFaceOff) presence.sendRobotFaceOff();
   if (panel.hidden) document.body.classList.remove("reading");
   if (!relock || corner.classList.contains("nav-open")) return;
@@ -1603,13 +1684,38 @@ function closeGuestbook(relock) {
 function openGuestbook(which) {
   if (!panel.hidden) closePanel(false);
   renderGuestbook();
+  // 上一段退场可能还没收尾：定时器清掉、类一起摘，卡片从第 0 帧重新放；本来就已经开着
+  // （再点一次机器人）就不重放，只换页签。
+  const replay = guestbook.hidden || guestClosing;
+  clearTimeout(guestCloseTimer);
+  clearTimeout(guestInTimer);
+  guestCloseTimer = 0;
+  guestInTimer = 0;
+  guestClosing = false;
+  if (replay) guestbook.classList.remove("guest-out", "guest-in");
   guestbook.hidden = false;
   document.body.classList.add("reading");
-  placeGuestbook();
   showGuestTab(which === "notes" ? "notes" : "plan");
+  if (replay) {
+    // 布局都摊完了再挂 .guest-in（同大屏卡的 open()，先挂会从错的尺寸上起手）。
+    void guestbook.offsetWidth;
+    guestbook.classList.add("guest-in");
+    if (getComputedStyle(guestbook).animationName === "none") {
+      // 系统关了动效时不会来 animationend，别把 will-change 和「关掉糊底」留在卡片上。
+      guestbook.classList.remove("guest-in");
+    } else {
+      // 中途被打断也可能等不到 animationend，兜一层超时；先到先算，另一条路由幂等挡掉。
+      guestInTimer = window.setTimeout(() => {
+        guestInTimer = 0;
+        guestbook.classList.remove("guest-in");
+      }, 380);
+    }
+  }
   guestbook.style.pointerEvents = "none";
+  clearTimeout(guestPointerTimer);
   ignoreUntil = performance.now() + 420;
-  window.setTimeout(() => {
+  guestPointerTimer = window.setTimeout(() => {
+    guestPointerTimer = 0;
     guestbook.style.pointerEvents = "auto";
   }, 420);
   releaseLook();
@@ -1930,7 +2036,6 @@ function updateReception(dt, now) {
   }
   reception.place(receptionRender, now, card || watchGuest || lookHere);
   if (card) {
-    placeGuestbook();
     syncMuseumPlan(false);
   }
 }
@@ -2003,11 +2108,35 @@ function openFrame(index) {
     panelPortal.removeAttribute("href");
   }
   panelArticle.href = site.article;
+  // 上一段退场可能还没收尾：定时器清掉、类一起摘，卡片从第 0 帧重新放；本来就已经开着
+  // （再点另一个画框）就不重放，只换内容。
+  const replay = panel.hidden || panelClosing;
+  clearTimeout(panelCloseTimer);
+  clearTimeout(panelInTimer);
+  panelCloseTimer = 0;
+  panelInTimer = 0;
+  panelClosing = false;
+  if (replay) panel.classList.remove("panel-out", "panel-in");
   panel.hidden = false;
   document.body.classList.add("reading");
+  if (replay) {
+    // 布局都摊完了再挂 .panel-in（同留言卡的 openGuestbook()，先挂会从错的位置上起手）。
+    void panel.offsetWidth;
+    panel.classList.add("panel-in");
+    if (getComputedStyle(panel).animationName === "none") {
+      panel.classList.remove("panel-in");
+    } else {
+      panelInTimer = window.setTimeout(() => {
+        panelInTimer = 0;
+        panel.classList.remove("panel-in");
+      }, 380);
+    }
+  }
   panel.style.pointerEvents = "none";
+  clearTimeout(panelPointerTimer);
   ignoreUntil = performance.now() + 420;
-  window.setTimeout(() => {
+  panelPointerTimer = window.setTimeout(() => {
+    panelPointerTimer = 0;
     panel.style.pointerEvents = "auto";
   }, 420);
   releaseLook();
@@ -2329,6 +2458,8 @@ function openLiftPad() {
 
 function fillLiftPad() {
   if (!liftPad) return;
+  /* 卡片底部那道博物馆光带是 HTML 里写死的；这里整块重建楼层按钮，先把它摘出来留住。 */
+  const band = liftPad.querySelector(".p-light");
   liftPad.replaceChildren();
   const note = document.createElement("p");
   note.id = "lift-note";
@@ -2336,6 +2467,7 @@ function fillLiftPad() {
   const list = document.createElement("div");
   list.id = "lift-list";
   liftPad.append(note, list);
+  if (band) liftPad.append(band);
   for (let f = built.floors - 1; f >= 0; f--) {
     const button = document.createElement("button");
     button.type = "button";
@@ -3790,6 +3922,13 @@ function bind() {
     if (document.pointerLockElement !== view) return;
     applyLook(event.movementX, event.movementY);
   });
+  // 整页都不吃 Ctrl+滚轮：浏览器缩放会把画布、准星和指针锁一起放大，取景和点选跟着偏。
+  // 进馆前的起名卡也一起禁（用户 2026-11-28 明确要求），页面上哪一处都不该被这一下放大。
+  // 必须带 passive: false——Chrome 对 document 上的 wheel 默认按被动监听处理，漏了就拦不住缩放。
+  document.addEventListener("wheel", (event) => {
+    if (!event.ctrlKey) return;
+    event.preventDefault();
+  }, { passive: false });
   document.addEventListener("click", (event) => {
     if (performance.now() > clickShieldUntil) return;
     const target = event.target;

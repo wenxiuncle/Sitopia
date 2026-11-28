@@ -21,6 +21,8 @@ const MAP_KEY = "quzhan-museum-map";
 const SOLO_KEY = "quzhan-museum-solo";
 const SORT_KEY = "quzhan-museum-sort";
 const TAB_HINT_KEY = "quzhan-museum-tab-hint";
+// 第一次进馆的玩家按 Tab 先落在「帮助」页签（操作说明在那儿），看过一次就不再抢默认页。
+const HELP_SEEN_KEY = "quzhan-museum-help-seen";
 const NOTICE_KEY = "quzhan-museum-notice-seen";
 
 function readToggle(key, fallback) {
@@ -51,10 +53,11 @@ function writeSortMode(mode) {
 
 const KICK_KEY = "quzhan-museum-kicked";
 const BEAT_MS = 30000;
-const BUBBLE_LIFE = 6000;
 // 左下角只留五行。每一行从显示起算一分钟，最下面到点就去掉，上面各行下降一档。
 const CHATTER_MAX = 5;
 const CHATTER_LIFE = 60 * 1000;
+// 系统消息在聊天上面占两行，出现后同样一分钟自己消失。
+const SYS_PEEK_MAX = 2;
 // 点画框白卡上的链接，或把这一页放到后台：人先留在在线名单里。十分钟后还没回来，再从馆里请出。
 // 关掉页面不等这十分钟。
 const HOLD_MS = 10 * 60 * 1000;
@@ -136,24 +139,30 @@ export function mountPresence(options) {
   const online = document.getElementById("online-count");
   const toggle = document.getElementById("drawer-toggle");
   const drawer = document.getElementById("drawer");
+  // 卡片本体：开合动画挂在它身上（样式在 museum.css 的 .drawer-body.drawer-in / .drawer-out）。
+  const drawerBody = drawer ? drawer.querySelector(".drawer-body") : null;
   const drawerTabSettings = document.getElementById("drawer-tab-settings");
   const drawerTabMessages = document.getElementById("drawer-tab-messages");
+  const drawerTabHelp = document.getElementById("drawer-tab-help");
   const drawerTabProject = document.getElementById("drawer-tab-project");
   const drawerPaneSettings = document.getElementById("drawer-pane-settings");
   const drawerPaneMessages = document.getElementById("drawer-pane-messages");
+  const drawerPaneHelp = document.getElementById("drawer-pane-help");
   const drawerPaneProject = document.getElementById("drawer-pane-project");
   const peopleEl = document.getElementById("people");
   const sysLogEl = document.getElementById("sys-log");
+  const sysFoldEl = document.getElementById("sys-fold");
+  const peopleFoldEl = document.getElementById("people-fold");
   const logEl = document.getElementById("chat-log");
   const messageListEl = document.getElementById("drawer-message-list");
   const chatterEl = document.getElementById("chatter");
+  const sysPeekEl = document.getElementById("sys-peek");
   const drawerTabDot = document.getElementById("drawer-tab-dot");
   const drawerCompose = document.getElementById("drawer-compose");
   const drawerChatInput = document.getElementById("drawer-chat-input");
   const toasts = document.getElementById("toasts");
   const chatBar = document.getElementById("chat-bar");
   const chatInput = document.getElementById("chat-input");
-  const selfBubble = document.getElementById("self-bubble");
   const nameGate = document.getElementById("name-gate");
   const kickGate = document.getElementById("kick-gate");
   const kickUntilEl = document.getElementById("kick-until");
@@ -170,6 +179,7 @@ export function mountPresence(options) {
   const tabHint = document.getElementById("tab-hint");
   const sortCat = document.getElementById("sort-cat");
   const sortTime = document.getElementById("sort-time");
+  let sortNow = readSortMode();
   if (sortCat && sortTime) {
     const savedSort = readSortMode();
     sortCat.checked = savedSort !== "time";
@@ -202,10 +212,12 @@ export function mountPresence(options) {
   let sentY = NaN;
   let sentZ = NaN;
   let sentYaw = NaN;
-  let selfBubbleUntil = 0;
   let composing = false;
   // 进馆时回放旧的聊天记录，那时候不该亮「消息」页签上的小点。
   let replaying = false;
+  // 退出单人模式会断线再连。页面一直开着、人也没真离开展厅，这条 welcome 只当作
+  // 「联机回来了」：不再报「你进入了展厅」，也不清掉左下角刚弹过的系统消息。
+  let soloReturn = false;
   let showMap = false;
   let freshHint = false;
   let tabHintHold = false;
@@ -213,6 +225,14 @@ export function mountPresence(options) {
     freshHint = !readConfirmed() && localStorage.getItem(TAB_HINT_KEY) !== "1";
   } catch {
     freshHint = !readConfirmed();
+  }
+  // 「帮助」还该不该当新玩家的默认页：没记过就是。localStorage 不可用时按「看过」算，
+  // 免得每次开菜单都被拽到帮助页、又没法把它关掉。
+  let helpUnseen = false;
+  try {
+    helpUnseen = localStorage.getItem(HELP_SEEN_KEY) !== "1";
+  } catch {
+    helpUnseen = false;
   }
   let solo = false;
   let kickedUntil = 0;
@@ -457,6 +477,8 @@ export function mountPresence(options) {
     crowd.upsert(person, snap);
   }
 
+  // 浮出来的白卡只留给「人满了」「没连上」「链接已复制」这类要立刻看见的回执；
+  // 系统消息（谁进出、自己进馆、改名、单人、声音、排序）不上这里，只进消息页和左下胶囊。
   function toast(text) {
     const el = document.createElement("p");
     el.className = "toast";
@@ -500,6 +522,30 @@ export function mountPresence(options) {
       if (me && row.id === me.id) li.className = "me";
       peopleEl.append(li);
     }
+    paintFold(peopleEl, peopleFoldEl, peopleFolded, "在线名单");
+  }
+
+  // 「消息」页的系统消息和在线名单默认只露最新 5 条（新的在最上头），
+  // 标题右边的箭头负责展开/收起；第 6 条都没有时箭头不出现。聊天那一栏不折。
+  const FOLD_SHOW = 5;
+  let sysFolded = true;
+  let peopleFolded = true;
+
+  function paintFold(listEl, btn, folded, label) {
+    if (!listEl) return;
+    const over = listEl.children.length > FOLD_SHOW;
+    listEl.classList.toggle("is-folded", over && folded);
+    if (!btn) return;
+    btn.hidden = !over;
+    const open = over && !folded;
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+    btn.setAttribute("aria-label", open ? "收起" + label : "查看更多" + label);
+    btn.title = open ? "收起" : "查看更多";
+  }
+
+  function paintFolds() {
+    paintFold(sysLogEl, sysFoldEl, sysFolded, "系统消息");
+    paintFold(peopleEl, peopleFoldEl, peopleFolded, "在线名单");
   }
 
   function formatWhen(at) {
@@ -569,13 +615,58 @@ export function mountPresence(options) {
     }
   }
 
+  // 人名五色：按第一次出现的顺序发色号，同一个人在这台机器上一直是这一色。
+  // 顺序发色是为了前五个说话的人一定分到五种颜色；按名字取模五色，五条里几乎必撞。
+  // 只给左下角聊天条的人名用，正文颜色不动；色值在 museum.css 的 #chatter li b[data-tint]。
+  const NAME_TINT_KEY = "quzhan-museum-name-tints";
+  const NAME_TINT_MAX = 96;
+  const nameTints = new Map();
+  let nextNameTint = 0;
+  try {
+    const saved = JSON.parse(localStorage.getItem(NAME_TINT_KEY) || "[]");
+    if (Array.isArray(saved)) {
+      for (const row of saved) {
+        if (Array.isArray(row) && typeof row[0] === "string" && Number.isInteger(row[1])) {
+          nameTints.set(row[0], row[1]);
+        }
+      }
+    }
+    nextNameTint = nameTints.size;
+  } catch {
+    // 存不了就只记这一场，颜色照样能用。
+  }
+  function nameTint(name) {
+    const text = String(name || "").trim();
+    if (!text) return 0;
+    if (nameTints.has(text)) return nameTints.get(text);
+    const tint = nextNameTint % 5;
+    nextNameTint += 1;
+    nameTints.set(text, tint);
+    if (nameTints.size > NAME_TINT_MAX) {
+      const oldest = nameTints.keys().next().value;
+      nameTints.delete(oldest);
+    }
+    try {
+      localStorage.setItem(NAME_TINT_KEY, JSON.stringify(Array.from(nameTints)));
+    } catch {
+      // 同上，私密模式或存满时不挡聊天。
+    }
+    return tint;
+  }
+
   function pushChatter(msg, stamp, shownAt) {
     if (!chatterEl || !msg || !msg.text) return;
+    // 左下角这条只是「看不到记录时」的提示：人正站在「消息」页上，聊天已经在那张
+    // 卡片里逐条摆着，再在左下角冒一份就是同一句话出现两次。
+    if (messagesOpen()) return;
     const first = chatterEl.firstChild;
     const topTaken = first && Number(first.dataset.fade || 0) === 0;
     if (topTaken) shiftChatter();
     const li = document.createElement("li");
-    li.textContent = msg.name + "：" + msg.text;
+    const who = document.createElement("b");
+    who.textContent = msg.name || "";
+    who.dataset.tint = String(nameTint(msg.name));
+    li.append(who, "：" + msg.text);
     stampSay(li, msg, stamp);
     li.dataset.shownAt = String(shownAt == null ? performance.now() : shownAt);
     setFade(li, 0);
@@ -592,6 +683,25 @@ export function mountPresence(options) {
       if (!born || now - born < CHATTER_LIFE) break;
       chatterEl.lastChild.remove();
       shiftChatter();
+    }
+  }
+
+  // 系统消息也在左下角留一份，摆在聊天上面：只留两条，跟聊天一样一分钟到点去掉。
+  function pushSysPeek(text) {
+    if (!sysPeekEl || !text) return;
+    const li = document.createElement("li");
+    li.textContent = text;
+    li.dataset.shownAt = String(performance.now());
+    sysPeekEl.prepend(li);
+    while (sysPeekEl.children.length > SYS_PEEK_MAX) sysPeekEl.lastChild.remove();
+  }
+
+  function sweepSysPeek(now) {
+    if (!sysPeekEl) return;
+    while (sysPeekEl.lastChild) {
+      const born = Number(sysPeekEl.lastChild.dataset.shownAt || 0);
+      if (!born || now - born < CHATTER_LIFE) break;
+      sysPeekEl.lastChild.remove();
     }
   }
 
@@ -656,19 +766,15 @@ export function mountPresence(options) {
   }
 
   function appendSys(text) {
+    pushSysPeek(text);
     if (!sysLogEl) return;
     const li = document.createElement("li");
     li.textContent = text;
     sysLogEl.prepend(li);
     while (sysLogEl.children.length > 40) sysLogEl.lastChild.remove();
     if (messageListEl && messageListEl.scrollTop < 40) messageListEl.scrollTop = 0;
+    paintFold(sysLogEl, sysFoldEl, sysFolded, "系统消息");
     markMessagesUnread();
-  }
-
-  function showSelfBubble(text, now) {
-    selfBubble.textContent = "你：" + text;
-    selfBubble.hidden = false;
-    selfBubbleUntil = now + BUBBLE_LIFE;
   }
 
   function onMessage(msg) {
@@ -702,6 +808,8 @@ export function mountPresence(options) {
       return;
     }
     if (msg.t === "welcome") {
+      const back = soloReturn;
+      soloReturn = false;
       const quiet = msg.resume === true && !!me;
       me = { id: msg.id, name: msg.name };
       rememberName(msg.name);
@@ -718,13 +826,17 @@ export function mountPresence(options) {
       if (!quiet) {
         logEl.replaceChildren();
         if (chatterEl) chatterEl.replaceChildren();
+        // 从单人模式回来时人一直站在馆里：左下角弹过的系统消息留着，也不再补一句
+        // 「你进入了展厅」（上面 applySolo 已经报了「已退出单人模式，回到联机」）。
+        // 聊天记录照旧按大厅那份重排，下面几行不动。
+        if (sysPeekEl && !back) sysPeekEl.replaceChildren();
         const history = msg.log || [];
         replaying = true;
         for (let i = 0; i < history.length; i++) appendHistory(history[i]);
         replaying = false;
-        if (!document.hidden) {
-          if (others.length) toast("你进入了展厅，馆里已有 " + others.length + " 人");
-          else toast("你进入了展厅");
+        if (!document.hidden && !back) {
+          if (others.length) appendSys("你进入了展厅，馆里已有 " + others.length + " 人");
+          else appendSys("你进入了展厅");
         }
       }
       if (document.hidden && !(holdUntil > Date.now())) send({ t: "away" });
@@ -749,10 +861,7 @@ export function mountPresence(options) {
       rememberOther(msg, true);
       setCount(roster.size);
       renderPeople();
-      if (!known) {
-        toast(msg.name + " 进入了展厅");
-        appendSys(msg.name + " 进入了展厅");
-      }
+      if (!known) appendSys(msg.name + " 进入了展厅");
       return;
     }
     if (msg.t === "bye") {
@@ -761,10 +870,7 @@ export function mountPresence(options) {
       crowd.remove(msg.id);
       setCount(roster.size);
       renderPeople();
-      if (msg.name) {
-        toast(msg.name + " 离开了展厅");
-        appendSys(msg.name + " 离开了展厅");
-      }
+      if (msg.name) appendSys(msg.name + " 离开了展厅");
       return;
     }
     if (msg.t === "name") {
@@ -772,6 +878,8 @@ export function mountPresence(options) {
         me.name = msg.name;
         rememberName(msg.name);
         syncNameInputs(msg.name);
+        // 自己这条只可能是改名后的回执（欢迎和别人的进出都不发 name），记在系统消息里。
+        appendSys("昵称已改为「" + msg.name + "」");
       }
       const row = roster.get(msg.id);
       if (row) row.name = msg.name;
@@ -814,9 +922,9 @@ export function mountPresence(options) {
     }
     if (msg.t === "say") {
       appendSay(msg);
-      const now = performance.now();
-      if (me && msg.id === me.id) showSelfBubble(msg.text, now);
-      else crowd.say(msg.id, msg.text, now);
+      // 自己说的话也进左下角的聊天条（消息页开着时不进，见 pushChatter）；
+      // 中间那个白气泡已经去掉，只有别人说话才在头顶冒泡。
+      if (!me || msg.id !== me.id) crowd.say(msg.id, msg.text, performance.now());
       return;
     }
     if (msg.t === "kick") {
@@ -883,6 +991,7 @@ export function mountPresence(options) {
     const address = session.address;
     stopHttp(session);
     linked = false;
+    soloReturn = false;
     resetRtt();
     if (id) beaconLeave(address, id);
     online.textContent = solo ? "单人" : (confirmed ? "未连接" : "先起个名字");
@@ -947,7 +1056,8 @@ export function mountPresence(options) {
     pumpHttp(session);
   }
 
-  function arm() {
+  // backFromSolo：退出单人模式后的那一次重连，welcome 到了别当成重新进馆（见 soloReturn）。
+  function arm(backFromSolo) {
     if (stillKicked() || solo || dead || !confirmed || !myName || socketLive()) return;
     if (document.hidden && !(holdUntil > Date.now())) return;
     const address = lobbyAddress();
@@ -957,6 +1067,7 @@ export function mountPresence(options) {
     }
     window.clearTimeout(retry);
     online.textContent = "连接中";
+    if (backFromSolo) soloReturn = true;
     if (address.startsWith("http://") || address.startsWith("https://")) {
       startHttp(address);
       return;
@@ -982,6 +1093,8 @@ export function mountPresence(options) {
       if (socket !== ws) return;
       socket = null;
       linked = false;
+      // 这条连接没等到 welcome 就断了，下次连上还按普通连接的 welcome 算。
+      soloReturn = false;
       resetRtt();
       if (stillKicked()) {
         online.textContent = "已请出";
@@ -1060,12 +1173,15 @@ export function mountPresence(options) {
       else navName.focus();
       return;
     }
+    const before = myName;
     const changed = !me || me.name !== name;
     const wasGate = !nameGate.hidden;
     rememberName(name);
     syncNameInputs(name);
     if (!wasGate) {
       afterName(false, changed);
+      // 联机时改名等服务器回执再记：馆里撞名它会加数字，回执里才是真名字。
+      if (name !== before && !(linked && !solo)) appendSys("昵称已改为「" + name + "」");
       return;
     }
     gateLeaving = true;
@@ -1092,20 +1208,86 @@ export function mountPresence(options) {
     if (document.activeElement === chatInput) chatInput.blur();
   }
 
+  // 汉堡卡的开合动画照放映厅大屏卡那套（museum.css 的 .drawer-body.drawer-in / .drawer-out，
+  // 参数与写法见 交接.md「卡片开合动画（入场 / 退场，可复用）」）：入场只挂类、放完摘类；
+  // 退场也要等放完才摘类，卡片才撑得到动画结束。
+  let drawerInTimer = 0;
+  let drawerOutTimer = 0;
+  let drawerClosing = false;
+
+  // 退场收尾：摘掉 .drawer-out，卡片落回「关着」那条样式（隐藏）。幂等，animationend 和兜底超时都能调。
+  function settleDrawerClose() {
+    if (!drawerClosing) return;
+    drawerClosing = false;
+    window.clearTimeout(drawerOutTimer);
+    drawerOutTimer = 0;
+    if (drawerBody) drawerBody.classList.remove("drawer-out");
+  }
+
+  if (drawerBody) {
+    // 卡片里子元素自己的动画也会冒到卡片上，所以只认 target 就是卡片、名字也对得上的那一次。
+    drawerBody.addEventListener("animationend", (event) => {
+      if (event.target !== drawerBody) return;
+      if (event.animationName === "drawer-fade-out") {
+        settleDrawerClose();
+        return;
+      }
+      window.clearTimeout(drawerInTimer);
+      drawerInTimer = 0;
+      drawerBody.classList.remove("drawer-in");
+    });
+  }
+
   function setDrawer(open) {
     const changed = corner.classList.contains("nav-open") !== open;
     if (!open) {
       const el = document.activeElement;
       if (el && el.blur && (el === toggle || drawer.contains(el))) el.blur();
     }
+    // 上一段动画可能还没放完：类一起摘、兜底定时器一起清，下面重开才从第 0 帧放，
+    // 也不会被旧的定时器抢着把新挂上的类摘掉。
+    window.clearTimeout(drawerInTimer);
+    window.clearTimeout(drawerOutTimer);
+    drawerInTimer = 0;
+    drawerOutTimer = 0;
+    drawerClosing = false;
+    if (drawerBody) drawerBody.classList.remove("drawer-in", "drawer-out");
     corner.classList.toggle("nav-open", open);
-    // 每次打开菜单都回到「设置」，不记上次停在哪一页。
-    if (open) setDrawerTab("settings");
+    // 每次打开菜单都回到「设置」，不记上次停在哪一页；只有还没看过「帮助」的新玩家先落在帮助页，
+    // 让他们一按 Tab 就先读到操作说明。关掉时还停在帮助页也算看过，下次就回「设置」。
+    if (open) setDrawerTab(helpUnseen ? "help" : "settings");
+    else if (drawerPaneHelp && !drawerPaneHelp.hidden) markHelpSeen();
     drawer.inert = !open;
     drawer.setAttribute("aria-hidden", open ? "false" : "true");
     toggle.setAttribute("aria-expanded", open ? "true" : "false");
     toggle.setAttribute("aria-label", open ? "收起导航" : "导航");
     if (changed && onNav) onNav(open);
+    // 动画类最后挂：先让 .nav-open 的宽度、停位都落定，再强制一次回流，keyframes 才从第 0 帧开始。
+    if (!changed || !drawerBody) return;
+    if (open) {
+      void drawerBody.offsetWidth;
+      drawerBody.classList.add("drawer-in");
+      // 系统关了动效（prefers-reduced-motion 把两条 animation 归零）时不会来 animationend，
+      // 类一直留着会让 will-change 和「关掉糊底」挂着不还，得当场摘。
+      if (getComputedStyle(drawerBody).animationName === "none") {
+        drawerBody.classList.remove("drawer-in");
+        return;
+      }
+      drawerInTimer = window.setTimeout(() => {
+        drawerInTimer = 0;
+        drawerBody.classList.remove("drawer-in");
+      }, 380);
+    } else {
+      drawerBody.classList.add("drawer-out");
+      drawerClosing = true;
+      if (getComputedStyle(drawerBody).animationName === "none") {
+        settleDrawerClose();
+        return;
+      }
+      // 动画被打断、页面切后台都可能等不到 animationend，兜一层超时；先到先算，另一路被幂等挡掉。
+      // 380 比 320ms 多留一点余量：小于 320 会在淡到一半时就把卡片摘掉。以后改时长记得一起改。
+      drawerOutTimer = window.setTimeout(settleDrawerClose, 380);
+    }
   }
 
   function syncTabHint() {
@@ -1232,6 +1414,7 @@ export function mountPresence(options) {
     } catch {
       /* 记不住就这次先按勾选来。 */
     }
+    appendSys(on ? "已进入单人模式，馆里只留下你" : "已退出单人模式，回到联机");
     if (on) {
       dropLink();
       online.textContent = stillKicked() ? "已请出" : (confirmed ? "单人" : "先起个名字");
@@ -1249,7 +1432,8 @@ export function mountPresence(options) {
       online.textContent = "未连接";
       return;
     }
-    arm();
+    // 这一次重连是「退出单人模式」，不是重新进馆：welcome 里别再报「你进入了展厅」。
+    arm(true);
   }
 
   showMap = readToggle(MAP_KEY, false);
@@ -1266,35 +1450,79 @@ export function mountPresence(options) {
     setDrawer(!corner.classList.contains("nav-open"));
   });
 
-  // 抽屉顶上「设置」「消息」「项目」三个标签：设置、消息一排，项目另起一排，默认停「设置」。
-  // 只换内容，不落盘；每次打开菜单也回「设置」。点「消息」时把电梯选层收起来。
+  // 抽屉顶上四个标签：设置 / 消息 一排，帮助 / 项目 一排（帮助在项目左边），默认停「设置」。
+  // 只换内容，不落盘；每次打开菜单也回「设置」，只有还没看过帮助的新玩家例外（见 setDrawer）。
+  // 点「消息」时把电梯选层收起来。
+  // 离开「帮助」就算看过（切页签或关卡片都算），记一次就够，别再抢默认页。
+  function markHelpSeen() {
+    if (!helpUnseen) return;
+    helpUnseen = false;
+    try {
+      localStorage.setItem(HELP_SEEN_KEY, "1");
+    } catch {
+      /* 记不住就这次先按看过算。 */
+    }
+  }
+
   function setDrawerTab(name) {
-    if (!drawerTabSettings || !drawerTabMessages || !drawerTabProject) return;
-    if (!drawerPaneSettings || !drawerPaneMessages || !drawerPaneProject) return;
+    if (!drawerTabSettings || !drawerTabMessages || !drawerTabHelp || !drawerTabProject) return;
+    if (!drawerPaneSettings || !drawerPaneMessages || !drawerPaneHelp || !drawerPaneProject) return;
+    const wasMessages = !drawerPaneMessages.hidden;
     const project = name === "project";
     const messages = name === "messages";
-    const settings = !project && !messages;
+    const help = name === "help";
+    const settings = !project && !messages && !help;
     drawerTabSettings.classList.toggle("on", settings);
     drawerTabMessages.classList.toggle("on", messages);
+    drawerTabHelp.classList.toggle("on", help);
     drawerTabProject.classList.toggle("on", project);
     drawerTabSettings.setAttribute("aria-selected", settings ? "true" : "false");
     drawerTabMessages.setAttribute("aria-selected", messages ? "true" : "false");
+    drawerTabHelp.setAttribute("aria-selected", help ? "true" : "false");
     drawerTabProject.setAttribute("aria-selected", project ? "true" : "false");
     drawerPaneSettings.hidden = !settings;
     drawerPaneMessages.hidden = !messages;
+    drawerPaneHelp.hidden = !help;
     drawerPaneProject.hidden = !project;
+    if (!help) markHelpSeen();
     if (messages && onExclusive) onExclusive("roster");
+    // 从别的页回到「消息」时收回「最新 5 条」，不把上次展开的长名单带过来；
+    // 已经停在这一页时再点页签不折回去。
+    if (messages && !wasMessages) {
+      sysFolded = true;
+      peopleFolded = true;
+      paintFolds();
+    }
     // 人已经站在这一页上，页签上的小点可以收了。
     if (messages && drawerTabDot) drawerTabDot.hidden = true;
+    // 聊天记录就在眼前，左下角那几条旧聊天（最多留一分钟）先收掉，免得跟卡片里
+    // 的同一条并排摆着；这一页开着时新的聊天也不往左下角放（见 pushChatter）。
+    if (messages && chatterEl) chatterEl.replaceChildren();
     // 换页从顶上开始，上一页滚到一半的位置不会跟过来（滚的是页签下面那块内容，不是整张卡片）。
     if (settings) drawerPaneSettings.scrollTop = 0;
+    if (help) drawerPaneHelp.scrollTop = 0;
     if (project) drawerPaneProject.scrollTop = 0;
   }
 
-  if (drawerTabSettings && drawerTabMessages && drawerTabProject) {
+  if (drawerTabSettings && drawerTabMessages && drawerTabHelp && drawerTabProject) {
     drawerTabSettings.addEventListener("click", () => setDrawerTab("settings"));
     drawerTabMessages.addEventListener("click", () => setDrawerTab("messages"));
+    drawerTabHelp.addEventListener("click", () => setDrawerTab("help"));
     drawerTabProject.addEventListener("click", () => setDrawerTab("project"));
+  }
+
+  // 系统消息、在线的展开箭头：只改折叠状态，列表本身仍是各自的渲染/追加逻辑。
+  if (sysFoldEl) {
+    sysFoldEl.addEventListener("click", () => {
+      sysFolded = !sysFolded;
+      paintFold(sysLogEl, sysFoldEl, sysFolded, "系统消息");
+    });
+  }
+  if (peopleFoldEl) {
+    peopleFoldEl.addEventListener("click", () => {
+      peopleFolded = !peopleFolded;
+      paintFold(peopleEl, peopleFoldEl, peopleFolded, "在线名单");
+    });
   }
 
   document.addEventListener("click", outboundLink);
@@ -1313,10 +1541,20 @@ export function mountPresence(options) {
       const mode = sortTime.checked ? "time" : "cat";
       writeSortMode(mode);
       if (onSort) onSort(mode);
+      if (mode !== sortNow) {
+        sortNow = mode;
+        appendSys("展厅趣站改为" + (mode === "time" ? "时间" : "分类") + "排序");
+      }
     };
     sortCat.addEventListener("change", pickSort);
     sortTime.addEventListener("change", pickSort);
   }
+
+  // 声音开关在 ambience.js 里：勾“声音”或按 M 都由它发这条事件，系统消息记一笔。
+  document.addEventListener("museum:sound", (event) => {
+    const on = !!(event && event.detail && event.detail.on);
+    appendSys(on ? "声音已打开" : "已静音，馆内声音关掉了");
+  });
 
   nameGate.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -1707,15 +1945,12 @@ export function mountPresence(options) {
       // 跟人每一帧的位置走。原先约 140 毫秒才重画，人标会一跳一跳。
       if (showMap) drawPlan();
       sweepChatter(now);
+      sweepSysPeek(now);
       // 聊天记录只在「消息」页里看；抽屉收起时不白刷。
       if (drawerPaneMessages && !drawerPaneMessages.hidden && !drawer.inert
         && (!peopleAt || now - peopleAt > 280)) {
         peopleAt = now;
         renderPeople();
-      }
-      if (selfBubbleUntil && now > selfBubbleUntil) {
-        selfBubble.hidden = true;
-        selfBubbleUntil = 0;
       }
       if (!linked || document.hidden) return;
       // 只有走 WebSocket 时才量。HTTP 轮询那条路一次往返好几秒，量出来没有意义。

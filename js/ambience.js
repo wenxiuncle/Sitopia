@@ -458,6 +458,12 @@ export function createAmbience() {
     remember(enabled);
     applyGain();
     align(true);
+    // 馆内系统消息要知道「声音」这一下是开还是关；勾选和 M 键最后都走到这里。
+    try {
+      document.dispatchEvent(new CustomEvent("museum:sound", { detail: { on: enabled } }));
+    } catch {
+      /* 老浏览器没有 CustomEvent 就只开关声音，不报信。 */
+    }
   }
 
   if (box) {
