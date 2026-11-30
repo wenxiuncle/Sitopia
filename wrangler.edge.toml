@@ -1,0 +1,12 @@
+# sitopia.youquhome.com 的转发壳。站点本体在 Sitopia Project 账号的 Pages 项目 `sitopia`。
+# 发布：npx wrangler deploy -c wrangler.edge.toml
+# 回退：npx wrangler delete -c wrangler.edge.toml（route 一起删掉，流量回到旧 Pages 项目）
+name = "sitopia-edge"
+main = "worker/sitopia-edge.js"
+account_id = "68934c71299cc419f74f09fd0d1b1e79"
+compatibility_date = "2026-09-24"
+workers_dev = false
+
+[[routes]]
+pattern = "sitopia.youquhome.com/*"
+zone_name = "youquhome.com"
