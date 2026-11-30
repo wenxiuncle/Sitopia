@@ -48,7 +48,7 @@ jobs:
       # 抓完直接发线上，不再等人手动拷文件：线上展厅是 Cloudflare Pages 直接上传，
       # 项目根目录还放着 tools/、worker/、参考素材，只挑展厅自己要的文件进临时目录。
       - name: 发布到 Cloudflare Pages
-        if: always()   # 临时：强制跑一次，验证 CI 里的部署链路，验完还原
+        if: steps.commit.outputs.changed == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 04bc6bb60f89d062ab7e8aabdae77c6d
