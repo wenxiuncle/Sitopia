@@ -3678,6 +3678,8 @@ function beamRig(art) {
   geometry.setIndex([0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 1, 1, 2, 3, 1, 3, 4]);
   const planes = [];
   for (let i = 0; i < 5; i++) planes.push(new THREE.Vector4());
+  // 光束步数：高档沿用老规矩（桌面 28、触屏 8），低/中档由 js/quality.js 在进场前写进全局值。
+  const forcedSteps = Number(globalThis.__sitopiaBeamSteps) || 0;
   const coarse = coarsePointer();
   const uniforms = {
     uPlane: { value: planes },
@@ -3688,7 +3690,7 @@ function beamRig(art) {
     uScreenZ: { value: screen.z },
     uLevel: { value: 0 },
     uTime: { value: 0 },
-    uSteps: { value: coarse ? 8 : 28 },
+    uSteps: { value: forcedSteps || (coarse ? 8 : 28) },
     uGain: { value: 0.42 },
     // 读不到画面像素，就用这口气代替"片子变了"：低频闪烁 + 每几秒一次的假切镜。
     uPulse: { value: 1 },

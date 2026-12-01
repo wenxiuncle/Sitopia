@@ -4,6 +4,7 @@ import { createArtHall } from "./arthall.js";
 import { createVisitor, placeBodyShadow, poseVisitor, setBodyLight, setVisitorSit } from "./avatar.js";
 import { planarBasis, yawFacing } from "./basis.js";
 import { enableTouch, mountTouch, releaseStick, setTouchActions, takeTouchJump, touchStick } from "./touch.js";
+import { quality } from "./quality.js";
 import { CITY_SHADOW_MAX, DAYS, dayIndex, findDay, nightSpillQuads, openingQuads, shapeShadowOpacity, sunVector } from "./day.js";
 import { createLift } from "./lift.js";
 import {
@@ -133,6 +134,7 @@ const noticeCount = document.getElementById("notice-count");
 const loadingBar = document.getElementById("loading-bar");
 const loadingMeter = document.getElementById("loading-meter");
 const boot = document.getElementById("boot");
+const bootClose = document.getElementById("boot-close");
 const where = document.getElementById("where");
 const place = document.getElementById("place");
 const legendEl = document.getElementById("legend");
@@ -293,6 +295,9 @@ const hallNear = [];
 let shownFloor = -1;
 let pictureGrid = null;
 const imageCache = new Map();
+// 低/中档的 FIFO 顺序表：只记 URL，超上限就丢最老的引用（不 close，正在画的那几张
+// 还被 paintIntoSlot 握着，交给 GC 回收更稳）。
+const imageOrder = [];
 let loadWait = [];
 let loadActive = 0;
 let loadPumping = false;
@@ -300,10 +305,13 @@ const LOAD_CAP = 2;
 const FALLBACK_SRC = usableFrameImage(FALLBACK_FRAME_IMAGE);
 let liftPadOpen = false;
 let liftPassingShown = -2;
+// 选层按钮的现状签名：层号+是否已选+电梯正经过哪层。没变就不碰 DOM。
+let liftChoiceSig = "";
 let doorCall = false;
 let revealFloor = -1;
 let pictureAim = -1;
 let prefetchFloor = -2;
+let prefetchTimer = 0;
 let floorLoaded = -2;
 let thirdPerson = false;
 let orbiting = false;
@@ -341,7 +349,9 @@ let solidWalls = 0;
 let clickShieldUntil = 0;
 let escWantsCard = false;
 let atlasGridSize = null;
+// 两张图集各 61 MB。第 0 张开机就建；第 1 张等第一次换层再建（见 ensureSlot）。
 const atlasSlots = [];
+let atlasSize = null;
 const atlasReady = new Map();
 let shownAtlas = -1;
 let buildSerial = 0;
@@ -364,7 +374,8 @@ const SUN_FAR = 280;
 
 const renderer = new THREE.WebGLRenderer({
   canvas: view,
-  antialias: true,
+  // 抗锯齿在创建上下文时定死。高档仍是 MSAA 4x；低/中档关掉，采样量省一半以上。
+  antialias: quality.plan.aa,
   powerPreference: "high-performance",
   // 留一条 alpha 通道：幕布那块「洞」要把画布清成透明，底下的嵌播器才透得出来。
   // 天空还是 `setClearColor` 画的，clear 的 alpha 仍是 1，不会变透。
@@ -691,6 +702,9 @@ function paintAimMaybe() {
 
 let sizedW = 0;
 let sizedH = 0;
+// 4K 屏上 DPR 1.25 会把画布撑到 4800×2700，像素数翻倍。总像素封在 3840×2160：
+// 1080p、2K 都碰不到这条线，只有 4K 会从 1.25 收到 1.0，抗锯齿仍然保留。
+const MAX_BUFFER_PIXELS = 3840 * 2160;
 resize();
 renderer.clear();
 setLoadProgress(0.02);
@@ -723,7 +737,11 @@ function fitView() {
   if (box.w === sizedW && box.h === sizedH) return;
   sizedW = box.w;
   sizedH = box.h;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+  // 高档 dpr=0：跟改之前一样按设备像素比、最多 1.25；低/中档用档位里写死的倍率。
+  // 再按总像素封顶：只让 4K 屏把 DPR 收到 1.0，1080p/2K 一个像素都不动。
+  const wanted = quality.plan.dpr || Math.min(window.devicePixelRatio || 1, 1.25);
+  const capDpr = Math.sqrt(MAX_BUFFER_PIXELS / Math.max(1, box.w * box.h));
+  renderer.setPixelRatio(Math.max(0.75, Math.min(wanted, capDpr)));
   renderer.setSize(box.w, box.h, false);
   const aspect = box.w / box.h;
   camera.aspect = aspect;
@@ -783,6 +801,16 @@ function hideEscCard() {
   }
   document.body.classList.remove("esc-card");
   boot.hidden = true;
+}
+
+// 欢迎卡右上角那颗 ×（用户 m00001）：跟点卡片外面一样把卡收起来、接着走。
+// 起名卡还开着时不抢指针锁——那里要打字，鼠标一锁就点不了输入框了。
+function closeBootCard() {
+  escWantsCard = false;
+  document.body.classList.remove("esc-card");
+  boot.hidden = true;
+  if (gateOpen()) return;
+  if (document.pointerLockElement !== view) requestWalk();
 }
 
 function requestWalk() {
@@ -2461,6 +2489,8 @@ function fillLiftPad() {
   /* 卡片底部那道博物馆光带是 HTML 里写死的；这里整块重建楼层按钮，先把它摘出来留住。 */
   const band = liftPad.querySelector(".p-light");
   liftPad.replaceChildren();
+  // 按钮重建过，旧的签名作废，下一帧按新按钮重画一遍。
+  liftChoiceSig = "";
   const note = document.createElement("p");
   note.id = "lift-note";
   note.textContent = "限乘 " + LIFT.capacity + " 人";
@@ -2482,8 +2512,9 @@ function fillLiftPad() {
       if (ambience) ambience.press();
       pushLift(f, !chosen);
       paintLiftChoices();
-      if (!chosen) requestWalk();
-      if (document.body.classList.contains("touch-play")) closeLiftPad();
+      /* 选完楼层就把选层卡收起来；触屏和桌面一个样，别一直挡在角上。收起后接着走。 */
+      requestWalk();
+      closeLiftPad();
     });
     list.appendChild(button);
   }
@@ -2547,6 +2578,13 @@ function paintLiftChoices() {
   if (!list || !lift) return;
   const passing = lift.phase === "moving" ? liftShownFloor() : -1;
   const buttons = list.children;
+  // 先算签名。按钮状态没变就整段跳过，省掉每帧 30 次 classList 写和样式重算。
+  let sig = passing + "|";
+  for (let i = 0; i < buttons.length; i++) {
+    sig += liftChosen(Number(buttons[i].dataset.floor)) ? "1" : "0";
+  }
+  if (sig === liftChoiceSig) return;
+  liftChoiceSig = sig;
   for (let i = 0; i < buttons.length; i++) {
     const button = buttons[i];
     const floor = Number(button.dataset.floor);
@@ -2577,8 +2615,10 @@ function onFloorKey() {
     openLiftPad();
     return;
   }
+  /* 再按一次 F 就把选层卡收起来，顺手把指针锁拿回来接着走。 */
   down.clear();
-  releaseLook();
+  closeLiftPad();
+  requestWalk();
 }
 
 function syncLiftHud() {
@@ -3802,6 +3842,7 @@ function veilHallBodies(on) {
 }
 
 let sizeTick = 0;
+let lastFrameAt = 0;
 
 function animate(now) {
   // 转屏、切后台回来的时候，事件可能一个都没来。半秒对一次画布盒子，
@@ -3812,6 +3853,14 @@ function animate(now) {
   }
   // 落地后的第一帧先揭开。update 在这一帧的 render 之前，人已经在真实位置。
   if (hallVeiled) veilHallBodies(false);
+  // 低/中档：白卡打开、看画或看留言时，3D 只是背景，降到 30 帧；卡里的动画、滚动不受影响。
+  if (quality.plan.idleFps > 0 && document.body.classList.contains("reading")) {
+    if (now - lastFrameAt < 1000 / quality.plan.idleFps - 1) {
+      requestAnimationFrame(animate);
+      return;
+    }
+  }
+  lastFrameAt = now;
   noteFps(now);
   noteRtt(now);
   paintBeacons(now);
@@ -4069,6 +4118,11 @@ function bind() {
     blurUnlock = true;
     endOrbit();
     down.clear();
+  });
+  bootClose.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    closeBootCard();
   });
   panelClose.addEventListener("click", (event) => {
     event.preventDefault();
@@ -5761,10 +5815,10 @@ function afterFrame() {
   });
 }
 
-function runSliced(token, step) {
+function runSliced(token, step, budget = FRAME_MS) {
   const tick = (frameStart) => {
     if (token !== buildSerial) return;
-    const limit = performance.now() + Math.max(0, FRAME_MS - (performance.now() - frameStart));
+    const limit = performance.now() + Math.max(0, budget - (performance.now() - frameStart));
     let steps = 0;
     while (steps < 8) {
       if (!step()) return;
@@ -5818,6 +5872,15 @@ function pumpLoads() {
   loadPumping = false;
 }
 
+function trimImageCache() {
+  const cap = quality.plan.cache;
+  if (!cap) return;
+  while (imageCache.size > cap && imageOrder.length) {
+    const url = imageOrder.shift();
+    if (imageCache.has(url)) imageCache.delete(url);
+  }
+}
+
 function loadImage(url) {
   const cached = imageCache.get(url);
   if (cached) return cached;
@@ -5827,10 +5890,12 @@ function loadImage(url) {
   });
   const job = { url, resolve, token: buildSerial, pending };
   imageCache.set(url, pending);
+  imageOrder.push(url);
   loadWait.push(job);
   pumpLoads();
   return pending.then((bmp) => {
     if (!bmp && imageCache.get(url) === pending) imageCache.delete(url);
+    trimImageCache();
     return bmp;
   });
 }
@@ -5950,14 +6015,13 @@ async function prepareAtlases() {
   atlasGridSize = grid;
   const w = grid.cols * grid.cellW;
   const h = grid.rows * grid.cellH;
+  atlasSize = { w, h };
   // 图集在进馆之后才铺。这里只让帧，不再推加载条。不建整张画布，避免回读时卡顿。
-  for (let s = 0; s < 2; s++) {
-    await afterFrame();
-    atlasSlots.push({ texture: allocAtlasTexture(w, h), w, h });
-  }
-  for (let s = 0; s < atlasSlots.length; s++) {
-    await uploadPaper(atlasSlots[s].texture, w, h);
-  }
+  // 只建第 0 张。第 1 张等第一次换层再建，开机少传 61 MB 纸色。
+  await afterFrame();
+  const first = { texture: allocAtlasTexture(w, h), w, h };
+  atlasSlots[0] = first;
+  await uploadPaper(first.texture, w, h);
   ensureScratch(grid.cellW, grid.cellH);
   const attr = new THREE.InstancedBufferAttribute(blankUv(), 4);
   attr.setUsage(THREE.DynamicDrawUsage);
@@ -5978,6 +6042,25 @@ async function prepareAtlases() {
   pictureGrid = grid;
   await nextFrame();
   flushPictureDefer();
+}
+
+// 第 1 张图集按需建。建的时候只分配显存、不传纸色：这一张每次换层都会被整格重画，
+// 用到的格子都有内容，没用的格子没人指过去。真遇到「这一层一张图都没有」，
+// commitPlain 会先补纸色再切过去。
+async function ensureSlot(slot) {
+  if (atlasSlots[slot]) return atlasSlots[slot];
+  await afterFrame();
+  if (atlasSlots[slot]) return atlasSlots[slot];
+  const size = atlasSize || { w: 0, h: 0 };
+  const holder = { texture: allocAtlasTexture(size.w, size.h), w: size.w, h: size.h };
+  atlasSlots[slot] = holder;
+  return holder;
+}
+
+function ensurePaper(holder) {
+  if (holder.paper) return Promise.resolve();
+  holder.paper = true;
+  return uploadPaper(holder.texture, holder.w, holder.h);
 }
 
 function applyAtlas(pack) {
@@ -6020,53 +6103,71 @@ function paintIntoSlot(token, floor, pictures, fallback) {
     return;
   }
   const slot = claimSlot();
+  // 第 1 张图集要等第一次换层才建。建是异步的（让一帧），所以整段搬进闭包。
+  const paint = (holder) => {
+    if (token !== buildSerial) return;
+    const grid = atlasGridSize;
+    const uv = blankUv();
+    const scratch = ensureScratch(grid.cellW, grid.cellH);
+    // 第 0 格是占位图。没配图或没拉下来的画框都指着它，不各占一格。
+    const cells = [{ col: 0, row: 0, img: fallback || null }];
+    for (let i = 0; i < pictures.length; i++) {
+      const cell = i + 1;
+      const col = cell % grid.cols;
+      const row = Math.floor(cell / grid.cols);
+      cells.push({ col, row, img: pictures[i].img });
+      uv.set(cellUv(col, row, grid.cols, grid.rows), pictures[i].index * 4);
+    }
+    let cursor = 0;
+    // 每帧只给 8ms：换层时人在电梯里，宁可多花几帧铺完，也别让画面一卡一卡。
+    runSliced(token, () => {
+      if (cursor >= cells.length) {
+        const pack = { floor, texture: holder.texture, uv, slot, count: pictures.length };
+        atlasReady.set(floor, pack);
+        if (revealFloor === floor) applyAtlas(pack);
+        return false;
+      }
+      const cell = cells[cursor];
+      paintCell(scratch, cell.img);
+      try {
+        renderer.copyTextureToTexture(scratch.texture, holder.texture, null, {
+          x: cell.col * scratch.w,
+          y: holder.h - (cell.row + 1) * scratch.h,
+        });
+      } catch {
+        /* 这一格传不上去就留底色。 */
+      }
+      cursor += 1;
+      return true;
+    }, 8);
+  };
   const holder = atlasSlots[slot];
-  const grid = atlasGridSize;
-  const uv = blankUv();
-  const scratch = ensureScratch(grid.cellW, grid.cellH);
-  // 第 0 格是占位图。没配图或没拉下来的画框都指着它，不各占一格。
-  const cells = [{ col: 0, row: 0, img: fallback || null }];
-  for (let i = 0; i < pictures.length; i++) {
-    const cell = i + 1;
-    const col = cell % grid.cols;
-    const row = Math.floor(cell / grid.cols);
-    cells.push({ col, row, img: pictures[i].img });
-    uv.set(cellUv(col, row, grid.cols, grid.rows), pictures[i].index * 4);
-  }
-  let cursor = 0;
-  runSliced(token, () => {
-    if (cursor >= cells.length) {
-      const pack = { floor, texture: holder.texture, uv, slot, count: pictures.length };
-      atlasReady.set(floor, pack);
-      if (revealFloor === floor) applyAtlas(pack);
-      return false;
-    }
-    const cell = cells[cursor];
-    paintCell(scratch, cell.img);
-    try {
-      renderer.copyTextureToTexture(scratch.texture, holder.texture, null, {
-        x: cell.col * scratch.w,
-        y: holder.h - (cell.row + 1) * scratch.h,
-      });
-    } catch {
-      /* 这一格传不上去就留底色。 */
-    }
-    cursor += 1;
-    return true;
-  });
+  if (holder) paint(holder);
+  else ensureSlot(slot).then(paint);
 }
 
-// 当前层的图一旦都进了缓存，马上加载楼上和楼下。只进缓存，不画进图集。人还在电梯里时不预取。
+// 当前层的图一旦都进了缓存，稍后再预取相邻的一层。只进缓存，不画进图集。
 function prefetchAround(floor) {
+  // 低/中档不预取上下层：少拉几百张图，低配机和窄带宽都轻一点；换到那层再按需拉。
+  if (!quality.plan.prefetch) return;
   if (prefetchFloor === floor) return;
   prefetchFloor = floor;
-  const up = floorPictureJobs(floor + 1);
-  const down = floorPictureJobs(floor - 1);
-  const n = Math.max(up.length, down.length);
-  for (let i = 0; i < n; i++) {
-    if (i < up.length) loadImage(up[i].src);
-    if (i < down.length) loadImage(down[i].src);
-  }
+  // 只预一层（优先楼上），并且等本层落定 1.2 秒、电梯没在动再拉。
+  // 换层那一刻网络和显卡都在忙，预取插进来只会把当层拖慢。
+  window.clearTimeout(prefetchTimer);
+  prefetchTimer = window.setTimeout(() => {
+    prefetchTimer = 0;
+    if (!built || prefetchFloor !== floor) return;
+    // 电梯还在动就先不拉，交还标记让下一帧重新排；别让这一层永远轮不到预取。
+    if (lift && lift.phase === "moving") {
+      prefetchFloor = -2;
+      return;
+    }
+    const next = floor + 1 < built.floors ? floor + 1 : floor - 1;
+    if (next < 0) return;
+    const jobs = floorPictureJobs(next);
+    for (let i = 0; i < jobs.length; i++) loadImage(jobs[i].src);
+  }, 1200);
 }
 
 function flushPictureDefer() {
@@ -6137,10 +6238,19 @@ function commitPlain(floor) {
     return;
   }
   const slot = claimSlot();
-  const pack = { floor, texture: atlasSlots[slot].texture, uv: blankUv(), slot, count: 0 };
-  atlasReady.set(floor, pack);
-  if (revealFloor === floor) applyAtlas(pack);
-  else markPictures(0);
+  const commit = (holder) => {
+    const pack = { floor, texture: holder.texture, uv: blankUv(), slot, count: 0 };
+    atlasReady.set(floor, pack);
+    if (revealFloor === floor) applyAtlas(pack);
+    else markPictures(0);
+  };
+  const holder = atlasSlots[slot];
+  if (holder && holder.paper) {
+    commit(holder);
+    return;
+  }
+  // 空层直接铺纸色：第 1 张图集如果是刚建的，一个格子都还没画过。
+  ensureSlot(slot).then((created) => ensurePaper(created)).then(() => commit(atlasSlots[slot]));
 }
 
 function trackPictures() {
@@ -6181,6 +6291,7 @@ for (let i = 0; i < DAYS.length; i++) {
 }
 markDay(dayCursor);
 bind();
+quality.initUI();
 resize();
 
 function arrangeAddress() {

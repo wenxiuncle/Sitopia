@@ -122,6 +122,7 @@
   <p id="lift-hint" hidden></p>
   <div id="lower">
   <div id="boot" hidden>
+    <button id="boot-close" type="button" aria-label="关闭">×</button>
     <h2>欢迎来到趣站博物馆</h2>
     <p class="boot-sub">有趣网址之家荣誉出品</p>
     <p>这里是有趣网址之家3D虚拟展厅，你可以在这个三维空间里走动，像参观博物馆一样浏览各种有趣的网站；走近画框单击左键即可看到趣站的介绍和链接；馆内左侧有电梯，可以快速到达指定层，虽然可能走楼梯更快。。。如果有多人在线，还可以和小伙伴一起浏览、聊天。</p>
@@ -265,6 +266,13 @@
               单人模式
             </label>
           </div>
+          <p class="drawer-label" id="quality-label">画质</p>
+          <div id="quality-switch" role="radiogroup" aria-labelledby="quality-label">
+            <label><input type="radio" name="quality" value="auto">自动</label>
+            <label><input type="radio" name="quality" value="high">高</label>
+            <label><input type="radio" name="quality" value="mid">中</label>
+            <label><input type="radio" name="quality" value="low">低</label>
+          </div>
           <p class="drawer-label" id="day-label">时辰</p>
           <nav id="day" aria-labelledby="day-label"></nav>
           <p class="drawer-label" id="sort-label">展厅趣站排序</p>
@@ -319,6 +327,8 @@
           <p id="music-credit">6首钢琴曲来自公有领域，风声、鸟叫、脚步和电梯是现场合成的。</p>
           <p class="menu-head">更新日志</p>
           <ul id="changelog">
+            <li><span class="log-date">2026-12-01</span>设置里加「画质」四档（自动/高/中/低）。低配选「低」：0.75 倍渲染、关抗锯齿、少开光束；高画质和原来一样，换档会重新进馆。</li>
+            <li><span class="log-date">2026-11-30</span>电梯选层卡点完楼层就收起，电脑手机一样，按 F 也能收起；大屏卡关闭挪到右上角一颗叉；白卡底部光带换成浅暖米黄 #d1c5ab；卡片按钮点过不再留黑框；画框卡选中正文、悬停按钮不再上跳。</li>
             <li><span class="log-date">2026-11-29</span>汉堡、放映厅、留言、电梯、说明五张白卡底部也接上暖香槟色光带，图标居中，宽度随卡宽两侧渐隐。</li>
             <li><span class="log-date">2026-11-28</span>画框介绍卡底部多了一道暖香槟色的光，正中立着博物馆图标，两侧渐隐到看不见。</li>
             <li><span class="log-date">2026-11-28</span>汉堡菜单加「帮助」页签，按 Tab 先落这里；Ctrl+滚轮不放大网页；留言卡滑入滑出、宽 472、开卡时消息与聊天推到卡右；画框卡左移 150px、开合照留言卡、手机卡宽收进屏内。</li>
@@ -332,8 +342,6 @@
             <li><span class="log-date">2026-11-16</span>手机上可以用摇杆走动、滑动转视角，走近画框、电梯、机器人和放映厅时出现对应按钮；竖屏、转屏和准星对齐一并修好。</li>
             <li><span class="log-date">2026-11-09</span>全站换上新 LOGO，补齐搜索引擎元信息；延迟读数改成按大厅往返计算。</li>
             <li><span class="log-date">2026-10-26</span>数字艺术厅改成趣站放映厅：厅内加高、大屏放大、地面倒影与画面对齐；随后加上阶梯观影台，B 站外链播完自动接下一条；天棚有了射灯，可以走到座位坐下。</li>
-            <li><span class="log-date">2026-10-18</span>后台分成在线、来访、聊天、留言四栏；画框按原图完整放入；联机共用一台电梯；顶层加盖数字艺术厅，门帘隔开，北墙可贴 B 站和 YouTube 链接播放。</li>
-            <li><span class="log-date">2026-10-12</span>新访客先在远景里起名，再滑进广场；加载页改成全屏标题和进度。</li>
           </ul>
           </div>
           <div class="p-light" aria-hidden="true">
@@ -385,6 +393,7 @@
     </div>
   </div>
   <aside id="screen-gate" hidden aria-labelledby="screen-title">
+    <button id="screen-close" type="button" aria-label="关闭">×</button>
     <h2 id="screen-title">趣站放映厅</h2>
     <p id="screen-lead">点击播放即可观看趣站短视频！你也可以自己粘贴B站或Youtube视频链接！</p>
     <p id="screen-tap-hint">手机浏览器不让网页自己出声。视频加载后，点一下大屏幕上的播放按钮，片子就开演，声音也一起放开。</p>
@@ -412,7 +421,6 @@
       <button id="screen-add-btn" type="submit">添加到播放列表</button>
     </form>
     <p id="screen-error" hidden></p>
-    <button id="screen-close" type="button">关闭</button>
     <div class="p-light" aria-hidden="true">
       <i class="halo"></i><i class="glow"></i><i class="core"></i><i class="hot"></i>
       <span class="p-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 9.2 12 4.3l8.5 4.9"/><path d="M5.6 10.6v7M9.5 10.6v7M14.5 10.6v7M18.4 10.6v7"/><path d="M3 19.7h18"/></svg></span>

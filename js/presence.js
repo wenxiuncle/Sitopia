@@ -765,6 +765,9 @@ export function mountPresence(options) {
     pushChatter(msg, stamp, performance.now() - age);
   }
 
+  // 系统消息只记一笔（消息页里那行、左下角那条），**一律不点亮页签红点**（用户 m00001）：
+  // 自己进馆、别人进出、设置开关、改名、排序都是自己一头的事，不是「要回头看的消息」。
+  // 红点只由别人的发言点亮，见 appendLogged 里那句 markMessagesUnread()。
   function appendSys(text) {
     pushSysPeek(text);
     if (!sysLogEl) return;
@@ -774,7 +777,6 @@ export function mountPresence(options) {
     while (sysLogEl.children.length > 40) sysLogEl.lastChild.remove();
     if (messageListEl && messageListEl.scrollTop < 40) messageListEl.scrollTop = 0;
     paintFold(sysLogEl, sysFoldEl, sysFolded, "系统消息");
-    markMessagesUnread();
   }
 
   function onMessage(msg) {

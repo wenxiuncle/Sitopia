@@ -604,7 +604,10 @@ body.dark-sky #day button.on {
    签用 ::before 画，不改 pushSysPeek 的 textContent；不再用文字描边，
    12px 上描边会压掉笔画芯。 */
 #sys-peek li {
-  padding: 4px 9px 5px;
+  /* 上下内边距故意不等（合计仍是 9px，胶囊高度不变）：行盒里的中文字没有下伸部，
+     墨迹天然压在行盒中线上面约 1.5px（用户 m00354 说「你进入了展厅」偏高了）；
+     上多 1.5、下少 1.5 把整行文字压回中线。签见下面那条 `top: -1.5px` 反向挪回去。 */
+  padding: 5.5px 9px 3.5px;
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 6px;
   /* 同 #chatter li：不挂 blur，靠把深色底从 0.63 提到 0.72 找回对比，横向滑动才不掉帧。 */
@@ -627,11 +630,17 @@ body.dark-sky #day button.on {
   border-radius: 3px;
   background: #a8452f;
   color: #f8ecdf;
-  font-size: 9.5px;
+  /* 9.5px 挨着 12px 正文时笔画黏在一起（用户 m00059 说糊），10 是用户 m00277 定的手感：
+     比原来大半个级、又不至于让签抢眼。签高 17.5px，撑高整行约 0.4px。 */
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.14em;
   line-height: 1.5;
   vertical-align: middle;
+  /* 上面 li 为了让文字落回中线，把整行往下压了 1.5px；签要留在胶囊中线上，
+     就反向挪回同样的量（不改布局，只挪绘制位置）。用户 m00354 定：签不动、文字归中。 */
+  position: relative;
+  top: -1.5px;
   text-shadow: none;
 }
 
@@ -652,8 +661,10 @@ body.dark-sky #day button.on {
   width: var(--map-w);
   flex: 1 1 auto;
   min-height: 0;
+  --card-pad: 8px;
+  --card-pad-b: 61px;
   max-height: none;
-  padding: 8px 8px 61px;
+  padding: 8px var(--card-pad) var(--card-pad-b);
   overflow: hidden;
   background: var(--plate);
   border: 1px solid rgba(44, 41, 38, 0.12);
@@ -770,6 +781,10 @@ body.dark-sky #day button.on {
   border: 1px solid rgba(44, 41, 38, 0.1);
   box-shadow: 0 18px 50px rgba(44, 41, 38, 0.08);
   transition: right 0.32s ease, width 0.32s ease;
+  /* 卡片本来就因为 backdrop-filter 单独成层；再钉一条 will-change，是为了让它这块图层
+     常驻、不被反复新建——否则重绘时边界按整数像素重新取，内容看着会往上/下错半像素。
+     选中正文时正是这种重绘（用户 2026-11-30 报「选中正文卡片往上移一点」）。 */
+  will-change: transform;
 }
 
 /* 抽屉从右边展开时，画框卡跟地图一样让出菜单的宽度。 */
@@ -825,7 +840,9 @@ body:has(#corner.nav-open) #panel {
   cursor: pointer;
 }
 #panel-portal { background: #2c2926; color: #fffcf8; }
-#panel a:focus, #panel button:focus { outline: 1px solid #2c2926; outline-offset: 2px; }
+/* 焦点框只给键盘：`:focus` 鼠标点一下也成立，写它按钮点过就留一圈黑框；
+   `:focus-visible` 只在 Tab 过去时亮，鼠标点完不留印子。别改回 `:focus`。 */
+#panel a:focus-visible, #panel button:focus-visible { outline: 1px solid #2c2926; outline-offset: 2px; }
 
 /* 四边跟放映厅大屏卡 #screen-gate 同一条线：左 18、上 62（#corner 的 18 + 汉堡按钮 36 + 间距 8）、
    下 18（#corner 的 bottom）。62 就是 fitGate() 量到的 #dock 顶边；按钮在 3143 行是 36 高，别再按
@@ -1072,7 +1089,11 @@ body:has(#corner.nav-open) #panel {
   place-items: center;
   width: 30px;
   height: 30px;
-  padding: 0;
+  /* 四颗叉同一套：字体必须跟 body 走（原先落在按钮默认字体 Arial 上，叉比画框卡那颗宽
+     半像素，用户 m00675 要求统一）；下内边距 5.5px 是给 Segoe UI 的「×」做光学居中，
+     墨迹本来比圆心低 2.75px，顶回半个内边距正好，探针见 .backup/probe/closecenter*。 */
+  padding: 0 0 5.5px;
+  font-family: inherit;
   font-size: 21px;
   font-weight: 400;
   line-height: 1;
@@ -1084,7 +1105,8 @@ body:has(#corner.nav-open) #panel {
 }
 #guestbook #guestbook-close:hover { background: rgba(157, 64, 48, 0.1); color: var(--mu-ink); }
 #guestbook #guestbook-close:focus-visible { outline: 2px solid rgba(157, 64, 48, 0.45); outline-offset: 2px; }
-#guestbook button:focus, #guestbook textarea:focus { outline: 1px solid #2c2926; outline-offset: 2px; }
+/* 按钮同 #panel：只给键盘画框，点完不留黑圈；textarea 那圈由文件末尾统一收掉。 */
+#guestbook button:focus-visible, #guestbook textarea:focus { outline: 1px solid #2c2926; outline-offset: 2px; }
 #guestbook-tabs button:focus,
 #guestbook-tabs button:focus-visible { outline: none; }
 
@@ -2919,10 +2941,37 @@ body.touch-play #screen-tap-hint {
   color: #2c2926;
 }
 #screen-add-btn { padding: 9px 12px; }
-#screen-close { margin-top: 10px; width: 100%; }
-#screen-transport button:focus,
-#screen-add-btn:focus,
-#screen-close:focus,
+/* 右上角那颗 ×，位置和样式跟画框卡的 #panel-close 一模一样（用户 m00001「和画框卡片同款」）：
+   卡片本身 fixed，它就是定位框，所以绝对定位贴卡片右上 6px。带两个 id 是为了压过
+   #screen-gate button 那条 padding / 描边 / 圆角。原来卡底那个整宽的「关闭」按钮已删，
+   这里接手同一个 id，js/arthall.js 的 closeBtn 照旧按 id 绑，不用改。 */
+#screen-gate #screen-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  /* 同 #panel-close 那句：四颗叉同一套（字体 inherit + 下内边距 5.5px 做光学居中）。 */
+  padding: 0 0 5.5px;
+  font-size: 21px;
+  font-weight: 400;
+  line-height: 1;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  color: var(--mu-ink-soft);
+  cursor: pointer;
+}
+#screen-gate #screen-close:hover { background: rgba(157, 64, 48, 0.1); color: var(--mu-ink); }
+#screen-gate #screen-close:focus-visible { outline: 2px solid rgba(157, 64, 48, 0.45); outline-offset: 2px; }
+/* 标题那一行跟 × 同一高度，右边留出它的宽度，标题长了也不会钻到叉底下（同 #panel-hall）。 */
+#screen-title { padding-right: 26px; }
+/* 播放 / 添加按钮同 #panel：焦点框只给键盘（:focus-visible），点完不留黑圈；
+   三个 input 的圈由文件末尾统一收掉，这里原样留着。 */
+#screen-transport button:focus-visible,
+#screen-add-btn:focus-visible,
 #screen-url:focus,
 #screen-volume:focus,
 #screen-autonext-box:focus { outline: 1px solid #2c2926; outline-offset: 2px; }
@@ -3258,7 +3307,9 @@ body.dark-sky #fps { color: #fdf7ea; }
 #dock, #rail { overflow: visible; }
 
 .drawer-body {
-  padding: 18px 18px 61px;
+  --card-pad: 18px;
+  --card-pad-b: 61px;
+  padding: 18px var(--card-pad) var(--card-pad-b);
   border-radius: 16px;
   display: flex;
   flex-direction: column;
@@ -3637,31 +3688,42 @@ body.dark-sky #fps { color: #fdf7ea; }
 /* 画框介绍卡。底边留 61px，给底下那道光带让位——光带容器贴着卡底往上 16px、
    高 20px，图标顶在离卡底 45px 处，所以这 61px 里正好 16px 是按钮与图标之间的空
    （用户 m01050 定的死数；按钮到光带顶部约 25px）。手机档同为 61px，光带几何一样。
-   底色、描边、圆角、投影以 3930 那条「所有白卡只此一套」为准（0.92 白），这里不另写。 */
+   底色、描边、圆角、投影以 3930 那条「所有白卡只此一套」为准（0.92 白），这里不另写。
+
+   --card-pad / --card-pad-b 是这张卡的横向内边距与底内边距，上面的 padding 与下面
+   .p-light 的 left/right/bottom 共用同一对值：改内边距只改这两个数，光带自己跟着走，
+   不再各写一套死值（用户 m00001）。 */
 #panel {
-  padding: 26px 26px 61px;
+  --card-pad: 26px;
+  --card-pad-b: 61px;
+  padding: 26px var(--card-pad) var(--card-pad-b);
 }
 
-/* 画框卡底部一段暖香槟色的光：中间给图标留断口，两侧化进卡面。
-   色是「米金抬明度」第二档——色相 30°、饱和度 34%、明度 71%（取样亮度 216，卡底 249）。
-   想再淡就往上一档 #d7c2ad（L76，几乎只剩一道暖影）；想更实就往回走
-   #c6a88b（L66）/ #c09e7e（L62.4）。派生色只跟着色芯走：soft = 同色 α .54、
-   glow = 各通道 +（19,29,39）α .42、halo = +（9,15,19）α .20；alpha 别动。
-   汉堡、大屏、机器人、电梯、ESC 五张卡也共用这一组（用户 m00001）：几何一律照画框卡，
-   宽度靠两侧渐隐光线来调——每张卡在下面定自己的 --ph-inset（横向内边距 + 5px），
-   中间的博物馆图标始终 50% 居中、24px 不动，所以改宽只动两侧，不碰图标。 */
+/* 画框卡底部一段浅暖米黄的光：中间给图标留断口，两侧化进卡面。
+   色芯 #d1c5ab（用户 m00404 指定，离屏实测渲染 #d5cab1、与指定值差 9）：色相 41°、
+   饱和度 26%、明度 75%，比上一版 #e4d3c3 暗一档、偏黄绿，在白卡上是一条清楚的暖米线。
+   想再淡就往 #ded4be（L81）走，想更实就往 #c3b698（L68）走。
+   派生色一律从色芯往深走：这版色芯中等明度，抬亮的 glow 会跟 0.92 白卡糊在一起
+   （实测抬亮 / 压深只差 2 级，压深更稳）——soft = 同色 α .70、glow = 色芯 −（6,6,6）
+   α .50、halo = 色芯 −（14,17,20）α .24；hot 是 1px 暖白亮芯（α .26），只当丝光，
+   再亮会把 2px 线洗白。
+   汉堡、大屏、机器人、电梯、ESC 五张卡也共用这一组（用户 m00001）。
+   几何不再逐卡写死、也不用百分比：left/right 取卡片自己的横向内边距 --card-pad，
+   bottom 取底内边距 --card-pad-b 减 45px（45 = 原底距 16 + 带高 20 + 图标上探 9），
+   于是光带两端与底边永远跟卡片内容对齐；中间的博物馆图标始终 50% 居中、24px 不动，
+   所以改内边距只动两侧留白，不碰图标。 */
 .p-light {
   position: absolute;
-  left: var(--ph-inset, 7%);
-  right: var(--ph-inset, 7%);
-  bottom: 16px;
+  left: var(--card-pad, 26px);
+  right: var(--card-pad, 26px);
+  bottom: calc(var(--card-pad-b, 61px) - 45px);
   height: 20px;
   pointer-events: none;
-  --ph-core: #ceb59c;
-  --ph-hot: rgba(255, 249, 240, 0.88);
-  --ph-soft: rgba(206, 181, 156, 0.54);
-  --ph-glow: rgba(225, 210, 195, 0.42);
-  --ph-halo: rgba(215, 196, 175, 0.2);
+  --ph-core: #d1c5ab;
+  --ph-hot: rgba(255, 250, 242, 0.26);
+  --ph-soft: rgba(209, 197, 171, 0.70);
+  --ph-glow: rgba(203, 191, 165, 0.50);
+  --ph-halo: rgba(195, 180, 151, 0.24);
 }
 
 .p-light i { position: absolute; left: 0; right: 0; display: block; }
@@ -3714,13 +3776,7 @@ body.dark-sky #fps { color: #fdf7ea; }
 
 .p-light svg { width: 16px; height: 16px; }
 
-/* 光带宽度：按各卡横向内边距 + 5px 收，跟画框卡（26px 内边距、7% 约 31px）同一个口径。
-   只改两侧光线起点，图标仍是 50% 居中那枚，不跟着移动或缩放。 */
-.drawer-body .p-light { --ph-inset: 23px; }
-#screen-gate .p-light { --ph-inset: 23px; }
-#guestbook .p-light { --ph-inset: 25px; }
-#lift-pad .p-light { --ph-inset: 13px; }
-#boot .p-light { --ph-inset: 27px; }
+/* 光带两侧留白现在由各卡自己的 --card-pad 决定（见上面 .p-light），这里不再逐卡列死值。 */
 
 #panel-hall {
   font-size: 11px;
@@ -3760,7 +3816,11 @@ body.dark-sky #fps { color: #fdf7ea; }
   box-shadow: 0 10px 20px rgba(126, 48, 34, 0.24);
 }
 
-#panel #panel-portal:hover { filter: brightness(1.06); background: linear-gradient(178deg, #ac4a35, #8f3626 88%); }
+/* 悬停提亮用配色，不用 filter：这颗按钮的底边压在半个像素上（fixed 卡 + translate -50%），
+   filter 会让浏览器在悬停的一刻为它单独建一层合成层、按整数像素重新取边界，
+   表现出来就是「鼠标一进来跳（上）一下，移开后回不到原位」。下面两个色值就是
+   原来 brightness(1.06) 提亮后的等价色，眼睛看到的明暗不变。 */
+#panel #panel-portal:hover { background: linear-gradient(178deg, #b64e38, #983928 88%); }
 
 /* 右上角那颗 ×。卡片本身 fixed，它就是定位框，所以绝对定位贴在卡片右上 6px；
    带的两个 id 是为了压过上面 #panel a / #panel button 的 padding 和描边。 */
@@ -3772,7 +3832,11 @@ body.dark-sky #fps { color: #fdf7ea; }
   place-items: center;
   width: 30px;
   height: 30px;
-  padding: 0;
+  /* 下内边距 5.5px 是给「×」做光学居中：这个字的墨迹压在数学轴上，21px 的 Segoe UI
+     下比圆压低 2.75px（探针实测 .backup/probe/closecenter*），把行盒往上顶半个内边距
+     正好补回来。四颗关闭叉（画框卡 / 留言卡 / 大屏卡 / 欢迎卡）逐字同参、字体一律
+     `inherit`，改一处就得四处一起改。 */
+  padding: 0 0 5.5px;
   font-size: 21px;
   font-weight: 400;
   line-height: 1;
@@ -3791,8 +3855,10 @@ body.dark-sky #fps { color: #fdf7ea; }
 
 /* 欢迎卡。 */
 #boot {
+  --card-pad: 22px;
+  --card-pad-b: 61px;
   width: min(460px, calc(100% - 32px));
-  padding: 20px 22px 61px;
+  padding: 20px var(--card-pad) var(--card-pad-b);
   background: rgba(250, 243, 230, 0.95);
   border: 1px solid var(--mu-line);
   border-radius: 18px;
@@ -3811,9 +3877,39 @@ body.dark-sky #fps { color: #fdf7ea; }
 #boot p.boot-sub { font-size: 12px; letter-spacing: 0.16em; color: var(--mu-brick); }
 #boot p, #legend { font-size: 12.8px; line-height: 1.78; color: var(--mu-ink-soft); }
 
+/* 右上角一颗 ×，点它就把这张卡收起来（用户 m00001「欢迎卡片右角加一下叉」）。参数跟
+   #panel-close / #screen-close / #guestbook-close 那三处一模一样：30px 圆、右上 6px、
+   21px 字、字体 `inherit`、下内边距 5.5px（光学居中，见 #panel-close 那条注释）；
+   两个 id 同样是为了压过别的 button 规则。#boot 本身由 #lower #boot 定成 fixed，
+   就是这颗叉的定位框，所以绝对定位贴得住。 */
+#boot #boot-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0 0 5.5px;
+  font-family: inherit;
+  font-size: 21px;
+  font-weight: 400;
+  line-height: 1;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  color: var(--mu-ink-soft);
+  cursor: pointer;
+}
+
+#boot #boot-close:hover { background: rgba(157, 64, 48, 0.1); color: var(--mu-ink); }
+#boot #boot-close:focus-visible { outline: 2px solid rgba(157, 64, 48, 0.45); outline-offset: 2px; }
+
 /* 留言板。 */
 #guestbook {
-  padding: 16px 20px 61px;
+  --card-pad: 20px;
+  --card-pad-b: 61px;
+  padding: 16px var(--card-pad) var(--card-pad-b);
   background: rgba(250, 243, 230, 0.96);
   border: 1px solid var(--mu-line);
   border-radius: 18px;
@@ -3855,7 +3951,9 @@ body.dark-sky #fps { color: #fdf7ea; }
 
 /* 放映厅设置卡。 */
 #screen-gate {
-  padding: 18px 18px 61px;
+  --card-pad: 18px;
+  --card-pad-b: 61px;
+  padding: 18px var(--card-pad) var(--card-pad-b);
   background: rgba(250, 243, 230, 0.96);
   border: 1px solid var(--mu-line);
   border-radius: 16px;
@@ -3982,15 +4080,12 @@ body.dark-sky #tab-hint, body.dark-sky #seat-hint { color: var(--mu-ink); text-s
     left: calc(env(safe-area-inset-left, 0px) + 12px);
     height: 36px;
   }
-  #panel { padding: 22px 20px 61px; border-radius: 16px; }
-  #boot { padding: 16px 18px 61px; border-radius: 16px; }
+  #panel { --card-pad: 20px; --card-pad-b: 61px; padding: 22px var(--card-pad) var(--card-pad-b); border-radius: 16px; }
+  #boot { --card-pad: 18px; --card-pad-b: 61px; padding: 16px var(--card-pad) var(--card-pad-b); border-radius: 16px; }
   #boot h2 { font-size: 19px; }
-  #guestbook { padding: 14px 16px 61px; border-radius: 16px; }
-  .drawer-body { padding: 14px 14px 61px; }
-  /* 手机档内边距收窄，光带两侧跟着内收同样的口径（横向内边距 + 5px）。 */
-  #boot .p-light { --ph-inset: 23px; }
-  #guestbook .p-light { --ph-inset: 21px; }
-  .drawer-body .p-light { --ph-inset: 19px; }
+  #guestbook { --card-pad: 16px; --card-pad-b: 61px; padding: 14px var(--card-pad) var(--card-pad-b); border-radius: 16px; }
+  .drawer-body { --card-pad: 14px; --card-pad-b: 61px; padding: 14px var(--card-pad) var(--card-pad-b); }
+  /* 手机档内边距收窄，光带两侧跟着同一对 --card-pad 内收，不用另写覆盖。 */
   /* 手机上卡片右内边距是 14px，跟着改，滑块照样离描边 6px。 */
   .drawer-main,
   .drawer-foot { margin-right: -8px; padding-right: 8px; }
@@ -4024,4 +4119,49 @@ body.dark-sky #tab-hint, body.dark-sky #seat-hint { color: var(--mu-ink); text-s
 #screen-gate input:focus,
 #screen-gate input:focus-visible {
   outline: none;
+}
+
+/* ── 画质档位（设置里「画质」那一排）────────────────────────────
+   四档单选沿用「展厅趣站排序」的样式；低/中档的减负只在自己的类名
+   （html.q-mid / html.q-low）下生效，高档 html.q-high 不受任何影响。 */
+#quality-switch {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 2px 0 4px;
+}
+#quality-switch label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  color: #3d3935;
+  cursor: pointer;
+}
+#quality-switch input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--mu-brick);
+}
+#quality-switch input:focus-visible { outline: 1px solid #2c2926; outline-offset: 2px; }
+
+/* 低/中档：开卡阅读时画面被白卡盖住，3D 已经降到 30 帧，
+   全屏 backdrop-filter 再叠一层模糊只会让低配机更吃力，直接关掉。
+   高档不写这条，模糊保持原样。 */
+html.q-mid body.reading #panel,
+html.q-mid body.reading #guestbook,
+html.q-mid body.reading #boot,
+html.q-mid body.reading #screen-gate,
+html.q-mid body.reading #drawer,
+html.q-low body.reading #panel,
+html.q-low body.reading #guestbook,
+html.q-low body.reading #boot,
+html.q-low body.reading #screen-gate,
+html.q-low body.reading #drawer {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }

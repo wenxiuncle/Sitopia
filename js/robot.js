@@ -23,10 +23,16 @@ function createScreen() {
   let text = DEFAULT_SIGN;
   let speed = DEFAULT_SIGN_SPEED;
   let parked = false;
+  // 低/中画质把胸牌重绘限到 8–10 次/秒（每帧重绘要上传 576 KB 纹理）。
+  // 高档是 0，保持每帧重绘。
+  let lastPaint = -1e9;
   // 屏幕网格会绕 Y 转 180° 朝向馆门。转过之后字已经是正的，再镜像就会反着读。
   // 字从右往左滚。边框画在裁切外面，不跟着走。速度 0 时只画一次，停在屏幕中间。
   function paint(now) {
     if (speed === 0 && parked) return;
+    const every = Number(globalThis.__sitopiaRobotMs) || 0;
+    if (every > 0 && now - lastPaint < every - 1) return;
+    lastPaint = now;
     ctx.fillStyle = "#1a2744";
     ctx.fillRect(0, 0, 512, 288);
     ctx.strokeStyle = "#3ad4e6";
