@@ -238,6 +238,11 @@ let artCurtain = null;
 // 但算横向距离时不能写死 0：万一以后整进给挪了位置，这里跟着 object 走。
 let artCurtainX = 0;
 const artCurtainAt = new THREE.Vector3();
+// 门帘的开合进度（0 关、1 全开）。2026-12-01 用户要求：走进范围就按固定时长
+// 一次开到底、停在开位，等离开范围才合上，不再拿「离得多近」当开度。
+let curtainPhase = 0;
+let curtainWanted = false;
+let curtainOpening = false;
 let screenHover = false;
 let seatHover = false;
 let artSeatAim = -1;
@@ -2703,6 +2708,23 @@ function syncLiftHint() {
   liftHint.hidden = false;
 }
 
+// 准星外边那圈彩环跟着瞄准的东西变色（颜色写在 museum.css）。
+// 只看现成的悬停状态，不另算一次射线；电梯没有实体投靶，提示亮着就算「能操作电梯」。
+function syncAimTarget() {
+  if (!crosshair) return;
+  let kind = "";
+  if (seatHover) kind = "seat";
+  else if (screenHover) kind = "screen";
+  else if (hoverRobot) kind = "robot";
+  else if (hoverIndex >= 0) kind = "frame";
+  else if (!fly.on && liftHint && !liftHint.hidden) kind = "lift";
+  if (kind) {
+    if (crosshair.dataset.aim !== kind) crosshair.dataset.aim = kind;
+  } else if (crosshair.dataset.aim) {
+    delete crosshair.dataset.aim;
+  }
+}
+
 function poseSelf(pulled) {
   if (!selfVisitor) return;
   selfVisitor.group.visible = pulled.dist > 0.9;
@@ -3624,21 +3646,59 @@ function onTouchAction(id) {
   if (id === "screen" && artHall && seatRide.mode === "seated") artHall.open();
 }
 
-// 门帘自动开合：离门洞 4.6 米开始开，1.4 米全开。开和关是同一条距离曲线，
-// 关的时候没有单独的动画——站在门边就是开着，走远就照原样合上。
+// 门帘自动开合：走进门洞 4.6 米内就触发，帘子按固定时长一次收到开位，然后停在开位；
+// 等走出去（多留 0.4 米余量，免得站在边界上抖）才照同一条曲线合上。
+// 开帘这一程一旦启动就走满：半路退出去也先把帘子开完，再从开位合上，不会停在半开。
 // 距离按「到门洞那一截」算，不是到帘子中心：从门厅侧面那条道走过去（离门八米、
 // 横着一大截），帘子不会自己裂开一条缝。
-const CURTAIN_OPEN_FAR = 4.6;
-const CURTAIN_OPEN_NEAR = 1.4;
-function curtainOpenAt(x, z, y) {
+const CURTAIN_OPEN_RANGE = 4.6;
+const CURTAIN_LEAVE_RANGE = 5;
+const CURTAIN_OPEN_SEC = 0.7;
+function curtainDistanceAt(x, z, y) {
   const spot = built && built.art && built.art.curtain;
-  if (!spot) return 0;
+  if (!spot) return Infinity;
   // 只认放映厅那一层：别的层站在同样的 x/z 上，帘子不动。
-  if (Math.abs(y - (spot.y0 + 0.12)) > 2.2) return 0;
+  if (Math.abs(y - (spot.y0 + 0.12)) > 2.2) return Infinity;
   const across = Math.max(0, Math.abs(x - artCurtainX) - DOOR);
-  const d = Math.hypot(across, z - spot.z);
-  const k = Math.min(1, Math.max(0, (CURTAIN_OPEN_FAR - d) / (CURTAIN_OPEN_FAR - CURTAIN_OPEN_NEAR)));
-  return k * k * (3 - 2 * k);
+  return Math.hypot(across, z - spot.z);
+}
+
+// 联机时别人的位置也要让帘子让开：跟自动门 `floorDoorWanted` 一个规矩——
+// 谁离门洞最近就用谁那一份。别人的位置在 crowd 里已经做过插值（`js/avatar.js`
+// 的 `update`），所以看着是溜过去的，不是一跳一跳。
+function curtainDistanceNow() {
+  let d = curtainDistanceAt(px, pz, py);
+  if (presence) {
+    const people = presence.others();
+    for (let i = 0; i < people.length; i += 1) {
+      const person = people[i];
+      const one = curtainDistanceAt(person.x, person.z, person.y || 0);
+      if (one < d) d = one;
+    }
+  }
+  return d;
+}
+
+function stepCurtain(dt) {
+  const state = artCurtain && artCurtain.userData.open;
+  if (!state) return;
+  const d = curtainDistanceNow();
+  if (d <= CURTAIN_OPEN_RANGE) {
+    curtainWanted = true;
+    curtainOpening = true;
+  } else if (d > CURTAIN_LEAVE_RANGE) {
+    curtainWanted = false;
+  }
+  const step = dt / CURTAIN_OPEN_SEC;
+  if (curtainOpening) {
+    curtainPhase = Math.min(1, curtainPhase + step);
+    if (curtainPhase >= 1) curtainOpening = false;
+  } else if (!curtainWanted) {
+    curtainPhase = Math.max(0, curtainPhase - step);
+  }
+  // 取这一程的起止两端缓动：t=0 和 t=1 两处斜率为 0，开合不会一顿一顿。
+  const t = curtainPhase;
+  state.uniforms.uCurtainOpen.value = t * t * (3 - 2 * t);
 }
 
 function step(dt, now) {
@@ -3653,21 +3713,7 @@ function step(dt, now) {
     else if (doorOpen[f] > 0.9992) doorOpen[f] = 1;
   }
   if (doors) doors.update(doorOpen);
-  if (artCurtain && artCurtain.userData.open) {
-    // 联机时别人的位置也要让帘子让开：跟自动门 `floorDoorWanted` 一个规矩——
-    // 自己不开就看一圈别人，谁离门洞最近就用谁那一份。别人的位置在 crowd 里
-    // 已经做过插值（`js/avatar.js` 的 `update`），所以看着是溜过去的，不是一跳一跳。
-    let open = curtainOpenAt(px, pz, py);
-    if (open < 1 && presence) {
-      const people = presence.others();
-      for (let i = 0; i < people.length; i += 1) {
-        const person = people[i];
-        const one = curtainOpenAt(person.x, person.z, person.y || 0);
-        if (one > open) open = one;
-      }
-    }
-    artCurtain.userData.open.uniforms.uCurtainOpen.value = open;
-  }
+  if (artCurtain && artCurtain.userData.open) stepCurtain(dt);
   if (lift) {
     if (liftShared) lift.present(now);
     else {
@@ -3774,6 +3820,7 @@ function step(dt, now) {
   updatePlace();
   syncLiftHud();
   syncLiftHint();
+  syncAimTarget();
   trackPictures();
   updateReception(dt, now);
   if (presence) {
