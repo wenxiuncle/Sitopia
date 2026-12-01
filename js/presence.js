@@ -164,6 +164,8 @@ export function mountPresence(options) {
   const chatBar = document.getElementById("chat-bar");
   const chatInput = document.getElementById("chat-input");
   const nameGate = document.getElementById("name-gate");
+  // 开始页主按钮一分为二，右边这枚直接送人去顶层放映厅。
+  const gateDirect = document.getElementById("gate-direct");
   const kickGate = document.getElementById("kick-gate");
   const kickUntilEl = document.getElementById("kick-until");
   const kickBack = document.getElementById("kick-back");
@@ -1119,6 +1121,8 @@ export function mountPresence(options) {
   }
 
   let gateLeaving = false;
+  // 这一次关卡是「进入博物馆」还是「直达放映厅」，museum.js 照这个决定往哪儿飞。
+  let gateMode = "enter";
 
   function showNameGate() {
     syncNameInputs(myName);
@@ -1128,7 +1132,7 @@ export function mountPresence(options) {
   }
 
   function afterName(wasGate, changed) {
-    if (wasGate && onGate) onGate(false);
+    if (wasGate && onGate) onGate(false, gateMode);
     if (solo) {
       online.textContent = stillKicked() ? "已请出" : "单人";
       startBeat();
@@ -1167,7 +1171,7 @@ export function mountPresence(options) {
     });
   }
 
-  function commitName(raw) {
+  function commitName(raw, mode) {
     if (composing || gateLeaving) return;
     const name = String(raw || "").trim().slice(0, 12);
     if (!name) {
@@ -1186,6 +1190,7 @@ export function mountPresence(options) {
       if (name !== before && !(linked && !solo)) appendSys("昵称已改为「" + name + "」");
       return;
     }
+    gateMode = mode === "direct" ? "direct" : "enter";
     gateLeaving = true;
     dismissNameGate(() => {
       gateLeaving = false;
@@ -1562,6 +1567,13 @@ export function mountPresence(options) {
     event.preventDefault();
     commitName(nameInput.value);
   });
+  // 「直达放映厅」不走表单：起名、挡名字的检查都一样，只是送进去以后飞去顶层。
+  if (gateDirect) {
+    gateDirect.addEventListener("click", (event) => {
+      event.preventDefault();
+      commitName(nameInput.value, "direct");
+    });
+  }
   nameForm.addEventListener("submit", (event) => {
     event.preventDefault();
     commitName(navName.value);

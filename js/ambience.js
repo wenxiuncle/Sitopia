@@ -16,6 +16,8 @@ function cachedImpulse(rate) {
 }
 
 const MUSIC_KEY = "quzhan-museum-music";
+// 钢琴音量：没存过就跟后台走，用户拖过一次之后以本机为准。存的是 0 到 100 的整数。
+const VOLUME_KEY = "quzhan-museum-volume";
 // 房间音量是 0 到 100，100 乘上 LEVEL，和原来一样响。没收到房间的数字时按 100。
 const LEVEL = 0.31;
 const DRY = 0.62;
@@ -186,6 +188,7 @@ export function bakeLoop(channels, fade) {
 
 export function createAmbience() {
   const box = document.getElementById("music-on");
+  const slider = document.getElementById("piano-volume");
   let enabled = true;
   try {
     enabled = localStorage.getItem(MUSIC_KEY) !== "0";
@@ -208,6 +211,20 @@ export function createAmbience() {
   let playlist = SCORE;
   let playlistKey = "";
   let volumePct = 100;
+  // 本机存过音量就以本机为准；没存过才让后台的 view.volume 往下同步。
+  let volumeLocal = false;
+  try {
+    const savedVolume = localStorage.getItem(VOLUME_KEY);
+    if (savedVolume !== null) {
+      const saved = Number(savedVolume);
+      if (Number.isInteger(saved) && saved >= 0 && saved <= 100) {
+        volumePct = saved;
+        volumeLocal = true;
+      }
+    }
+  } catch {
+    /* 隐私模式下读不到，照旧跟后台。 */
+  }
   let duckAmt = 1;
   let hushAt = 0;
   const audio = new Audio();
@@ -222,6 +239,36 @@ export function createAmbience() {
     } catch {
       /* 记不住就按这一次的开关。 */
     }
+  }
+
+  function rememberVolume() {
+    try {
+      localStorage.setItem(VOLUME_KEY, String(volumePct));
+    } catch {
+      /* 记不住就只影响这次。 */
+    }
+  }
+
+  function syncSlider() {
+    if (!slider) return;
+    const next = String(Math.round(volumePct));
+    if (slider.value !== next) slider.value = next;
+  }
+
+  function setVolume(value) {
+    const next = Math.round(Number(value));
+    if (!Number.isFinite(next)) return;
+    volumePct = Math.min(100, Math.max(0, next));
+    volumeLocal = true;
+    rememberVolume();
+    applied = -1;
+    applyGain();
+    syncSlider();
+  }
+
+  if (slider) {
+    slider.value = String(volumePct);
+    slider.addEventListener("input", () => setVolume(slider.value));
   }
 
   function target() {
@@ -514,11 +561,12 @@ export function createAmbience() {
         }
       }
       const level = Math.round(Number(view.volume));
-      if (Number.isInteger(level) && level >= 0 && level <= 100 && level !== volumePct) {
+      if (!volumeLocal && Number.isInteger(level) && level >= 0 && level <= 100 && level !== volumePct) {
         volumePct = level;
         applied = -1;
         applyGain();
       }
+      syncSlider();
       lastView = {
         pos: Number(view.pos) || 0,
         playing: view.playing === true,

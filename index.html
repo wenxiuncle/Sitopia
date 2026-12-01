@@ -166,11 +166,16 @@
           </svg>
         </button>
       </div>
-      <button class="gate-enter" type="submit">
-        <span class="gate-enter-main">进入博物馆</span>
-        <span class="gate-enter-sub">免费 · 不用注册 · 手机也能进</span>
-        <svg class="gate-chev" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg>
-      </button>
+      <div class="gate-enter-row">
+        <button class="gate-enter" type="submit">
+          <span class="gate-enter-main">进入博物馆</span>
+          <span class="gate-enter-sub">免费 ∙ 免注册 ∙ 无需下载</span>
+        </button>
+        <button class="gate-enter gate-direct" type="button" id="gate-direct">
+          <span class="gate-enter-main">直达放映厅</span>
+          <span class="gate-enter-sub">沉浸体验 ∙ 赛博电影院</span>
+        </button>
+      </div>
       <div class="gate-cards">
         <button class="gate-card" type="button" id="gate-notice" aria-haspopup="dialog" aria-controls="notice">
           <svg class="gate-card-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
@@ -257,10 +262,6 @@
               <input id="map-visible" type="checkbox">
               显示地图
             </label>
-            <label id="music-switch">
-              <input id="music-on" type="checkbox" checked>
-              声音
-            </label>
             <label id="solo-switch">
               <input id="solo-mode" type="checkbox">
               单人模式
@@ -272,6 +273,17 @@
             <label><input type="radio" name="quality" value="high">高</label>
             <label><input type="radio" name="quality" value="mid">中</label>
             <label><input type="radio" name="quality" value="low">低</label>
+          </div>
+          <p class="drawer-label" id="sound-label">声音</p>
+          <div id="drawer-sound">
+            <label id="music-switch">
+              <input id="music-on" type="checkbox" checked>
+              音效
+            </label>
+            <div id="piano-volume-row">
+              <label for="piano-volume">钢琴音量</label>
+              <input id="piano-volume" type="range" min="0" max="100" step="1" value="100" aria-label="钢琴音量">
+            </div>
           </div>
           <p class="drawer-label" id="day-label">时辰</p>
           <nav id="day" aria-labelledby="day-label"></nav>
@@ -327,6 +339,10 @@
           <p id="music-credit">6首钢琴曲来自公有领域，风声、鸟叫、脚步和电梯是现场合成的。</p>
           <p class="menu-head">更新日志</p>
           <ul id="changelog">
+            <li><span class="log-date">2026-12-01</span>放映厅门口那道红门帘会自己开了：走近门洞时从中间收成一张拱门，帘头不动，走开就照原样合上；联机时别人走到门口，你这边也会看见它让开。</li>
+            <li><span class="log-date">2026-12-01</span>设置里「画质」标题换成时辰同款砖红细线；画质下新增「声音」标题和钢琴音量滑杆，音效开关移到标题下，滑杆默认跟后台、拖过之后本机记住。</li>
+            <li><span class="log-date">2026-12-01</span>「直达放映厅」那段飞行压低高度，改成先升起来再顺着圆弧转到自动门上方，沿门轴线飞进去；开始页按钮小字、「你的昵称」等几处字号放大一档；右按钮那行小字改成「沉浸体验 ∙ 赛博电影院」。</li>
+            <li><span class="log-date">2026-12-01</span>开始页的「进入博物馆」拆成两枚：右边新加「直达放映厅」，点它从眼前远景直飞 15 层，掠过观景台穿过自动门，落在门与柱子中间；左边进门和原来一样。</li>
             <li><span class="log-date">2026-12-01</span>设置里加「画质」四档（自动/高/中/低）。低配选「低」：0.75 倍渲染、关抗锯齿、少开光束；高画质和原来一样，换档会重新进馆。</li>
             <li><span class="log-date">2026-11-30</span>电梯选层卡点完楼层就收起，电脑手机一样，按 F 也能收起；大屏卡关闭挪到右上角一颗叉；白卡底部光带换成浅暖米黄 #d1c5ab；卡片按钮点过不再留黑框；画框卡选中正文、悬停按钮不再上跳。</li>
             <li><span class="log-date">2026-11-29</span>汉堡、放映厅、留言、电梯、说明五张白卡底部也接上暖香槟色光带，图标居中，宽度随卡宽两侧渐隐。</li>
@@ -339,9 +355,6 @@
             <li><span class="log-date">2026-11-23</span>手机放映厅的画面压在幕布上；菜单分成两页；放映间的卷盘换成镂空胶片盘、光束更细，放 YouTube 时字幕默认关掉，墙根脚灯不再糊到墙脚。</li>
             <li><span class="log-date">2026-11-21</span>开始页重做成左侧渐变展签，进馆后卡片统一成半透明白卡；放映厅加盖二楼放映间，一束光从投光口打到幕布；宽窗口的横向视角封顶在 16:9。</li>
             <li><span class="log-date">2026-11-20</span>B 站外链带上完整控件，改由本地服务代问单段视频；YouTube 收掉多余控件条；关掉页面再回来，从上次站的位置出生。</li>
-            <li><span class="log-date">2026-11-16</span>手机上可以用摇杆走动、滑动转视角，走近画框、电梯、机器人和放映厅时出现对应按钮；竖屏、转屏和准星对齐一并修好。</li>
-            <li><span class="log-date">2026-11-09</span>全站换上新 LOGO，补齐搜索引擎元信息；延迟读数改成按大厅往返计算。</li>
-            <li><span class="log-date">2026-10-26</span>数字艺术厅改成趣站放映厅：厅内加高、大屏放大、地面倒影与画面对齐；随后加上阶梯观影台，B 站外链播完自动接下一条；天棚有了射灯，可以走到座位坐下。</li>
           </ul>
           </div>
           <div class="p-light" aria-hidden="true">

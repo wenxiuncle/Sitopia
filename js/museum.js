@@ -228,6 +228,12 @@ let liftPassenger = false;
 let ambience = null;
 let artHall = null;
 let artSky = null;
+// 放映厅门帘的开合状态，建厅时从 meshes 那边接过来。
+let artCurtain = null;
+// 门帘那一截的横向中心（世界坐标）。layout 里帘子是照 door 中线建的，
+// 但算横向距离时不能写死 0：万一以后整进给挪了位置，这里跟着 object 走。
+let artCurtainX = 0;
+const artCurtainAt = new THREE.Vector3();
 let screenHover = false;
 let seatHover = false;
 let artSeatAim = -1;
@@ -441,6 +447,31 @@ const arrivalFromPos = new THREE.Vector3();
 const arrivalToPos = new THREE.Vector3();
 const arrivalFromQuat = new THREE.Quaternion();
 const arrivalToQuat = new THREE.Quaternion();
+
+// 「直达放映厅」那一段。路线是眼前这一帧远景到顶层落点的一条曲线：
+// 先升到 15 层的高度，再顺着一段圆弧转到自动门轴线上，沿轴线穿过门，落在自动门和门厅柱子中间。
+// 时间轴和上面那次滑行共用 arrivalStamp / arrivalNow，中途不换画法。
+const DIRECT_MS = 5000;
+// 最高点只比门里眼睛那层高这么点（上一版高出 16 米，镜头顶上就是云）。
+const DIRECT_RISE = 3.8;
+// 转弯的圆弧半径：半径越小拐得越急，72 米是「看得出在转、又不晃人」的那一档。
+const DIRECT_TURN_R = 72;
+// 圆弧落回开口轴线的地方（观景台栏杆外一点）。
+const DIRECT_GATE_Z = 12;
+let gateDirect = false;
+let directSpot = null;
+let directCurve = null;
+let directDoorAt = 0;
+const directFromPos = new THREE.Vector3();
+const directLookFrom = new THREE.Vector3();
+const directLookDoor = new THREE.Vector3();
+const directLookIn = new THREE.Vector3();
+const directLook = new THREE.Vector3();
+const directPos = new THREE.Vector3();
+const directDir = new THREE.Vector3();
+const directQuat = new THREE.Quaternion();
+const directMat = new THREE.Matrix4();
+const DIRECT_UP = new THREE.Vector3(0, 1, 0);
 
 // 这些刻度是这一段真正做完时的位置。条跟着刻度走，不再在半路停住再跳到头。
 // 外立面一出来就开始画，进度条盖在楼上。画框不占这条。
@@ -3586,6 +3617,23 @@ function onTouchAction(id) {
   if (id === "screen" && artHall && seatRide.mode === "seated") artHall.open();
 }
 
+// 门帘自动开合：离门洞 4.6 米开始开，1.4 米全开。开和关是同一条距离曲线，
+// 关的时候没有单独的动画——站在门边就是开着，走远就照原样合上。
+// 距离按「到门洞那一截」算，不是到帘子中心：从门厅侧面那条道走过去（离门八米、
+// 横着一大截），帘子不会自己裂开一条缝。
+const CURTAIN_OPEN_FAR = 4.6;
+const CURTAIN_OPEN_NEAR = 1.4;
+function curtainOpenAt(x, z, y) {
+  const spot = built && built.art && built.art.curtain;
+  if (!spot) return 0;
+  // 只认放映厅那一层：别的层站在同样的 x/z 上，帘子不动。
+  if (Math.abs(y - (spot.y0 + 0.12)) > 2.2) return 0;
+  const across = Math.max(0, Math.abs(x - artCurtainX) - DOOR);
+  const d = Math.hypot(across, z - spot.z);
+  const k = Math.min(1, Math.max(0, (CURTAIN_OPEN_FAR - d) / (CURTAIN_OPEN_FAR - CURTAIN_OPEN_NEAR)));
+  return k * k * (3 - 2 * k);
+}
+
 function step(dt, now) {
   if (flyBoot && built && hallReady && beginFly()) flyBoot = false;
   for (let f = 0; f < built.floors; f++) {
@@ -3598,6 +3646,21 @@ function step(dt, now) {
     else if (doorOpen[f] > 0.9992) doorOpen[f] = 1;
   }
   if (doors) doors.update(doorOpen);
+  if (artCurtain && artCurtain.userData.open) {
+    // 联机时别人的位置也要让帘子让开：跟自动门 `floorDoorWanted` 一个规矩——
+    // 自己不开就看一圈别人，谁离门洞最近就用谁那一份。别人的位置在 crowd 里
+    // 已经做过插值（`js/avatar.js` 的 `update`），所以看着是溜过去的，不是一跳一跳。
+    let open = curtainOpenAt(px, pz, py);
+    if (open < 1 && presence) {
+      const people = presence.others();
+      for (let i = 0; i < people.length; i += 1) {
+        const person = people[i];
+        const one = curtainOpenAt(person.x, person.z, person.y || 0);
+        if (one > open) open = one;
+      }
+    }
+    artCurtain.userData.open.uniforms.uCurtainOpen.value = open;
+  }
   if (lift) {
     if (liftShared) lift.present(now);
     else {
@@ -4501,6 +4564,19 @@ function easeOutArrive(u) {
   return 1 - inv * inv;
 }
 
+// 「直达放映厅」那一路的速度曲线：两头各用 22% 的时间加减速，中间匀速，不冲。
+// 匀速段速度取 1/(1-a)，三段面积加起来正好是 1，所以终点仍是 u=1。
+const EASE_FLY_EDGE = 0.22;
+function easeFly(u) {
+  const t = u < 0 ? 0 : u > 1 ? 1 : u;
+  const a = EASE_FLY_EDGE;
+  const v = 1 / (1 - a);
+  if (t < a) return (v * t * t) / (2 * a);
+  if (t <= 1 - a) return (v * a) / 2 + v * (t - a);
+  const left = 1 - t;
+  return 1 - (v * left * left) / (2 * a);
+}
+
 function advanceArrival(t) {
   if (!arrivalStamp) {
     arrivalStamp = t;
@@ -5275,6 +5351,11 @@ async function buildScene(data, arrange) {
     });
     hold(artRig.root);
     artSky = artRig.sky;
+    artCurtain = artRig.curtain || null;
+    if (artCurtain) {
+      artCurtain.updateWorldMatrix(true, false);
+      artCurtainX = artCurtain.getWorldPosition(artCurtainAt).x;
+    }
     const artScreen = built.art.screen;
     sunShared.screenPos.value.set(artScreen.x, artScreen.y, artScreen.z);
     sunShared.screenHalf.value.set(artScreen.w * 0.5, artScreen.h * 0.5);
@@ -5521,7 +5602,7 @@ async function buildScene(data, arrange) {
     onTyping: (active) => {
       if (active) down.clear();
     },
-    onGate: (open) => {
+    onGate: (open, mode) => {
       if (open) {
         nameCommitted = false;
         showEscCard();
@@ -5533,6 +5614,7 @@ async function buildScene(data, arrange) {
           return;
         }
         // 卡片先拿掉。远景停在这一帧，滑行从这里出发，不从下一帧的横移出发。
+        gateDirect = mode === "direct";
         arriveFromGate = true;
         stopVista();
         if (hallReady) scheduleArrival();
@@ -5704,6 +5786,11 @@ async function buildScene(data, arrange) {
     if (reveal.done) return;
     reveal.done = true;
     settleHall();
+    // 「直达放映厅」：不看上次站在哪儿，一律飞到顶层落点。
+    if (gateDirect) {
+      beginDirectArrival();
+      return;
+    }
     // 接着上次站的地方开机：人已经在馆里，不必再从南立面飞进去（穿墙也难看）。
     if (resumePose) {
       if (entryView) restoreView(entryView);
@@ -5779,6 +5866,202 @@ async function buildScene(data, arrange) {
     stopVista();
     arrivalQueued = true;
     requestAnimationFrame(beginArrival);
+  }
+
+  // 落点：15 层自动门和门厅柱子正中间。门洞的 z 取两扇门的中点（开门状态下就是门洞正中）。
+  function directLanding() {
+    const floor = built.art ? built.art.floor : built.floors - 1;
+    const base = floor * STORY;
+    const leaf = doorBoxes(0, floor)[0];
+    const doorZ = (leaf.minZ + leaf.maxZ) / 2;
+    const pillar = built.extinguishers && built.extinguishers[floor * 2];
+    const pillarZ = pillar ? pillar.z : doorZ - 7.4;
+    return {
+      floor,
+      base,
+      x: 0,
+      doorZ,
+      z: (doorZ + pillarZ) / 2,
+      deckZ: built.deck.z,
+      deckR: built.deck.r,
+    };
+  }
+
+  // 人站进落点：这一层的图集按这一层取，自动门开到最大，门后那一层也能画。
+  function standAtDirectSpot() {
+    const spot = directSpot;
+    if (!spot) return;
+    px = spot.x;
+    py = spot.base;
+    pz = spot.z;
+    vx = 0;
+    vy = 0;
+    vz = 0;
+    airborne = false;
+    takeoffY = spot.base;
+    liftPassenger = false;
+    camera.position.set(px, py + EYE, pz);
+    camera.rotation.set(0, 0, 0);
+    camera.updateMatrixWorld();
+    if (doors && doorOpen) {
+      doorOpen[spot.floor] = 1;
+      doors.update(doorOpen);
+    }
+  }
+
+  // 路线上的控制点。上升段→转弯段→进门段，转弯那段按真圆弧取点（圆心的半径固定），
+  // 所以转过去的弧度是圆的；上升段的最后一段顺着圆弧入口的切线接进去，接头不留折角。
+  function directRoute(from, spot) {
+    const eyeY = spot.base + EYE;
+    const apex = eyeY + DIRECT_RISE;
+    const zA = DIRECT_GATE_Z;
+    const R = DIRECT_TURN_R;
+    // 从哪一侧起飞就往轴线那一侧收；圆弧入口离轴线多远，跟着起飞点偏出去多远走。
+    const side = from.x < 0 ? -1 : 1;
+    const off = Math.min(Math.abs(from.x) * 0.42, R * 0.34, 20);
+    const arc = off < 0.6 ? 0 : Math.acos(1 - off / R);
+    const enterX = -side * R * (Math.cos(arc) - 1);
+    const enterZ = zA + R * Math.sin(arc);
+    // 顺着圆弧入口的切线往回退一段，当上升段最后那个点，接上去就是顺的。
+    const back = 24;
+    const lastX = enterX + side * Math.sin(arc) * back;
+    const lastZ = enterZ + Math.cos(arc) * back;
+    const pts = [new THREE.Vector3(from.x, from.y, from.z)];
+    const bow = side * 3;
+    for (const t of [0.34, 0.68]) {
+      const k = t * t * (3 - 2 * t);
+      pts.push(new THREE.Vector3(
+        from.x + (lastX - from.x) * t + bow * Math.sin(Math.PI * t),
+        from.y + (apex - 2 - from.y) * k,
+        from.z + (lastZ - from.z) * t,
+      ));
+    }
+    pts.push(new THREE.Vector3(lastX, apex - 2, lastZ));
+    if (arc > 0.06) {
+      for (let i = 1; i <= 6; i++) {
+        const k = i / 6;
+        const phi = arc * (1 - k);
+        pts.push(new THREE.Vector3(
+          -side * R * (Math.cos(phi) - 1),
+          apex - (apex - (eyeY + 0.85)) * Math.pow(k, 1.4),
+          zA + R * Math.sin(phi),
+        ));
+      }
+    }
+    // 贴着观景台上空落到门洞那条线，再顺着轴线穿进去。
+    pts.push(new THREE.Vector3(0, eyeY + 0.6, zA - 4.5));
+    pts.push(new THREE.Vector3(0, eyeY, spot.z));
+    return pts;
+  }
+
+  // 从眼前这一帧远景飞到顶层落点。不管上次站在馆里哪儿，终点都是同一个出生点。
+  function beginDirectArrival() {
+    const spot = directLanding();
+    directSpot = spot;
+    const eyeY = spot.base + EYE;
+    // 先算站位：这一层的门会滑开，图集也在飞的这几秒里开始备。
+    px = spot.x;
+    py = spot.base;
+    pz = spot.z;
+    vx = 0;
+    vy = 0;
+    vz = 0;
+    airborne = false;
+    takeoffY = spot.base;
+    liftPassenger = false;
+    trackPictures();
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) {
+      gateDirect = false;
+      standAtDirectSpot();
+      presentPlayer();
+      return;
+    }
+    camera.updateMatrixWorld();
+    directFromPos.copy(camera.position);
+    // 开头仍朝着现在看楼的方向，镜头不先扭一下，飞起来再抬头。
+    camera.getWorldDirection(directDir);
+    directLookFrom.copy(directFromPos).addScaledVector(directDir, 90);
+    directCurve = new THREE.CatmullRomCurve3(
+      directRoute(directFromPos, spot),
+      false,
+      "centripetal",
+      0.5,
+    );
+    // 先排一次弧长表，飞的时候按等速走，不按控制点密度忽快忽慢。
+    directCurve.getLengths(directCurve.arcLengthDivisions);
+    directLookDoor.set(0, spot.base + 1, spot.doorZ);
+    directLookIn.set(0, eyeY, spot.z - 12);
+    const held = performance.now();
+    if (horizon) horizon.drift(held);
+    paintBeacons(held);
+    veilHallBodies(true);
+    try { renderer.render(scene, camera); } catch { /* 这一帧画失败就等下一帧。 */ }
+    const t = performance.now();
+    arrivalStamp = t;
+    arrivalNow = t;
+    arrivalT0 = t;
+    directDoorAt = t;
+    arrivalRun = true;
+    requestAnimationFrame(directFrame);
+  }
+
+  function placeDirect(u) {
+    const e = easeFly(u);
+    directCurve.getPointAt(e, directPos);
+    camera.position.copy(directPos);
+    // 升的这段保持原来的朝向（注视点跟着机位一起抬，别对着广场往下看），
+    // 飞到高处再把视线圆滑地转到自动门上，穿进去以后顺回正前方。
+    directLookFrom.copy(directPos).addScaledVector(directDir, 90);
+    let k1 = (u - 0.30) / 0.34;
+    k1 = k1 < 0 ? 0 : k1 > 1 ? 1 : k1;
+    let k2 = (u - 0.80) / 0.20;
+    k2 = k2 < 0 ? 0 : k2 > 1 ? 1 : k2;
+    directLook.lerpVectors(directLookFrom, directLookDoor, k1 * k1 * (3 - 2 * k1));
+    directLook.lerp(directLookIn, k2 * k2 * (3 - 2 * k2));
+    directMat.lookAt(camera.position, directLook, DIRECT_UP);
+    directQuat.setFromRotationMatrix(directMat);
+    camera.quaternion.copy(directQuat);
+    camera.updateMatrixWorld();
+  }
+
+  // 飞的时候 player 主循环还没接上，这一层的门自己朝开滑。
+  function stepDirectDoor(now) {
+    if (!doors || !doorOpen || !directSpot) return;
+    let dt = (now - directDoorAt) / 1000;
+    directDoorAt = now;
+    if (!(dt > 0)) dt = 0;
+    if (dt > 0.05) dt = 0.05;
+    const f = directSpot.floor;
+    let v = doorOpen[f] || 0;
+    v += (1 - v) * (1 - Math.exp(-dt * 8));
+    if (v > 0.9992) v = 1;
+    doorOpen[f] = v;
+    doors.update(doorOpen);
+  }
+
+  function directFrame(t) {
+    if (!arrivalRun) return;
+    const now = advanceArrival(t || performance.now());
+    const u = Math.min(1, (now - arrivalT0) / DIRECT_MS);
+    if (horizon) horizon.drift(now);
+    paintBeacons(now);
+    stepDirectDoor(now);
+    if (u >= 1) {
+      arrivalRun = false;
+      gateDirect = false;
+      showReception(now);
+      // 最后一帧就是落点姿态，主循环接上才没有一跳。
+      standAtDirectSpot();
+      showPlayHud();
+      try { renderer.render(scene, camera); } catch { /* 这一帧画失败就等下一帧。 */ }
+      trackPictures();
+      requestAnimationFrame(animate);
+      return;
+    }
+    placeDirect(u);
+    try { renderer.render(scene, camera); } catch { /* 这一帧画失败就等下一帧。 */ }
+    if (arrivalRun) requestAnimationFrame(directFrame);
   }
 
   hallReady = true;

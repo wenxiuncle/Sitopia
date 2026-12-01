@@ -1839,7 +1839,7 @@ body {
 
 .gate-kicker {
   margin: 0 0 12px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.22em;
   color: var(--mu-brick);
@@ -1892,7 +1892,7 @@ body {
 .gate-label {
   display: block;
   margin: 24px 0 8px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.18em;
   color: var(--mu-ink-faint);
@@ -1975,16 +1975,25 @@ body {
   box-shadow: 0 0 0 3px rgba(157, 64, 48, 0.16);
 }
 
+/* 主按钮一分为二：左边「进入博物馆」，右边「直达放映厅」。等宽并列，电话屏并排放得下就不摞。 */
+.gate-enter-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 12px;
+}
+
 .gate-enter {
   position: relative;
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: 0 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
   box-sizing: border-box;
-  width: 100%;
-  margin-top: 12px;
-  padding: 12px 16px 12px 20px;
+  min-width: 0;
+  min-height: 60px;
+  margin: 0;
+  padding: 10px 12px 10px 14px;
   font: inherit;
   text-align: left;
   color: #fdf7ea;
@@ -1997,26 +2006,19 @@ body {
 }
 
 .gate-enter-main {
-  grid-column: 1;
-  font-size: 18px;
+  font-size: 16.5px;
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.03em;
+  line-height: 1.3;
+  white-space: nowrap;
 }
 
 .gate-enter-sub {
-  grid-column: 1;
-  margin-top: 2px;
   font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.02em;
+  line-height: 1.35;
   color: rgba(253, 240, 220, 0.76);
-}
-
-.gate-chev {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  justify-self: end;
-  opacity: 0.9;
 }
 
 .gate-enter:hover {
@@ -2090,7 +2092,7 @@ body {
 }
 
 .gate-card-text small {
-  font-size: 10.5px;
+  font-size: 11.5px;
   letter-spacing: 0.1em;
   color: var(--mu-ink-faint);
 }
@@ -2285,8 +2287,10 @@ body.touch-play .gate-foot-touch { display: flex; }
   .gate-lead { margin-top: 10px; font-size: 13.5px; }
   .gate-label { margin-top: 18px; }
   #name-gate input { font-size: 16px; padding: 11px 12px; }
-  .gate-enter { margin-top: 10px; padding: 10px 14px 10px 16px; }
-  .gate-enter-main { font-size: 16.5px; }
+  .gate-enter-row { margin-top: 10px; gap: 8px; }
+  .gate-enter { min-height: 56px; padding: 9px 10px 9px 12px; }
+  .gate-enter-main { font-size: 15.5px; }
+  .gate-enter-sub { font-size: 11.5px; }
   .gate-cards { gap: 8px; margin-top: 10px; }
   .gate-card { min-height: 48px; padding: 8px 10px; }
   .gate-foot { margin-top: 12px; }
@@ -2303,7 +2307,8 @@ body.touch-play .gate-foot-touch { display: flex; }
   .gate-lead { margin-top: 8px; font-size: 13px; }
   .gate-label { margin-top: 12px; }
   #name-gate input { padding: 9px 12px; }
-  .gate-enter { margin-top: 8px; padding: 8px 13px 8px 15px; }
+  .gate-enter-row { margin-top: 8px; gap: 8px; }
+  .gate-enter { min-height: 48px; padding: 7px 10px 7px 12px; }
   .gate-cards { margin-top: 8px; }
   .gate-card { min-height: 44px; }
   .gate-foot { margin-top: 8px; }
@@ -2315,8 +2320,9 @@ body.touch-play .gate-foot-touch { display: flex; }
   .gate-title { font-size: 36px; }
   .gate-lead { margin-top: 10px; font-size: 13.5px; }
   .gate-label { margin-top: 16px; }
-  .gate-enter { margin-top: 10px; padding: 9px 14px 9px 18px; }
-  .gate-enter-main { font-size: 16.5px; }
+  .gate-enter-row { margin-top: 10px; gap: 9px; }
+  .gate-enter { min-height: 52px; padding: 8px 12px 8px 14px; }
+  .gate-enter-main { font-size: 16px; }
   .gate-cards { margin-top: 9px; }
   .gate-card { min-height: 46px; }
   .gate-foot { margin-top: 10px; }
@@ -3497,9 +3503,11 @@ body.dark-sky #fps { color: #fdf7ea; }
   color: var(--mu-ink-faint);
 }
 
-/* 「设置」页的时辰、展厅趣站排序：跟同一页的「操作说明」(.menu-head) 一个样——砖红字 +
+/* 「设置」页的时辰、画质、声音、展厅趣站排序：跟同一页的「操作说明」(.menu-head) 一个样——砖红字 +
    底下那道细线，线下面空 8px 再放控件。颜色、线色、粗细、留白都照抄上面 `.menu-head`
    那条（它是 margin-bottom 8px），两边要一起改。 */
+#quality-label,
+#sound-label,
 #day-label,
 #sort-label {
   color: var(--mu-brick);
@@ -3555,10 +3563,13 @@ body.dark-sky #fps { color: #fdf7ea; }
 #map-switch input, #music-switch input, #solo-switch input { pointer-events: auto; }
 
 /* 「时辰」那一排到「展厅趣站排序」标题的净空，跟它到「操作说明」一样是 16px
-   （.menu-head 的 margin-top）；#day 自带 margin-bottom 4px，跟这里的 16px 合并后取 16。 */
+   （.menu-head 的 margin-top）；#day 自带 margin-bottom 4px，跟这里的 16px 合并后取 16。
+   「声音」标题在「画质」那排下面，也留 16px。 */
+#sound-label,
 #sort-label { margin-top: 16px; }
 
 /* 设置里「显示地图 / 声音 / 单人模式」是圆球左右滑的开关：一条一行，字在左、开关在右。
+   声音那一行现在单独挂在「声音」标题下的 #drawer-sound 里，地图和单人还在一起。
    底下仍是 input[type=checkbox]——js/presence.js 的 mapToggle / soloToggle、
    js/ambience.js 的 music-on 都只读 .checked，换成按钮要连带改 JS，所以只换皮。
    尺寸只认这一处：轨道 38×22、球 16、球内缩 3、行程 38 - 16 - 3×2 = 16px。 */
@@ -3568,18 +3579,18 @@ body.dark-sky #fps { color: #fdf7ea; }
   gap: 2px;
 }
 
-#drawer-switches #map-switch,
-#drawer-switches #music-switch,
-#drawer-switches #solo-switch {
+#map-switch,
+#music-switch,
+#solo-switch {
   flex-direction: row-reverse;
   justify-content: space-between;
   gap: 12px;
   padding: 5px 0;
 }
 
-#drawer-switches #map-visible,
-#drawer-switches #music-on,
-#drawer-switches #solo-mode {
+#map-visible,
+#music-on,
+#solo-mode {
   position: relative;
   flex: none;
   width: 38px;
@@ -3595,9 +3606,9 @@ body.dark-sky #fps { color: #fdf7ea; }
   transition: background 0.18s ease;
 }
 
-#drawer-switches #map-visible::after,
-#drawer-switches #music-on::after,
-#drawer-switches #solo-mode::after {
+#map-visible::after,
+#music-on::after,
+#solo-mode::after {
   content: "";
   position: absolute;
   top: 3px;
@@ -3610,26 +3621,57 @@ body.dark-sky #fps { color: #fdf7ea; }
   transition: transform 0.18s cubic-bezier(0.35, 0.5, 0.35, 1);
 }
 
-#drawer-switches #map-visible:checked,
-#drawer-switches #music-on:checked,
-#drawer-switches #solo-mode:checked {
+#map-visible:checked,
+#music-on:checked,
+#solo-mode:checked {
   background: linear-gradient(178deg, #ac4a35, #8f3626 88%);
   box-shadow: inset 0 1px 2px rgba(90, 32, 22, 0.3);
 }
 
-#drawer-switches #map-visible:checked::after,
-#drawer-switches #music-on:checked::after,
-#drawer-switches #solo-mode:checked::after {
+#map-visible:checked::after,
+#music-on:checked::after,
+#solo-mode:checked::after {
   transform: translateX(16px);
 }
 
 /* 键盘聚焦：上面那条「馆内输入控件聚焦时不再画黑色外圈」会连它一起 outline:none，
-   这里用更高特异度补一道砖红细环，别让开关没有焦点提示。 */
+   这里用更高特异度补一道砖红细环，别让开关没有焦点提示。声音开关挪到 #drawer-sound 后
+   仍用两个 id 起步，才压得过文件末尾那条 `#corner input:focus-visible`。 */
 #drawer-switches #map-visible:focus-visible,
-#drawer-switches #music-on:focus-visible,
+#drawer-sound #music-on:focus-visible,
 #drawer-switches #solo-mode:focus-visible {
   outline: 2px solid rgba(143, 54, 38, 0.55);
   outline-offset: 2px;
+}
+
+/* 「声音」标题下：开关一行，钢琴音量滑块一行。滑块水平居中（用户指定），只改
+   js/ambience.js 的 volumePct；后台音量只在用户没动过滑块时才会同步下来。 */
+#drawer-sound { margin: 0 0 4px; }
+
+#piano-volume-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  margin: 10px 0 2px;
+}
+
+#piano-volume-row label {
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: var(--mu-ink-soft);
+}
+
+#piano-volume {
+  width: 78%;
+  margin: 0;
+  accent-color: var(--mu-brick);
+  cursor: pointer;
+}
+
+#drawer-sound #piano-volume:focus-visible {
+  outline: 2px solid rgba(143, 54, 38, 0.55);
+  outline-offset: 3px;
 }
 
 #help-keys li {

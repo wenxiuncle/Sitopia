@@ -46,7 +46,7 @@ import {
   shadowHull,
   softenCastSun,
 } from "./day.js";
-import { CEIL_TILT, FLOOR_TILT, FRAME, FRAME_MARGIN, FRAME_WALL_GAP, LIFT, PLAZA, PLAZA_CROSS_Z, PLAZA_PATH, STAIR_LAMP_H, STAIR_LAMP_R, STAIR_LIGHT, STORY, WALL_H, doorBoxes, liftLeaves } from "./layout.js";
+import { CEIL_TILT, DOOR, FLOOR_TILT, FRAME, FRAME_MARGIN, FRAME_WALL_GAP, LIFT, PLAZA, PLAZA_CROSS_Z, PLAZA_PATH, STAIR_LAMP_H, STAIR_LAMP_R, STAIR_LIGHT, STORY, WALL_H, doorBoxes, liftLeaves } from "./layout.js";
 
 const dummy = new THREE.Object3D();
 
@@ -2955,20 +2955,28 @@ function pleatGeometry(spec) {
   const y1 = spec.y1;
   const rows = spec.rows;
   // 一褶至少八个点。只取两个点时，采样正好落在正弦的零点上，整面布是平的。
-  const cols = spec.pleats * 8;
+  // 开合要把中缝那一条拆开，`uFrom`/`uTo` 让左右两半各取整幅布的一半：褶子的相位按
+  // 整幅算，合上时两半在 x=0 上严丝合缝，看着还是一片。
+  const uFrom = spec.uFrom == null ? 0 : spec.uFrom;
+  const uTo = spec.uTo == null ? 1 : spec.uTo;
+  const cols = Math.max(1, Math.round(spec.pleats * 8 * (uTo - uFrom)));
   const face = spec.face;
+  const side = spec.side || 0;
   const height = Math.max(0.2, y1 - y0);
   const count = (cols + 1) * rows;
   const pos = new Float32Array(count * 3);
   const col = new Float32Array(count * 3);
   const nrm = new Float32Array(count * 3);
+  // 开合形变要用的两样：往哪一边推（左 -1 / 右 +1 / 不动 0），以及原始的 dz/dx。
+  const sdw = new Float32Array(count);
+  const slp = new Float32Array(count);
   const color = new THREE.Color();
   const tau = Math.PI * 2;
   for (let r = 0; r < rows; r++) {
     const tv = rows === 1 ? 0 : r / (rows - 1);
     const amp = spec.amp0 + (spec.amp1 - spec.amp0) * tv;
     for (let c = 0; c <= cols; c++) {
-      const u = c / cols;
+      const u = uFrom + (uTo - uFrom) * (c / cols);
       const phase = u * spec.pleats * tau;
       const wave = Math.sin(phase) * 0.84 + Math.sin(phase * 2 + 0.7) * 0.16;
       const dWave = Math.cos(phase) * 0.84 + Math.cos(phase * 2 + 0.7) * 0.32;
@@ -3000,6 +3008,8 @@ function pleatGeometry(spec) {
       col[i3] = color.r;
       col[i3 + 1] = color.g;
       col[i3 + 2] = color.b;
+      sdw[i3 / 3] = side;
+      slp[i3 / 3] = slope;
     }
   }
   const index = [];
@@ -3017,9 +3027,71 @@ function pleatGeometry(spec) {
   geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
   geo.setAttribute("normal", new THREE.BufferAttribute(nrm, 3));
+  geo.setAttribute("aCurtainSide", new THREE.BufferAttribute(sdw, 1));
+  geo.setAttribute("aCurtainSlope", new THREE.BufferAttribute(slp, 1));
   geo.setIndex(index);
   geo.computeBoundingSphere();
   return geo;
+}
+
+// 门帘开合的五个形参，2026-12-01 由用户在预览页上定下来：
+// 地面开口 2.60、腰线 0.86、开口曲线 1.20、两侧内收 2.25、前鼓 0。
+// 2.60 是滑杆上限，实际开口被 uCurtainLimit 压成 4.4 / (2.60 × 2.25) ≈ 0.752 倍，
+// 落到地上是 1.96 米、肩高 1.83 米——和预览页量出来的那组数一致。
+const CURTAIN_OPEN = { gap: 2.6, waist: 0.86, power: 1.2, fall: 2.25, bulge: 0 };
+
+// 顶点着色器里的开合。uOpen 为 0 时整段跳过，法线还是烘在几何里的那条，
+// 没开帘的时候和加这一层之前逐像素相同。
+// 变形只往两边推、往厅内带一点点，顶点不会跑出建几何时算的包围球（只有原地往里收）。
+const CURTAIN_WARP = `{
+  float cw = uCurtainOpen;
+  if (cw > 0.0001) {
+    // 窗宽方向从头到尾是一整片布，e 是「离中缝还剩多少」：中缝 1，门套那头 0。
+    float e = clamp(1.0 - abs(position.x) / uCurtainHalf, 0.0, 1.0);
+    float yw = uCurtainY0 + uCurtainWaist * (uCurtainY1 - uCurtainY0);
+    // 腰线以上不动，越往下挑开得越宽；prof 两端导数为 0，腰线那里不会留一道硬边。
+    float t = clamp((yw - position.y) / max(yw - uCurtainY0, 0.0001), 0.0, 1.0);
+    float prof = t * t * (3.0 - 2.0 * t);
+    float w = min(pow(prof, uCurtainPower) * cw, uCurtainLimit);
+    float g = pow(e, uCurtainFall);
+    float gt = pow(e, uCurtainFall + 0.6);
+    // 布面沿 x 被收拢的倍率。法线要按形变之后的切向重算，不然褶皱上的明暗会跟着
+    // 原法线留在原地，出现假光。
+    float dg = -uCurtainFall * pow(max(e, 0.0001), uCurtainFall - 1.0) * aCurtainSide / uCurtainHalf;
+    float dgt = -(uCurtainFall + 0.6) * pow(max(e, 0.0001), uCurtainFall - 0.4) * aCurtainSide / uCurtainHalf;
+    transformed.x += aCurtainSide * 0.5 * uCurtainGap * w * g;
+    transformed.z += uCurtainBulge * w * gt;
+    float tx = 1.0 + aCurtainSide * 0.5 * uCurtainGap * w * dg;
+    float tz = aCurtainSlope + uCurtainBulge * w * dgt;
+    sunN = uCurtainFace * normalize(vec3(-tz, 0.0, tx));
+  }
+}`;
+
+// 把开合挂到门帘的两块 lit 材质上。阳光那一套先把顶点和法线搬进顶点着色器，
+// 这里接在它后面，改写它刚算好的 transformed 和 sunN。
+function attachCurtainOpen(material, state, face) {
+  if (!material || material.userData.curtainOpen) return;
+  material.userData.curtainOpen = state;
+  const prevCompile = material.onBeforeCompile;
+  const prevKey = material.customProgramCacheKey;
+  // 朝门厅的那一面和朝厅内的那一面，法线方向差一个符号；其余形参两块材质共用。
+  const faceUniform = { value: face };
+  material.onBeforeCompile = (shader) => {
+    if (prevCompile) prevCompile(shader);
+    Object.assign(shader.uniforms, state.uniforms);
+    shader.uniforms.uCurtainFace = faceUniform;
+    const head = "attribute float aCurtainSide;\nattribute float aCurtainSlope;\n" +
+      "uniform float uCurtainFace;\nuniform float uCurtainOpen;\nuniform float uCurtainGap;\n" +
+      "uniform float uCurtainWaist;\nuniform float uCurtainPower;\nuniform float uCurtainFall;\n" +
+      "uniform float uCurtainBulge;\nuniform float uCurtainLimit;\nuniform float uCurtainY0;\n" +
+      "uniform float uCurtainY1;\nuniform float uCurtainHalf;\n";
+    const before = head + shader.vertexShader;
+    const next = before.replace("vec3 sunN = normal;", "vec3 sunN = normal;\n" + CURTAIN_WARP);
+    if (next === before) throw new Error("门帘开合的顶点着色器没有对上");
+    shader.vertexShader = next;
+  };
+  // 顶点着色器多了形变，程序缓存键要和别的 `room` 材质分开。
+  material.customProgramCacheKey = () => (prevKey ? prevKey() : "curtain") + "-open-1";
 }
 
 function curtainMesh(curtain, outsideMat, insideMat) {
@@ -3030,20 +3102,31 @@ function curtainMesh(curtain, outsideMat, insideMat) {
   const y1 = curtain.y1;
   const band = Math.min(0.48, (y1 - y0) * 0.1);
   const group = new THREE.Group();
-  const sheets = [
-    { y0, y1, pleats, amp0: 0.078, amp1: 0.04, rows: 48, gap: 0.012, face: 1, seal: true },
-    { y0, y1, pleats, amp0: 0.078, amp1: 0.04, rows: 48, gap: -0.012, face: -1, seal: true },
-    {
-      y0: y1 - band, y1, pleats: pleats + 16, amp0: 0.05, amp1: 0.034, rows: 12,
-      gap: 0.034, face: 1, scallop: 0.055, scallops: 8, heading: true,
+  group.name = "art-curtain";
+  // 门洞净宽：布比门洞两边各多 8 厘米，埋进套子里。
+  const doorW = DOOR * 2;
+  const state = {
+    uniforms: {
+      uCurtainOpen: { value: 0 },
+      uCurtainGap: { value: CURTAIN_OPEN.gap },
+      uCurtainWaist: { value: CURTAIN_OPEN.waist },
+      uCurtainPower: { value: CURTAIN_OPEN.power },
+      uCurtainFall: { value: CURTAIN_OPEN.fall },
+      uCurtainBulge: { value: CURTAIN_OPEN.bulge },
+      // 收拢到极限时布面的切向会翻过去。这一只把开口卡在布面刚好收平的那一档。
+      uCurtainLimit: { value: doorW / Math.max(CURTAIN_OPEN.gap * CURTAIN_OPEN.fall, 1e-4) },
+      uCurtainY0: { value: y0 },
+      uCurtainY1: { value: y1 },
+      uCurtainHalf: { value: width / 2 },
     },
-    {
-      y0: y1 - band, y1, pleats: pleats + 16, amp0: 0.05, amp1: 0.034, rows: 12,
-      gap: -0.034, face: -1, scallop: 0.055, scallops: 8, heading: true,
-    },
-  ];
-  for (let i = 0; i < sheets.length; i++) {
-    const spec = sheets[i];
+  };
+  group.userData.open = state;
+  attachCurtainOpen(outsideMat, state, 1);
+  attachCurtainOpen(insideMat, state, -1);
+  // 两半的 u 各取整幅布的一半；帘头不跟着开（整段在腰线以上，形变在那儿本来就是 0），
+  // 仍旧一整片建出来。
+  const halves = [{ side: 1, uFrom: 0.5, uTo: 1 }, { side: -1, uFrom: 0, uTo: 0.5 }];
+  const build = (spec) => {
     spec.width = width;
     spec.z = curtain.z;
     if (spec.seal && Number.isFinite(curtain.floorJoin)) {
@@ -3057,6 +3140,18 @@ function curtainMesh(curtain, outsideMat, insideMat) {
     mesh.castShadow = false;
     mesh.receiveShadow = false;
     group.add(mesh);
+  };
+  for (const face of [1, -1]) {
+    for (const half of halves) {
+      build({
+        y0, y1, pleats, amp0: 0.078, amp1: 0.04, rows: 48, face, seal: true,
+        gap: face > 0 ? 0.012 : -0.012, side: half.side, uFrom: half.uFrom, uTo: half.uTo,
+      });
+    }
+    build({
+      y0: y1 - band, y1, pleats: pleats + 16, amp0: 0.05, amp1: 0.034, rows: 12, face,
+      gap: face > 0 ? 0.034 : -0.034, scallop: 0.055, scallops: 8, heading: true, side: 0,
+    });
   }
   return group;
 }
@@ -4063,5 +4158,5 @@ export function artHallMeshes(art, mats) {
     foots && foots.userData ? foots.userData.materials : null,
   );
   if (light) root.add(light.root);
-  return { root, screen: picture, sky: null, light, hole };
+  return { root, screen: picture, sky: null, light, hole, curtain };
 }
