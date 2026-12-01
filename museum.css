@@ -2764,15 +2764,14 @@ body.touch-play #screen-tap-hint {
   flex: 1 1 auto;
   min-height: 0;
 }
-.clips-scroll {
+.clips-scroll,
+.scroll-fade {
   --clip-fade: 20px;
   /* 两头各淡多少：高度 0 + 实色 1 = 这一头到头了，不淡；高度 --clip-fade + 透明 0 = 这一头还有内容。 */
   --fade-top-h: 0px;
   --fade-top-a: 1;
   --fade-bottom-h: 0px;
   --fade-bottom-a: 1;
-  display: flex;
-  flex-direction: column;
   min-height: 0;
   /* 两层 mask 默认就是叠在一起相加：
      第一层管上下渐隐，位置和实心值都走上面四个变量；
@@ -2784,11 +2783,20 @@ body.touch-play #screen-tap-hint {
     linear-gradient(to bottom, rgba(0, 0, 0, var(--fade-top-a)) 0, #000 var(--fade-top-h), #000 calc(100% - var(--fade-bottom-h)), rgba(0, 0, 0, var(--fade-bottom-a)) 100%),
     linear-gradient(to right, transparent calc(100% - 8px), #000 calc(100% - 8px));
 }
-.clips-scroll.more-top {
+.clips-scroll {
+  display: flex;
+  flex-direction: column;
+}
+/* 会滚的卡片里那些滚动体（index.html 里带 scroll-fade 类的元素）跟 .clips-scroll 共用上面那套 mask，
+   但类挂在滚动体自己身上：渐隐钉在卡片两头，不跟内容滚。挂 .more-top / .more-bottom 的是
+   js/scrollfade.js 的 watchScrollFade()，判据跟 arthall 的 paintClipsFade() 一致。 */
+.clips-scroll.more-top,
+.scroll-fade.more-top {
   --fade-top-h: var(--clip-fade);
   --fade-top-a: 0;
 }
-.clips-scroll.more-bottom {
+.clips-scroll.more-bottom,
+.scroll-fade.more-bottom {
   --fade-bottom-h: var(--clip-fade);
   --fade-bottom-a: 0;
 }

@@ -173,7 +173,7 @@
         </button>
         <button class="gate-enter gate-direct" type="button" id="gate-direct">
           <span class="gate-enter-main">直达放映厅</span>
-          <span class="gate-enter-sub">沉浸体验 ∙ 赛博电影院</span>
+          <span class="gate-enter-sub">沉浸式体验 ∙ 赛博电影院</span>
         </button>
       </div>
       <div class="gate-cards">
@@ -251,7 +251,7 @@
             <button id="drawer-tab-help" class="drawer-tab" type="button" role="tab" aria-selected="false" aria-controls="drawer-pane-help">帮助</button>
             <button id="drawer-tab-project" class="drawer-tab" type="button" role="tab" aria-selected="false" aria-controls="drawer-pane-project">项目</button>
           </div>
-          <div class="drawer-main" id="drawer-pane-settings" role="tabpanel" aria-labelledby="drawer-tab-settings">
+          <div class="drawer-main scroll-fade" id="drawer-pane-settings" role="tabpanel" aria-labelledby="drawer-tab-settings">
           <p class="drawer-label">聊天昵称</p>
           <form id="name-form">
             <input id="nav-name" maxlength="12" autocomplete="nickname" placeholder="怎么称呼你" aria-label="聊天昵称">
@@ -299,7 +299,7 @@
             </label>
           </div>
           </div>
-          <div class="drawer-main" id="drawer-pane-help" role="tabpanel" aria-labelledby="drawer-tab-help" hidden>
+          <div class="drawer-main scroll-fade" id="drawer-pane-help" role="tabpanel" aria-labelledby="drawer-tab-help" hidden>
           <p class="menu-head">操作说明</p>
           <ul id="help-keys">
             <li><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> 走动</li>
@@ -319,7 +319,7 @@
           </ul>
           </div>
           <div class="drawer-main" id="drawer-pane-messages" role="tabpanel" aria-labelledby="drawer-tab-messages" hidden>
-          <div class="drawer-message-list" id="drawer-message-list">
+          <div class="drawer-message-list scroll-fade" id="drawer-message-list">
           <p class="menu-head has-fold"><span>系统消息</span><button id="sys-fold" class="menu-fold" type="button" hidden aria-expanded="false" aria-controls="sys-log" aria-label="查看更多系统消息" title="查看更多"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3.6 6 8 10.4 12.4 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></p>
           <ul id="sys-log"></ul>
           <p class="menu-head has-fold"><span>在线</span><button id="people-fold" class="menu-fold" type="button" hidden aria-expanded="false" aria-controls="people" aria-label="查看更多在线名单" title="查看更多"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3.6 6 8 10.4 12.4 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></p>
@@ -332,13 +332,14 @@
             <button id="drawer-chat-send" type="submit" aria-label="发送"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 13.5V3M3.2 7.6 8 2.8l4.8 4.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           </form>
           </div>
-          <div class="drawer-foot" id="drawer-pane-project" role="tabpanel" aria-labelledby="drawer-tab-project" hidden>
+          <div class="drawer-foot scroll-fade" id="drawer-pane-project" role="tabpanel" aria-labelledby="drawer-tab-project" hidden>
           <p class="drawer-label">项目地址</p>
           <p id="project-line"><a id="project-link" href="https://github.com/wenxiuncle/Sitopia" target="_blank" rel="noopener noreferrer">github.com/wenxiuncle/Sitopia</a></p>
           <p id="credit">Wenxi闻西 用❤️制作</p>
           <p id="music-credit">6首钢琴曲来自公有领域，风声、鸟叫、脚步和电梯是现场合成的。</p>
           <p class="menu-head">更新日志</p>
           <ul id="changelog">
+            <li><span class="log-date">2026-12-01</span>汉堡菜单的设置、消息、帮助、项目四页，留言簿两页和电梯选层卡，内容超出时上下两头都慢慢淡出去，滚到头就收回来，跟放映厅大屏卡播放列表一个做法；卡片底色和滚动条照旧。</li>
             <li><span class="log-date">2026-12-01</span>放映厅门口那道红门帘会自己开了：走近门洞时从中间收成一张拱门，帘头不动，走开就照原样合上；联机时别人走到门口，你这边也会看见它让开。</li>
             <li><span class="log-date">2026-12-01</span>设置里「画质」标题换成时辰同款砖红细线；画质下新增「声音」标题和钢琴音量滑杆，音效开关移到标题下，滑杆默认跟后台、拖过之后本机记住。</li>
             <li><span class="log-date">2026-12-01</span>「直达放映厅」那段飞行压低高度，改成先升起来再顺着圆弧转到自动门上方，沿门轴线飞进去；开始页按钮小字、「你的昵称」等几处字号放大一档；右按钮那行小字改成「沉浸体验 ∙ 赛博电影院」。</li>
@@ -353,8 +354,6 @@
             <li><span class="log-date">2026-11-26</span>放映厅坐着按 V 也能看到自己了，第三人称不再把幕布画面挖成一块纯蓝。</li>
             <li><span class="log-date">2026-11-25</span>放映厅的墙、天棚和光束不再一格一格地动，改成整片明暗；大屏卡片挪到左边，列表变成可点的圆角小卡；白卡统一成 0.92 白底、16 圆角、更深的影子，页签按钮换成砖红细边；抽屉滚动条收进圆角。</li>
             <li><span class="log-date">2026-11-23</span>手机放映厅的画面压在幕布上；菜单分成两页；放映间的卷盘换成镂空胶片盘、光束更细，放 YouTube 时字幕默认关掉，墙根脚灯不再糊到墙脚。</li>
-            <li><span class="log-date">2026-11-21</span>开始页重做成左侧渐变展签，进馆后卡片统一成半透明白卡；放映厅加盖二楼放映间，一束光从投光口打到幕布；宽窗口的横向视角封顶在 16:9。</li>
-            <li><span class="log-date">2026-11-20</span>B 站外链带上完整控件，改由本地服务代问单段视频；YouTube 收掉多余控件条；关掉页面再回来，从上次站的位置出生。</li>
           </ul>
           </div>
           <div class="p-light" aria-hidden="true">
@@ -446,7 +445,7 @@
     </div>
     <div id="guestbook-plan" role="tabpanel">
       <p id="guestbook-plan-key">蓝块是电梯，褐块是楼梯，红点是你。</p>
-      <div id="guestbook-plan-scroll"></div>
+      <div id="guestbook-plan-scroll" class="scroll-fade"></div>
     </div>
     <div id="guestbook-notes" role="tabpanel" hidden>
       <p id="guestbook-hint"></p>
@@ -455,7 +454,7 @@
         <textarea id="guestbook-text" maxlength="120" rows="4"></textarea>
         <button id="guestbook-send" type="submit">留下这句话</button>
       </form>
-      <ol id="guestbook-list"></ol>
+      <ol id="guestbook-list" class="scroll-fade"></ol>
       <div id="guestbook-pages">
         <button id="guestbook-prev" type="button">上一页</button>
         <span id="guestbook-page"></span>

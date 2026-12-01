@@ -3,6 +3,7 @@ import { createAmbience } from "./ambience.js";
 import { createArtHall } from "./arthall.js";
 import { createVisitor, placeBodyShadow, poseVisitor, setBodyLight, setVisitorSit } from "./avatar.js";
 import { planarBasis, yawFacing } from "./basis.js";
+import { watchScrollFade, watchScrollFades } from "./scrollfade.js";
 import { enableTouch, mountTouch, releaseStick, setTouchActions, takeTouchJump, touchStick } from "./touch.js";
 import { quality } from "./quality.js";
 import { CITY_SHADOW_MAX, DAYS, dayIndex, findDay, nightSpillQuads, openingQuads, shapeShadowOpacity, sunVector } from "./day.js";
@@ -167,6 +168,9 @@ const guestbookReplying = document.getElementById("guestbook-replying");
 const guestbookReplyCancel = document.getElementById("guestbook-reply-cancel");
 const NOTE_PAGE = 10;
 const NOTES_KEY = "quzhan-museum-notes";
+// 带 scroll-fade 的滚动体（汉堡菜单设置 / 帮助 / 消息 / 项目四页、留言簿两页）挂上上下渐隐；
+// 电梯卡的 #lift-list 是每次 fillLiftPad() 重建的，在那边单独挂。
+watchScrollFades();
 const receptionHomePose = receptionHome();
 const receptionState = createReceptionState(receptionHomePose);
 const receptionFollow = { x: receptionHomePose.x, z: receptionHomePose.z, yaw: receptionHomePose.yaw };
@@ -2527,6 +2531,7 @@ function fillLiftPad() {
   note.textContent = "限乘 " + LIFT.capacity + " 人";
   const list = document.createElement("div");
   list.id = "lift-list";
+  list.className = "scroll-fade";
   liftPad.append(note, list);
   if (band) liftPad.append(band);
   for (let f = built.floors - 1; f >= 0; f--) {
@@ -2549,6 +2554,8 @@ function fillLiftPad() {
     });
     list.appendChild(button);
   }
+  // 新列表刚建出来：#lift-list 每次重建，渐隐得重新挂一次。
+  watchScrollFade(list);
 }
 
 function liftChosen(floor) {
