@@ -2330,7 +2330,7 @@ export function buildMuseum(sites, arrange, sortMode) {
   const top = (floorCount - 1) * STORY;
   const faceTop = artFaceTop(artIndex);
   const crownTop = artCrownTop(artIndex);
-  // 电梯井在 15 层天棚处封死。窗玻璃仍停在这道天棚下，洞口以上是实墙。
+  // 电梯井在 15 层天棚处封死。后窗玻璃只开到 15 层顶（16 楼楼面），16、17 两层的窗洞补成实墙。
   const shaftCeil = top + WALL_H;
 
   // 两侧墙是双层：靠厅、靠广场各一层，中间留槽。门扇整段待在槽里，不和墙皮交上。
@@ -2366,9 +2366,10 @@ export function buildMuseum(sites, arrange, sortMode) {
 
   const cheek = 0.16;
   const winJamb = (LIFT.carW - LIFT.winW) / 2;
-  // 石墙跟到 17 层顶。西侧窗洞一路留着，玻璃仍是一整块，不在 15 层天棚处截断。
-  pushBox(stone, -INNER - T, -INNER, NORTH, LIFT.z0 + winJamb, crownTop);
-  pushBox(stone, -INNER - T, -INNER, LIFT.z1 - winJamb, SOUTH, crownTop);
+  // 石墙跟到 17 层顶。西侧窗洞只开到 15 层顶（16 楼楼面），再往上是整幅实墙，和下面接上。
+  pushBox(stone, -INNER - T, -INNER, NORTH, LIFT.z0 + winJamb, faceTop);
+  pushBox(stone, -INNER - T, -INNER, LIFT.z1 - winJamb, SOUTH, faceTop);
+  pushBox(stone, -INNER - T, -INNER, NORTH, SOUTH, crownTop - faceTop, "stone", faceTop);
   pushBox(stone, INNER, INNER + T, NORTH, SOUTH, crownTop);
   pushBox(stone, -INNER, INNER, NORTH - T, NORTH, crownTop);
   const corners = [];
@@ -2460,10 +2461,12 @@ export function buildMuseum(sites, arrange, sortMode) {
     const storyCap = cap;
     // 最上两层门洞已经封上，竖向线条不再在正中让开一道门。
     const southGap = f < floorCount ? [-2.7, 2.7] : null;
+    // 最上两层的窗洞也已经补成实墙，西墙的竖线不再在窗洞处让开。
+    const westGap = f < floorCount ? [LIFT.z0 - 0.3, LIFT.z1 + 0.3] : null;
     addFacade(dress, "z", SOUTH + T, 1, -18.35, 18.35, southGap, base, storyCap);
     addFacade(dress, "z", NORTH - T, -1, -18.35, 18.35, null, base, storyCap);
     addFacade(dress, "x", INNER + T, 1, NORTH - 0.2, SOUTH + 0.2, null, base, storyCap);
-    addFacade(dress, "x", -INNER - T, -1, NORTH - 0.2, SOUTH + 0.2, [LIFT.z0 - 0.3, LIFT.z1 + 0.3], base, storyCap);
+    addFacade(dress, "x", -INNER - T, -1, NORTH - 0.2, SOUTH + 0.2, westGap, base, storyCap);
     const band = spanY(3.42, 6.32, base, storyCap);
     if (band) {
       const xOut = INNER + T + 0.2;
@@ -2479,13 +2482,13 @@ export function buildMuseum(sites, arrange, sortMode) {
     }
   }
 
-  // 后窗是一整块玻璃。按层切开的话，上下两块之间会留缝，两块叠在同一张面上又会抖。
+  // 后窗是一整块玻璃，只到 15 层顶（16 楼楼面），再往上是补实的石墙。按层切开的话，上下两块之间会留缝，两块叠在同一张面上又会抖。
   dress.push({
     kind: "glass",
     minX: LIFT.xRear + 0.02,
     maxX: LIFT.xRear + 0.06,
     minY: 0.02,
-    maxY: crownTop - 0.02,
+    maxY: faceTop,
     minZ: LIFT.cz - LIFT.winW / 2 - 0.16,
     maxZ: LIFT.cz + LIFT.winW / 2 + 0.16,
   });
