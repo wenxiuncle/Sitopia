@@ -2710,6 +2710,9 @@ function syncLiftHint() {
 
 // 准星外边那圈彩环跟着瞄准的东西变色（颜色写在 museum.css）。
 // 只看现成的悬停状态，不另算一次射线；电梯没有实体投靶，提示亮着就算「能操作电梯」。
+// 收起时别立刻删 data-aim：颜色是挂在它上面的，删早了环会在淡出半路掉回默认红。
+// 先挂 data-aim-idle 把环收掉、颜色留着，等淡出走完（380ms）再一起清。
+let aimIdleTimer = 0;
 function syncAimTarget() {
   if (!crosshair) return;
   let kind = "";
@@ -2719,10 +2722,21 @@ function syncAimTarget() {
   else if (hoverIndex >= 0) kind = "frame";
   else if (!fly.on && liftHint && !liftHint.hidden) kind = "lift";
   if (kind) {
+    clearTimeout(aimIdleTimer);
+    aimIdleTimer = 0;
+    if (crosshair.hasAttribute("data-aim-idle")) crosshair.removeAttribute("data-aim-idle");
     if (crosshair.dataset.aim !== kind) crosshair.dataset.aim = kind;
-  } else if (crosshair.dataset.aim) {
-    delete crosshair.dataset.aim;
+    return;
   }
+  if (!crosshair.dataset.aim || crosshair.hasAttribute("data-aim-idle")) return;
+  crosshair.setAttribute("data-aim-idle", "");
+  clearTimeout(aimIdleTimer);
+  aimIdleTimer = setTimeout(() => {
+    aimIdleTimer = 0;
+    if (!crosshair.hasAttribute("data-aim-idle")) return;
+    crosshair.removeAttribute("data-aim-idle");
+    delete crosshair.dataset.aim;
+  }, 380);
 }
 
 function poseSelf(pulled) {

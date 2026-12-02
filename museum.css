@@ -469,6 +469,22 @@ body:has(#guestbook:not([hidden]):not(.guest-out)) #lower {
   transform: scale(1);
 }
 
+/* 收起时先只收环、颜色留到淡出结束：data-aim-idle 还挂着 data-aim，
+   所以 --aim-accent 不会在半路掉回默认的红，环是原色淡出去的。
+   点同时松开回原大，免得环还在淡、点先跳一下。 */
+#crosshair[data-aim][data-aim-idle]::before {
+  transform: scale(1);
+  box-shadow:
+    0 0 0 1px rgba(18, 14, 11, 0.62),
+    0 0 5px 1px rgba(18, 14, 11, 0.26),
+    0 0 12px rgba(255, 255, 255, 0.5);
+}
+
+#crosshair[data-aim][data-aim-idle]::after {
+  opacity: 0;
+  transform: scale(0.78);
+}
+
 #crosshair[data-aim="frame"] { --aim-accent: #b85a43; }
 #crosshair[data-aim="screen"] { --aim-accent: #c98f3c; }
 #crosshair[data-aim="robot"] { --aim-accent: #5d9c88; }
