@@ -3345,6 +3345,19 @@ body.dark-sky #day button.on { color: #fdf7ea; text-shadow: none; }
 
 #fps { min-width: 0; }
 
+/* 手机竖屏一行摆不下时，先收起延迟和帧数（由 js/museum.js 的 fitTopBar() 判断）。
+   改成绝对定位而不是 display:none：眼睛看不见、也不占这一行的宽度，但还量得到它本来的
+   宽度——横过来、屏幕变宽以后，就是靠这个宽度决定能不能放回去的。 */
+#corner.top-bar-tight #lag,
+#corner.top-bar-tight #fps {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 body.dark-sky #online-count,
 body.dark-sky #lag,
 body.dark-sky #fps { color: #fdf7ea; }

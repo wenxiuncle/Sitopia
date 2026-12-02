@@ -3903,6 +3903,60 @@ function noteRtt(now) {
   lagReadout.hidden = !text;
 }
 
+/* ── 手机竖屏顶栏：楼层、在线、延迟、帧数、汉堡挤在一行会叠在一起 ──
+   空间不够时先把延迟和帧数收起来（样式在 museum.css 的 #corner.top-bar-tight），
+   横过来或屏幕变宽再放回去。收起来的两个被改成绝对定位藏在角上（看不见、不占这一行的
+   宽度），但 offsetWidth 仍然是它们本来的宽度，所以每次都能现量，不用缓存旧数字。 */
+const whereReadout = document.getElementById("where");
+const barReadout = document.getElementById("corner-bar");
+let topBarTick = 0;
+
+function fitTopBar() {
+  if (!corner || !barReadout) return;
+  if (!document.body.classList.contains("touch-play")) {
+    corner.classList.remove("top-bar-tight");
+    return;
+  }
+  // 汉堡卡还没摆出来（开始页、加载中）时不量，等它出现再量。
+  const barW = barReadout.offsetWidth;
+  if (!barW) return;
+  const gap = 8;
+  const tight = corner.classList.contains("top-bar-tight");
+  let need = barW;
+  if (whereReadout && !whereReadout.hidden) need += whereReadout.offsetWidth + gap * 2;
+  // 收起来的时候 barW 里没有它们，得把宽度加回来才是这一行的真实需要。
+  if (tight) {
+    if (lagReadout && !lagReadout.hidden) need += lagReadout.offsetWidth + gap;
+    if (fpsReadout && !fpsReadout.hidden) need += fpsReadout.offsetWidth + gap;
+  }
+  const box = corner.getBoundingClientRect();
+  const left = whereReadout && !whereReadout.hidden ? whereReadout.getBoundingClientRect().left : 12;
+  // 右边贴着安全区、左边贴着楼层胶囊，这两条边之间才是这一行能用的地方。留 4px 余量。
+  corner.classList.toggle("top-bar-tight", need + 4 > box.right - left);
+}
+
+function queueTopBar() {
+  if (topBarTick) return;
+  topBarTick = requestAnimationFrame(() => {
+    topBarTick = 0;
+    fitTopBar();
+  });
+}
+
+// 文字一变（在线人数、延迟数字、帧数位数、楼层名）宽度就变，所以直接盯这几块和汉堡卡本身。
+if (typeof ResizeObserver === "function") {
+  const topBarWatch = new ResizeObserver(queueTopBar);
+  for (const el of [corner, barReadout, whereReadout, lagReadout, fpsReadout]) {
+    if (el) topBarWatch.observe(el);
+  }
+}
+window.addEventListener("resize", queueTopBar);
+window.addEventListener("orientationchange", queueTopBar);
+// 切回前台时尺寸可能已经变了（转屏、地址栏收起），补量一次。
+document.addEventListener("visibilitychange", queueTopBar);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(queueTopBar);
+queueTopBar();
+
 function makeBeacons(roofs) {
   const list = Array.isArray(roofs) ? roofs.filter((item) => item && !item.shadowOnly) : [];
   if (!list.length) return null;

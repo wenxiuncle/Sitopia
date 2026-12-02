@@ -45,13 +45,13 @@ Sitopia 是 [有趣网址之家](https://youquhome.com/) 的一座浏览器展�
 
 ## 在本机打开
 
-需要已安装 Node.js。双击 `start-museum.bat`，或在这个目录里运行：
+需要已安装 Node.js。双击 `start-museum.bat`，浏览器会打开 http://127.0.0.1:4199/ 。也可以在这个目录里运行：
 
 ```bash
 node tools/serve.mjs
 ```
 
-浏览器打开 http://127.0.0.1:4173/ 。换端口可以设环境变量 `PORT`。
+命令行起服务默认是 http://127.0.0.1:4173/ ；换端口设环境变量 `PORT`（cmd 里 `set PORT=4199 && node tools\serve.mjs`）。
 
 进馆前先起一个名字，以后点地图下面的在线人数改。本机打开时，同一个服务里的窗口互相看得见。线上页面的一起逛走 `wss://lobby.youquhome.com/lobby`，再转到 Cloudflare 的 sitopia-lobby，和本机不是同一间。博物馆只随这个仓库发布。
 
