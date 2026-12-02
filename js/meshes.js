@@ -263,21 +263,51 @@ export function spotFixtureTop(baseY) {
 
 let spotPool = null;
 
+// 光斑圆盘的贴图。**不能用 canvas 渐变**：WebKit（iPhone 上 Safari 和 Chrome 都是它）在画渐变时
+// 会无条件撒一层逐像素、逐通道的 ±1 噪声（webkit.org bug 310678：为了不让渐变抖动「呼吸」，
+// 连纯色渐变也撒），这层噪声在 128px 的小贴图上被放大三倍铺到地面，手机上就是一片彩色小噪点。
+// 这里直接算字节，绕过浏览器的渐变光栅器，贴图内容完全由这里决定。
 function spotPoolTexture() {
   if (spotPool) return spotPool;
-  const canvas = document.createElement("canvas");
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext("2d");
-  const glow = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  glow.addColorStop(0, "rgba(255,255,255,1)");
-  glow.addColorStop(0.42, "rgba(255,255,255,0.92)");
-  glow.addColorStop(0.72, "rgba(255,255,255,0.38)");
-  glow.addColorStop(1, "rgba(255,255,255,0)");
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, 128, 128);
-  spotPool = new THREE.CanvasTexture(canvas);
+  const size = 256;
+  const stops = [
+    [0, 1],
+    [0.42, 0.92],
+    [0.72, 0.38],
+    [1, 0],
+  ];
+  const data = new Uint8Array(size * size * 4);
+  const half = size / 2;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const nx = (x + 0.5 - half) / half;
+      const ny = (y + 0.5 - half) / half;
+      const r = Math.sqrt(nx * nx + ny * ny);
+      let a = 0;
+      if (r < 1) {
+        a = stops[stops.length - 1][1];
+        for (let i = 1; i < stops.length; i++) {
+          if (r <= stops[i][0]) {
+            const p0 = stops[i - 1][0];
+            const p1 = stops[i][0];
+            const k = p1 > p0 ? (r - p0) / (p1 - p0) : 1;
+            a = stops[i - 1][1] + (stops[i][1] - stops[i - 1][1]) * k;
+            break;
+          }
+        }
+      }
+      const o = (y * size + x) * 4;
+      data[o] = 255;
+      data[o + 1] = 255;
+      data[o + 2] = 255;
+      data[o + 3] = Math.round(Math.min(1, Math.max(0, a)) * 255);
+    }
+  }
+  spotPool = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
   spotPool.colorSpace = THREE.SRGBColorSpace;
+  spotPool.magFilter = THREE.LinearFilter;
+  spotPool.minFilter = THREE.LinearMipmapLinearFilter;
+  spotPool.generateMipmaps = true;
   spotPool.needsUpdate = true;
   return spotPool;
 }
