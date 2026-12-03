@@ -196,7 +196,7 @@ export const adminHtml = `<!DOCTYPE html>
   </style>
 </head>
 <body>
-  <section id="login">
+  <section id="login" hidden>
     <h1>趣站博物馆后台</h1>
     <form id="login-form">
       <label>口令<input id="token" type="password" autocomplete="current-password"></label>
@@ -204,7 +204,7 @@ export const adminHtml = `<!DOCTYPE html>
       <p id="login-error"></p>
     </form>
   </section>
-  <main id="app" hidden>
+  <main id="app">
     <header>
       <h1>趣站博物馆后台</h1>
       <button id="logout" type="button">退出</button>
