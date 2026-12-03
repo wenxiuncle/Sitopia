@@ -22,14 +22,6 @@ export const adminHtml = `<!DOCTYPE html>
     h2 { font-size: 18px; font-weight: 650; margin: 28px 0 0; }
     button, input, select, textarea { font: inherit; color: inherit; }
     button { cursor: pointer; }
-    #login {
-      max-width: 360px;
-      margin: 12vh auto 0;
-      padding: 22px 22px 18px;
-      background: rgba(255, 252, 248, 0.94);
-      border: 1px solid rgba(44, 41, 38, 0.1);
-    }
-    #login p { margin: 8px 0 0; color: #8a4b32; min-height: 1.4em; }
     label { display: block; margin: 14px 0 8px; }
     input[type="password"], input[type="number"], input[type="date"], input[type="text"], select {
       box-sizing: border-box;
@@ -38,7 +30,7 @@ export const adminHtml = `<!DOCTYPE html>
       background: #fff;
     }
     input[type="password"] { width: 100%; }
-    button.solid, button.line, #login button {
+    button.solid, button.line {
       border: 1px solid #2c2926;
       background: #2c2926;
       color: #fffcf8;
@@ -196,14 +188,6 @@ export const adminHtml = `<!DOCTYPE html>
   </style>
 </head>
 <body>
-  <section id="login" hidden>
-    <h1>趣站博物馆后台</h1>
-    <form id="login-form">
-      <label>口令<input id="token" type="password" autocomplete="current-password"></label>
-      <button type="submit">进入</button>
-      <p id="login-error"></p>
-    </form>
-  </section>
   <main id="app">
     <header>
       <h1>趣站博物馆后台</h1>
@@ -383,9 +367,7 @@ export const adminHtml = `<!DOCTYPE html>
     </section>
   </main>
   <script>
-    const login = document.getElementById("login");
     const app = document.getElementById("app");
-    const loginError = document.getElementById("login-error");
     const rows = document.getElementById("rows");
     const empty = document.getElementById("empty");
     const status = document.getElementById("status");
@@ -469,18 +451,14 @@ export const adminHtml = `<!DOCTYPE html>
       return (Math.floor(Number(y) / 5.4 + 1e-6) + 1) + "F";
     }
 
+    // 登录界面只有一张：第一次访问 /admin 时服务端下发的那张卡（adminLoginHtml）。
+    // 会话没了就整页回 /admin，让服务端重新判一次，别在后台页里再画一张不一样的登录框。
     function showLogin(message) {
       window.clearInterval(timer);
-      boardLoaded = false;
-      chatPage = 1;
-      notePage = 1;
-      app.hidden = true;
-      login.hidden = false;
-      loginError.textContent = message || "";
+      location.replace(message ? "/admin?expired=1" : "/admin");
     }
 
     function showApp() {
-      login.hidden = true;
       app.hidden = false;
     }
 
@@ -544,7 +522,7 @@ export const adminHtml = `<!DOCTYPE html>
       const stamp = signStamp;
       const res = await fetch("/admin/api/state", { cache: "no-store", credentials: "same-origin" });
       if (res.status === 401) {
-        showLogin("");
+        showLogin("口令已失效");
         return;
       }
       const data = await readJson(res);
@@ -672,7 +650,7 @@ export const adminHtml = `<!DOCTYPE html>
       try {
         const res = await fetch("/admin/api/board", { cache: "no-store", credentials: "same-origin" });
         if (res.status === 401) {
-          showLogin("");
+          showLogin("口令已失效");
           return;
         }
         const data = await readJson(res);
@@ -1119,32 +1097,6 @@ export const adminHtml = `<!DOCTYPE html>
       refresh();
     }
 
-    document.getElementById("login-form").addEventListener("submit", async (event) => {
-      event.preventDefault();
-      loginError.textContent = "";
-      const res = await fetch("/admin/api/login", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ token: document.getElementById("token").value }),
-      });
-      if (res.status === 503) {
-        loginError.textContent = "后台口令还没设置";
-        return;
-      }
-      if (res.status === 429) {
-        loginError.textContent = "试得太频繁，过一会儿再来";
-        return;
-      }
-      if (!res.ok) {
-        loginError.textContent = "口令不对";
-        return;
-      }
-      refresh();
-      window.clearInterval(timer);
-      timer = window.setInterval(refresh, 5000);
-    });
-
     document.getElementById("max-form").addEventListener("submit", async (event) => {
       event.preventDefault();
       const res = await fetch("/admin/api/max", {
@@ -1531,6 +1483,11 @@ export const adminLoginHtml = `<!DOCTYPE html>
   const token = document.getElementById("token");
   const go = document.getElementById("go");
   const err = document.getElementById("err");
+  // 后台页里会话中途失效时会带着 ?expired=1 回到这张卡；提示完就把参数抹掉，刷新时不再重复。
+  if (new URLSearchParams(location.search).get("expired")) {
+    err.textContent = "口令已失效，请重新输入";
+    history.replaceState(null, "", "/admin");
+  }
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     err.textContent = "";
