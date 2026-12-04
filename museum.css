@@ -2184,7 +2184,8 @@ body {
   flex: none;
   flex-wrap: wrap;
   gap: 4px 10px;
-  margin: 16px 0 0;
+  justify-content: center;
+  margin: 16px auto 0;
   font-size: 11px;
   letter-spacing: 0.1em;
   color: var(--mu-ink-faint);
