@@ -197,6 +197,7 @@
     </div>
     <p class="gate-foot gate-foot-keys"><span>WASD 走动</span><span>鼠标转视角</span><span>Tab 看说明</span></p>
     <p class="gate-foot gate-foot-touch"><span>左手摇杆走动</span><span>滑动画面转视角</span><span>右下圆圈跳</span></p>
+    <p class="gate-foot gate-foot-legal"><a href="copyright.html">版权与使用说明</a></p>
   </form>
   <div id="notice" hidden role="dialog" aria-modal="true" aria-labelledby="notice-title">
     <div id="notice-card">
@@ -339,6 +340,7 @@
           <p id="music-credit">6首钢琴曲来自公有领域，风声、鸟叫、脚步和电梯是现场合成的。</p>
           <p class="menu-head">更新日志</p>
           <ul id="changelog">
+            <li><span class="log-date">2026-12-05</span>放映厅加了版权说明页：固定片单、访客自加链接、网站录屏和背景音乐的授权口径与投诉入口都写清了；线上不再走 B 站直链。</li>
             <li><span class="log-date">2026-12-02</span>16、17 楼电梯后窗那块玻璃去掉，补成跟楼下一样的石墙：后窗只留到 15 楼顶，上面两层的墙面竖线整幅拉通，不再在窗口处断开。</li>
             <li><span class="log-date">2026-12-02</span>手机上看射灯落在地面那片光斑，里面不再散着彩色小噪点：那张光斑贴图改成由代码直接算。</li>
             <li><span class="log-date">2026-12-02</span>手机竖屏顶部一行挤不下时，自动收起延迟和帧数，只留楼层、在线人数和汉堡；横过来或屏幕够宽再放回来。</li>
@@ -352,7 +354,6 @@
             <li><span class="log-date">2026-12-01</span>设置里加「画质」四档（自动/高/中/低）。低配选「低」：0.75 倍渲染、关抗锯齿、少开光束；高画质和原来一样，换档会重新进馆。</li>
             <li><span class="log-date">2026-11-30</span>电梯选层卡点完楼层就收起，电脑手机一样，按 F 也能收起；大屏卡关闭挪到右上角一颗叉；白卡底部光带换成浅暖米黄 #d1c5ab；卡片按钮点过不再留黑框；画框卡选中正文、悬停按钮不再上跳。</li>
             <li><span class="log-date">2026-11-29</span>汉堡、放映厅、留言、电梯、说明五张白卡底部也接上暖香槟色光带，图标居中，宽度随卡宽两侧渐隐。</li>
-            <li><span class="log-date">2026-11-28</span>画框介绍卡底部多了一道暖香槟色的光，正中立着博物馆图标，两侧渐隐到看不见。</li>
             <li><span class="log-date">2026-11-28</span>汉堡菜单加「帮助」页签，按 Tab 先落这里；Ctrl+滚轮不放大网页；留言卡滑入滑出、宽 472、开卡时消息与聊天推到卡右；画框卡左移 150px、开合照留言卡、手机卡宽收进屏内。</li>
           </ul>
           </div>
@@ -388,7 +389,7 @@
   <div id="screen-mount" hidden>
     <div id="screen-view">
       <div id="screen-plane">
-        <iframe id="screen-frame" title="趣站放映厅画面" referrerpolicy="unsafe-url" allow="autoplay; fullscreen; encrypted-media"></iframe>
+        <iframe id="screen-frame" title="趣站放映厅画面" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; fullscreen; encrypted-media"></iframe>
         <video id="screen-video" playsinline referrerpolicy="no-referrer" hidden></video>
         <!-- 幕布上那两层「像投上去的」：暖雾+暗角、颗粒。夹在视频和遮罩之间是排好的——
              颗粒要压住画面，暂停遮罩（z-index 1）还要压住颗粒。放在 `#screen-plane` 里就是
@@ -408,6 +409,7 @@
     <button id="screen-close" type="button" aria-label="关闭">×</button>
     <h2 id="screen-title">趣站放映厅</h2>
     <p id="screen-lead">点击播放即可观看趣站短视频！你也可以自己粘贴B站或Youtube视频链接！</p>
+    <p id="screen-legal">片单版权归原作者，本站仅通过官方播放器嵌入展示 · <a href="copyright.html" target="_blank" rel="noopener">版权说明</a></p>
     <p id="screen-tap-hint">手机浏览器不让网页自己出声。视频加载后，点一下大屏幕上的播放按钮，片子就开演，声音也一起放开。</p>
     <p id="screen-empty" hidden>播放列表还是空的，在下面贴一条 B 站或 YouTube 链接试试。</p>
     <div class="clips-scroll">
@@ -432,6 +434,7 @@
       <input id="screen-url" type="text" autocomplete="off" spellcheck="false" placeholder="粘贴 B 站或 YouTube 视频链接" aria-label="视频链接">
       <button id="screen-add-btn" type="submit">添加到播放列表</button>
     </form>
+    <p id="screen-add-hint">只保存在你这台设备，不会上传；请确保你有权播放。</p>
     <p id="screen-error" hidden></p>
     <div class="p-light" aria-hidden="true">
       <i class="halo"></i><i class="glow"></i><i class="core"></i><i class="hot"></i>

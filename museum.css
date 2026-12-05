@@ -2197,6 +2197,18 @@ body {
   color: rgba(156, 136, 119, 0.6);
 }
 
+/* 版权页入口单独一行：不跟键位提示挤在一条，手机上也一直显示。 */
+.gate-foot-legal { margin-top: 6px; }
+.gate-foot-legal a {
+  color: var(--mu-ink-faint);
+  text-decoration: none;
+  border-bottom: 1px solid rgba(156, 136, 119, 0.45);
+}
+.gate-foot-legal a:hover {
+  color: var(--mu-ink-soft);
+  border-bottom-color: currentColor;
+}
+
 /* 手机上换成触屏的说法。 */
 .gate-foot-touch { display: none; }
 body.touch-play .gate-foot-keys { display: none; }
@@ -2810,6 +2822,19 @@ body.watching #day button { pointer-events: auto; }
 }
 #screen-gate h2 { margin: 0 0 8px; font-size: 20px; }
 #screen-lead { margin: 0 0 12px; color: var(--mu-ink-soft); font-size: 13.5px; line-height: 1.6; }
+/* 放映厅的版权提示：一行小字，链到版权页。不抢播放键和列表的位置。 */
+#screen-legal {
+  margin: -4px 0 12px;
+  color: var(--mu-ink-faint);
+  font-size: 12px;
+  line-height: 1.6;
+}
+#screen-legal a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+#screen-legal a:hover { color: var(--mu-ink-soft); }
 /* 手机上才说的一句：为什么要亲手点画面里那个播放键。桌面自动就播，说了反而奇怪。 */
 #screen-tap-hint { display: none; }
 body.touch-play #screen-tap-hint {
@@ -3025,6 +3050,13 @@ body.touch-play #screen-tap-hint {
   color: #2c2926;
 }
 #screen-add-btn { padding: 9px 12px; }
+/* 访客自加链接的边界提示：只存本机、不上传。放在输入框下面，不挡按钮。 */
+#screen-add-hint {
+  margin: 6px 0 0;
+  color: var(--mu-ink-faint);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
 /* 右上角那颗 ×，位置和样式跟画框卡的 #panel-close 一模一样（用户 m00001「和画框卡片同款」）：
    卡片本身 fixed，它就是定位框，所以绝对定位贴卡片右上 6px。带两个 id 是为了压过
    #screen-gate button 那条 padding / 描边 / 圆角。原来卡底那个整宽的「关闭」按钮已删，

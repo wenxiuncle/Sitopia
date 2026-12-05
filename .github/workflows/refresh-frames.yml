@@ -58,7 +58,7 @@ jobs:
             exit 0
           fi
           rm -rf /tmp/site && mkdir -p /tmp/site
-          cp index.html 404.html museum.css manifest.json favicon.ico apple-touch-icon.png \
+          cp index.html 404.html copyright.html museum.css manifest.json favicon.ico apple-touch-icon.png \
              icon-192.png icon-512.png logo.svg og-cover.jpg robots.txt sitemap.xml CNAME /tmp/site/
           cp -R js data vendor audio /tmp/site/
           rm -rf /tmp/site/data/frames

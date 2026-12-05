@@ -126,7 +126,9 @@ function youtubeSrc(parsed, seconds, muted, still) {
     : "";
   const touch = touchScreen();
   const ctrl = touch ? "&controls=1&fs=0" : "&controls=0&fs=0&disablekb=1";
-  return "https://www.youtube.com/embed/" + encodeURIComponent(parsed.id) +
+  // youtube-nocookie：播放前不写 YouTube 的跟踪 cookie；IFrame API 与 origin 参数照旧可用
+  // （js/arthall.js 的 message 监听同时认 www.youtube.com 与 www.youtube-nocookie.com 两个来源）。
+  return "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(parsed.id) +
     "?autoplay=" + (still || touch ? "0" : "1") + "&rel=0&playsinline=1&enablejsapi=1" + origin + "&start=" + t +
     // cc_load_policy=0 只是老参数的壳：2026-11 实测嵌播器照样把字幕打开，
     // 真正关掉要在挂上播放器以后发 setOption（见 pushFrameCaptions）。
@@ -348,7 +350,17 @@ async function fetchBiliDuration(parsed) {
 
 // 本地/自建服务带站内 Referer 代问直链：幕布自己的 <video> 放，片尾没有推荐页，结束也准。
 // 线上服务在 Cloudflare 出口会被 B 站风控拦住，拿不到就退回官方嵌播器。
+//
+// 2026-12-05：直链只留给本机调试。线上如果也能拿到直链，就等于绕开 B 站播放器
+// （广告、推荐、播放计数都不走平台），不符合平台规则，也和版权页写的
+// “线上仅通过官方嵌入播放器播放”对不上。所以线上直接返回空，一次网络都不发。
+function directLinkAllowed() {
+  const host = location.hostname;
+  return host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+}
+
 async function lookupBili(parsed) {
+  if (!directLinkAllowed()) return { url: "", duration: 0 };
   const q = parsed.bvid ? "bvid=" + encodeURIComponent(parsed.bvid) : "aid=" + encodeURIComponent(parsed.aid);
   const page = parsed.page || 1;
   try {
@@ -510,6 +522,8 @@ export function createArtHall(art, screenMesh, hooks) {
   // 播放列表分三份：厅里给的（每台机器一样）、自己加的（只存这台浏览器）、
   // 以及自己删掉的后台条目。删后台条目只写进 hidden，不动后台那一份。
   const CLIPS_KEY = "quzhan-museum-screen-clips";
+  // 访客第一次自己加链接时弹一次边界说明；看过就不再拦。
+  const ADD_NOTICE_KEY = "quzhan-museum-screen-add-notice";
   // 厅里那一份是完整条目（后台可以写名称和作者），不再只是地址串。
   let roomItems = [];
   let localItems = [];
@@ -1684,6 +1698,18 @@ export function createArtHall(art, screenMesh, hooks) {
     if (item.error) {
       fail(item.error);
       return;
+    }
+    // 第一次自加链接时把边界说清楚：只存本机、不上传；点取消就不加，输入框留着。
+    let noticeSeen = false;
+    try { noticeSeen = localStorage.getItem(ADD_NOTICE_KEY) === "1"; } catch {}
+    if (!noticeSeen) {
+      const ok = window.confirm(
+        "你粘贴的链接只保存在这台设备，不会上传，也不会进入放映厅的共享片单。\n\n" +
+        "请确认你有权公开播放这条视频；不要添加盗版影视、付费内容或他人未授权作品。\n\n" +
+        "继续添加？"
+      );
+      if (!ok) return;
+      try { localStorage.setItem(ADD_NOTICE_KEY, "1"); } catch {}
     }
     const key = trackKey(item);
     if (hiddenKeys.indexOf(key) >= 0) {

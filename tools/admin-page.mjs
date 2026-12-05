@@ -442,7 +442,7 @@ export const adminHtml = `<!DOCTYPE html>
         <textarea id="video-links" rows="12" autocomplete="off" spellcheck="false" placeholder="名称 | 作者 | https://www.bilibili.com/video/BV...&#10;https://www.youtube.com/watch?v=..."></textarea>
       </label>
       <button class="solid" type="submit">保存</button>
-      <span class="hint">一行一条，最多 20 条。行首可以写名称和作者，写成「名称 | 作者 | 链接」；只写链接也行，名称作者留空就按平台显示。B 站请贴完整的 BV 地址，YouTube 贴 watch、youtu.be 或 shorts。留空就不预填。保存后，正在馆里、还没自己改过列表的人，大屏幕卡片会换成这份列表。</span>
+      <span class="hint">只放自有或已获授权的内容；平台视频请确认作者允许公开放映。一行一条，最多 20 条。行首可以写名称和作者，写成「名称 | 作者 | 链接」；只写链接也行，名称作者留空就按平台显示。B 站请贴完整的 BV 地址，YouTube 贴 watch、youtu.be 或 shorts。留空就不预填。保存后，正在馆里、还没自己改过列表的人，大屏幕卡片会换成这份列表。</span>
     </form>
     <p id="video-status"></p>
     </section>
@@ -516,6 +516,11 @@ export const adminHtml = `<!DOCTYPE html>
     const PIN_CAP = ${PIN_CAP};
     let timer = 0;
     let shownVisitDay = "";
+    // 当前停在哪一页（「访问数据」是默认页）。「访问数据」只在这一页可见时按慢节奏拉。
+    let activePage = "visit";
+    let visitAt = 0;
+    let visitBusy = false;
+    const VISIT_POLL_MS = 30000;
     let deskLoaded = false;
     let boardLoaded = false;
     let hallIds = HALL_LIST.map((hall) => hall.id);
@@ -554,8 +559,30 @@ export const adminHtml = `<!DOCTYPE html>
     // 会话没了就整页回 /admin，让服务端重新判一次，别在后台页里再画一张不一样的登录框。
     function showLogin(message) {
       window.clearInterval(timer);
+      timer = 0;
       location.replace(message ? "/admin?expired=1" : "/admin");
     }
+
+    // 标签页藏到后台就停表：Chrome 本来也会把定时器压到 1 分钟一次，但压之前和别的浏览器
+    // 都还会照跑；停了再回来，先补一次、再恢复 5 秒节奏。
+    function stopPolling() {
+      window.clearInterval(timer);
+      timer = 0;
+    }
+
+    function startPolling() {
+      stopPolling();
+      if (app.hidden || document.hidden) return;
+      timer = window.setInterval(refresh, 5000);
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        stopPolling();
+        return;
+      }
+      if (!app.hidden) refresh().catch(() => {}).then(startPolling);
+    });
 
     function showApp() {
       app.hidden = false;
@@ -635,8 +662,12 @@ export const adminHtml = `<!DOCTYPE html>
         boardLoaded = true;
         refreshBoard();
       }
+      // 「访问数据」慢一拍：名单 5 秒一次够用，来访表一分钟里也变不了几条，30 秒一次即可；
+      // 而且只在停在这一页时拉，别的页签不再白白多一次请求和两条 SQL。
       if (!visitDay.value) visitDay.value = shanghaiToday();
-      if (visitDay.value === shanghaiToday() || visitDay.value !== shownVisitDay) refreshVisits();
+      if (activePage === "visit") {
+        if (visitDay.value !== shownVisitDay || Date.now() - visitAt >= VISIT_POLL_MS) refreshVisits();
+      }
       if (!deskLoaded) {
         deskLoaded = true;
         refreshFrames();
@@ -727,6 +758,9 @@ export const adminHtml = `<!DOCTYPE html>
       }
       // 来路每切回来拉一次：它不在 5 秒轮询里，省得一直占着房间。
       if (name === "sources") refreshSources();
+      // 切回「访问数据」也立刻补一次，别让人等着 30 秒那一拍。
+      activePage = name;
+      if (name === "visit") refreshVisits();
     }
 
     document.getElementById("page-tabs").addEventListener("click", (event) => {
@@ -1156,6 +1190,10 @@ export const adminHtml = `<!DOCTYPE html>
     }
 
     async function refreshVisits() {
+      // 一次只跑一个：切页、改日期、轮询赶到一起时不叠请求。
+      if (visitBusy) return;
+      visitBusy = true;
+      visitAt = Date.now();
       if (!visitDay.value) visitDay.value = shanghaiToday();
       try {
         const res = await fetch("/admin/api/visits?day=" + encodeURIComponent(visitDay.value), {
@@ -1174,6 +1212,8 @@ export const adminHtml = `<!DOCTYPE html>
         paintVisits(data);
       } catch {
         visitStatus.textContent = "没有返回这一天的来访";
+      } finally {
+        visitBusy = false;
       }
     }
 
@@ -1773,6 +1813,8 @@ export const adminHtml = `<!DOCTYPE html>
 
     document.getElementById("video-form").addEventListener("submit", async (event) => {
       event.preventDefault();
+      // 共享片单是给所有访客看的，保存前把授权边界再问一次；清空不用问。
+      if (videoInput.value.trim() && !window.confirm("确认这份片单里的每一条都归你所有，或已获得公开播放授权？")) return;
       videoStamp += 1;
       const stamp = videoStamp;
       videoDirty = true;
@@ -1834,12 +1876,8 @@ export const adminHtml = `<!DOCTYPE html>
     });
 
     visitDay.value = shanghaiToday();
-    refresh().then(() => {
-      if (!app.hidden) {
-        window.clearInterval(timer);
-        timer = window.setInterval(refresh, 5000);
-      }
-    });
+    // 首屏那一次没拿到名单也别把表停死：接住异常照常排 5 秒，让它自己转回来。
+    refresh().catch(() => {}).then(startPolling);
   </script>
 </body>
 </html>
