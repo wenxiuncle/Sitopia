@@ -139,14 +139,14 @@ export const adminHtml = `<!DOCTYPE html>
     }
     #page-tabs button { font-size: 16px; font-weight: 650; }
     #visit-status { min-height: 1.4em; color: #6f6a64; }
-    #visit-pager, #chat-pager, #note-pager {
+    #visit-pager, #chat-pager, #note-pager, #all-sources-pager {
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
       margin: 12px 0 0;
     }
-    #visit-pager button, #chat-pager button, #note-pager button { padding: 4px 10px; min-width: 2.4em; }
-    #visit-pager button:disabled, #chat-pager button:disabled, #note-pager button:disabled { cursor: default; }
+    #visit-pager button, #chat-pager button, #note-pager button, #all-sources-pager button { padding: 4px 10px; min-width: 2.4em; }
+    #visit-pager button:disabled, #chat-pager button:disabled, #note-pager button:disabled, #all-sources-pager button:disabled { cursor: default; }
     #board-tabs {
       display: flex;
       flex-wrap: wrap;
@@ -185,6 +185,23 @@ export const adminHtml = `<!DOCTYPE html>
     #empty, #chat-empty, #note-empty { padding: 16px 10px; color: #6f6a64; }
     #chat-status, #note-status { min-height: 1.4em; color: #6f6a64; }
     td.board-text { word-break: break-word; }
+    .num { text-align: right; }
+    #sources-status, #week-status, #all-sources-status, #src-status { min-height: 1.4em; color: #6f6a64; }
+    #week-wrap { overflow-x: auto; }
+    #week-table th, #week-table td { white-space: nowrap; }
+    #week-table th .when { display: block; font-weight: 400; font-size: 12px; color: #6f6a64; }
+    #all-sources-rows tr[data-src] { cursor: pointer; }
+    #all-sources-rows tr.is-on td { background: rgba(44, 41, 38, 0.06); }
+    .delta-up { color: #4f6b52; }
+    .delta-down { color: #8a4a3c; }
+    #src-panel {
+      margin: 26px 0 0;
+      padding: 12px 14px;
+      background: rgba(255, 252, 248, 0.94);
+      border: 1px solid rgba(44, 41, 38, 0.1);
+    }
+    #src-panel h2 { margin: 0; }
+    #src-close { margin-top: 12px; }
   </style>
 </head>
 <body>
@@ -195,6 +212,7 @@ export const adminHtml = `<!DOCTYPE html>
     </header>
     <div id="page-tabs" role="tablist">
       <button type="button" id="tab-page-visit" class="solid" role="tab" aria-selected="true" aria-controls="page-visit">访问数据</button>
+      <button type="button" id="tab-page-sources" class="line" role="tab" aria-selected="false" aria-controls="page-sources">来路统计</button>
       <button type="button" id="tab-page-board" class="line" role="tab" aria-selected="false" aria-controls="page-board">互动数据</button>
       <button type="button" id="tab-page-frames" class="line" role="tab" aria-selected="false" aria-controls="page-frames">画框设置</button>
       <button type="button" id="tab-page-museum" class="line" role="tab" aria-selected="false" aria-controls="page-museum">博物馆设置</button>
@@ -258,6 +276,69 @@ export const adminHtml = `<!DOCTYPE html>
     </table>
     <nav id="visit-pager" hidden></nav>
     <p id="visit-empty" hidden>这一天没有来访。</p>
+    </section>
+    <section id="page-sources" role="tabpanel" aria-labelledby="tab-page-sources" hidden>
+    <h2>来路（首触）</h2>
+    <p class="hint">按访客当天第一次打开昵称页时的来路归档：同一个人当天再来几次，也只算第一次那一条。带 <code>?utm_source=</code> 的投放链接排最前，其次是 <code>?ref=</code> 推荐，再其次是别的站跳过来的域名，剩下的是直接打开。</p>
+    <p id="sources-status">正在读取…</p>
+    <table id="sources-table">
+      <thead>
+        <tr>
+          <th>来源</th>
+          <th class="num">UV</th>
+          <th class="num">PV</th>
+          <th class="num">占比</th>
+        </tr>
+      </thead>
+      <tbody id="sources-rows"></tbody>
+    </table>
+    <p id="sources-empty" hidden>最近这些天还没有来路数据。有人打开昵称页之后，这里会出现对应的来源。</p>
+    <h2>来路 · 按周对比</h2>
+    <p class="hint">周一至周日（北京时间）· 各列天数相同，本周进行中不和满周比 · 始终 4 周 · 前 8 个来源按本周 UV 排序，其余并入「其他来源」。</p>
+    <p id="week-status">正在读取…</p>
+    <div id="week-wrap">
+      <table id="week-table">
+        <thead>
+          <tr id="week-head"></tr>
+        </thead>
+        <tbody id="week-rows"></tbody>
+      </table>
+    </div>
+    <h2>全部来源（历史累计）</h2>
+    <p class="hint">来路明细保留 365 天 · 点任意一行看它每天的数据 · UV 是「访客人次」，跨天不可当独立人数相加 · 按 UV 排序，每页 20 个。</p>
+    <p id="all-sources-status">正在读取…</p>
+    <table>
+      <thead>
+        <tr>
+          <th>来源</th>
+          <th>首次</th>
+          <th>最近</th>
+          <th class="num">活跃天</th>
+          <th class="num">UV</th>
+          <th class="num">PV</th>
+          <th class="num">占比</th>
+        </tr>
+      </thead>
+      <tbody id="all-sources-rows"></tbody>
+    </table>
+    <nav id="all-sources-pager" hidden></nav>
+    <section id="src-panel" hidden>
+      <h2>来源明细 <span id="src-name"></span></h2>
+      <p class="hint" id="src-hint">按天列出这个来源的 UV / PV，占比是它占当天全部来路 UV 的多少。最新的一天在最上面。</p>
+      <p id="src-status">正在读取…</p>
+      <table>
+        <thead>
+          <tr>
+            <th>日期（UTC+8）</th>
+            <th class="num">UV</th>
+            <th class="num">PV</th>
+            <th class="num">占当日 UV</th>
+          </tr>
+        </thead>
+        <tbody id="src-rows"></tbody>
+      </table>
+      <button id="src-close" class="line" type="button">收起</button>
+    </section>
     </section>
     <section id="page-board" role="tabpanel" aria-labelledby="tab-page-board" hidden>
     <div id="board-tabs" role="tablist">
@@ -393,6 +474,24 @@ export const adminHtml = `<!DOCTYPE html>
     const VISIT_PAGE = 20;
     let visitPage = 1;
     let visitCache = null;
+    const sourcesRows = document.getElementById("sources-rows");
+    const sourcesStatus = document.getElementById("sources-status");
+    const sourcesEmpty = document.getElementById("sources-empty");
+    const weekHead = document.getElementById("week-head");
+    const weekRowsEl = document.getElementById("week-rows");
+    const weekStatus = document.getElementById("week-status");
+    const allRows = document.getElementById("all-sources-rows");
+    const allStatus = document.getElementById("all-sources-status");
+    const allPager = document.getElementById("all-sources-pager");
+    const srcPanel = document.getElementById("src-panel");
+    const srcName = document.getElementById("src-name");
+    const srcHint = document.getElementById("src-hint");
+    const srcStatus = document.getElementById("src-status");
+    const srcRows = document.getElementById("src-rows");
+    const ALL_PAGE = 20;
+    let allPage = 1;
+    let allList = [];
+    let srcKey = "";
     const frameStatus = document.getElementById("frame-status");
     const arrangeStatus = document.getElementById("arrange-status");
     const musicStatus = document.getElementById("music-status");
@@ -617,7 +716,7 @@ export const adminHtml = `<!DOCTYPE html>
     }
 
     function showPage(name) {
-      const names = ["visit", "board", "frames", "museum"];
+      const names = ["visit", "sources", "board", "frames", "museum"];
       for (let i = 0; i < names.length; i++) {
         const id = names[i];
         const on = id === name;
@@ -626,6 +725,8 @@ export const adminHtml = `<!DOCTYPE html>
         button.className = on ? "solid" : "line";
         button.setAttribute("aria-selected", on ? "true" : "false");
       }
+      // 来路每切回来拉一次：它不在 5 秒轮询里，省得一直占着房间。
+      if (name === "sources") refreshSources();
     }
 
     document.getElementById("page-tabs").addEventListener("click", (event) => {
@@ -1076,6 +1177,287 @@ export const adminHtml = `<!DOCTYPE html>
       }
     }
 
+    function srcLabel(src) {
+      const text = String(src || "");
+      if (text === "direct") return "直接打开";
+      if (!text || text === "unknown") return "未知";
+      if (text.indexOf("utm:") === 0) return "投放 · " + text.slice(4);
+      if (text.indexOf("ref:") === 0) return "推荐 · " + text.slice(4);
+      if (text.indexOf("link:") === 0) return "外链 · " + text.slice(5);
+      return text;
+    }
+
+    function percent(share) {
+      return (Math.round((Number(share) || 0) * 1000) / 10).toFixed(1) + "%";
+    }
+
+    function md(day) {
+      return String(day || "").slice(5);
+    }
+
+    function cell(text, className) {
+      const td = document.createElement("td");
+      if (className) td.className = className;
+      td.textContent = text;
+      return td;
+    }
+
+    function headCell(text) {
+      const th = document.createElement("th");
+      th.textContent = text;
+      return th;
+    }
+
+    function paintSources(data) {
+      const win = data.window || {};
+      const list = win.first || [];
+      const days = data.days || 30;
+      sourcesRows.replaceChildren();
+      sourcesEmpty.hidden = list.length > 0;
+      let text = "最近 " + days + " 天 · 共 " + (win.sources || 0) + " 个来源";
+      if (win.uv) text += " · UV " + win.uv;
+      if (win.pv) text += " · PV " + win.pv;
+      if ((win.sources || 0) > list.length) text += " · 只列 UV 前 " + list.length + " 个";
+      sourcesStatus.textContent = text;
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        const tr = document.createElement("tr");
+        tr.append(
+          cell(srcLabel(item.src)),
+          cell(String(item.uv), "num"),
+          cell(String(item.pv), "num"),
+          cell(percent(item.share), "num"),
+        );
+        sourcesRows.appendChild(tr);
+      }
+      paintWeeks(data.weeks || []);
+      paintAll(data.all || {});
+    }
+
+    const WEEK_LABEL = ["本周", "上周", "上上周", "3 周前"];
+
+    function deltaCell(cur, prev) {
+      const a = Number(cur) || 0;
+      const b = Number(prev) || 0;
+      if (!b) {
+        if (!a) return cell("—", "num");
+        return cell("+" + a, "num delta-up");
+      }
+      const diff = a - b;
+      if (!diff) return cell("0", "num");
+      return cell((diff > 0 ? "+" : "−") + Math.abs(diff), "num " + (diff > 0 ? "delta-up" : "delta-down"));
+    }
+
+    function weekRow(map, week) {
+      const hit = map.get(week);
+      return hit || { uv: 0, pv: 0 };
+    }
+
+    function paintWeeks(weeks) {
+      weekHead.replaceChildren();
+      weekRowsEl.replaceChildren();
+      if (!weeks.length) {
+        weekStatus.textContent = "还没有可以按周比的数据";
+        return;
+      }
+      weekStatus.textContent = weeks[0].current
+        ? "本周到 " + weeks[0].to + "（已过 " + weeks[0].days + " 天）"
+        : "";
+      const head = document.createElement("tr");
+      head.appendChild(headCell("来源"));
+      for (let i = 0; i < weeks.length; i++) {
+        const week = weeks[i];
+        const th = document.createElement("th");
+        th.className = "num";
+        th.textContent = WEEK_LABEL[i] || week.from;
+        const when = document.createElement("span");
+        when.className = "when";
+        when.textContent = week.current ? md(week.from) + "–至今" : md(week.from) + "–" + md(week.to);
+        th.appendChild(when);
+        head.appendChild(th);
+      }
+      head.appendChild(headCell("较上周"));
+      weekHead.appendChild(head);
+
+      const maps = [];
+      for (let i = 0; i < weeks.length; i++) {
+        const map = new Map();
+        const list = weeks[i].sources || [];
+        for (let k = 0; k < list.length; k++) map.set(list[k].src, list[k]);
+        maps.push(map);
+      }
+      const rankOn = weeks[0].uv ? weeks[0].sources : (weeks[1] ? weeks[1].sources : []);
+      const top = [];
+      for (let i = 0; i < rankOn.length && top.length < 8; i++) top.push(rankOn[i].src);
+      const rest = new Set();
+      for (let i = 0; i < maps.length; i++) {
+        for (const src of maps[i].keys()) {
+          if (top.indexOf(src) < 0) rest.add(src);
+        }
+      }
+
+      for (let i = 0; i < top.length; i++) {
+        const src = top[i];
+        const tr = document.createElement("tr");
+        tr.appendChild(cell(srcLabel(src)));
+        const uv = [];
+        for (let k = 0; k < maps.length; k++) {
+          const hit = weekRow(maps[k], src);
+          uv.push(hit.uv);
+          const td = cell(String(hit.uv), "num");
+          if (hit.pv) td.title = "PV " + hit.pv;
+          tr.appendChild(td);
+        }
+        tr.appendChild(deltaCell(uv[0], uv[1]));
+        weekRowsEl.appendChild(tr);
+      }
+
+      if (rest.size) {
+        const tr = document.createElement("tr");
+        tr.appendChild(cell("其他来源（" + rest.size + " 个）"));
+        const uv = [];
+        for (let k = 0; k < maps.length; k++) {
+          let sum = 0;
+          let pv = 0;
+          for (const src of rest) {
+            const hit = weekRow(maps[k], src);
+            sum += hit.uv;
+            pv += hit.pv;
+          }
+          uv.push(sum);
+          const td = cell(String(sum), "num");
+          if (pv) td.title = "PV " + pv;
+          tr.appendChild(td);
+        }
+        tr.appendChild(deltaCell(uv[0], uv[1]));
+        weekRowsEl.appendChild(tr);
+      }
+      const total = document.createElement("tr");
+      total.appendChild(cell("合计 UV"));
+      const uvs = [];
+      for (let k = 0; k < weeks.length; k++) {
+        uvs.push(weeks[k].uv || 0);
+        const td = cell(String(weeks[k].uv || 0), "num");
+        if (weeks[k].pv) td.title = "PV " + weeks[k].pv;
+        total.appendChild(td);
+      }
+      total.appendChild(deltaCell(uvs[0], uvs[1]));
+      weekRowsEl.appendChild(total);
+    }
+
+    function paintAll(all) {
+      allList = all.list || [];
+      allPage = 1;
+      let text = all.since
+        ? "自 " + all.since + " 起 · " + (all.activeDays || 0) + " 天有记录 · " + (all.sources || 0) + " 个来源"
+        : "还没有任何来路记录";
+      if (all.uv) text += " · UV " + all.uv + " · PV " + all.pv;
+      if (allList.length > ALL_PAGE) text += " · 每页 " + ALL_PAGE + " 个";
+      allStatus.textContent = text;
+      paintAllRows();
+    }
+
+    function paintAllRows() {
+      const pages = Math.max(1, Math.ceil(allList.length / ALL_PAGE));
+      if (allPage > pages) allPage = pages;
+      if (allPage < 1) allPage = 1;
+      const start = (allPage - 1) * ALL_PAGE;
+      const slice = allList.slice(start, start + ALL_PAGE);
+      allRows.replaceChildren();
+      for (let i = 0; i < slice.length; i++) {
+        const item = slice[i];
+        const tr = document.createElement("tr");
+        tr.dataset.src = item.src;
+        if (item.src === srcKey) tr.className = "is-on";
+        tr.append(
+          cell(srcLabel(item.src)),
+          cell(item.first || "—"),
+          cell(item.last || "—"),
+          cell(String(item.days), "num"),
+          cell(String(item.uv), "num"),
+          cell(String(item.pv), "num"),
+          cell(percent(item.share), "num"),
+        );
+        allRows.appendChild(tr);
+      }
+      allPager.replaceChildren();
+      allPager.hidden = allList.length <= ALL_PAGE;
+      for (let p = 1; p <= pages && !allPager.hidden; p++) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = String(p);
+        button.dataset.page = String(p);
+        button.className = p === allPage ? "solid" : "line";
+        if (p === allPage) {
+          button.disabled = true;
+          button.setAttribute("aria-current", "page");
+        }
+        allPager.appendChild(button);
+      }
+    }
+
+    async function openSource(src) {
+      srcKey = src;
+      srcPanel.hidden = false;
+      srcName.textContent = srcLabel(src);
+      srcStatus.textContent = "正在读取…";
+      srcRows.replaceChildren();
+      srcHint.textContent = "按天列出这个来源的 UV / PV，占比是它占当天全部来路 UV 的多少。最新的一天在最上面。";
+      paintAllRows();
+      try {
+        const res = await fetch("/admin/api/sources/daily?src=" + encodeURIComponent(src), {
+          cache: "no-store",
+          credentials: "same-origin",
+        });
+        if (res.status === 401) {
+          showLogin("口令已失效");
+          return;
+        }
+        const data = await readJson(res);
+        if (!res.ok || !data) {
+          srcStatus.textContent = "没有返回这个来源的明细";
+          return;
+        }
+        const daily = data.daily || [];
+        srcStatus.textContent = daily.length
+          ? (data.activeDays || daily.length) + " 天有记录 · UV " + (data.uv || 0) + " · PV " + (data.pv || 0)
+          : "这个来源还没有可用明细";
+        for (let i = 0; i < daily.length; i++) {
+          const row = daily[i];
+          const tr = document.createElement("tr");
+          tr.append(
+            cell(row.day),
+            cell(String(row.uv), "num"),
+            cell(String(row.pv), "num"),
+            cell(percent(row.share), "num"),
+          );
+          srcRows.appendChild(tr);
+        }
+      } catch {
+        srcStatus.textContent = "没有返回这个来源的明细";
+      }
+    }
+
+    async function refreshSources() {
+      sourcesStatus.textContent = "正在读取…";
+      try {
+        const res = await fetch("/admin/api/sources?days=30", { cache: "no-store", credentials: "same-origin" });
+        if (res.status === 401) {
+          showLogin("口令已失效");
+          return;
+        }
+        const data = await readJson(res);
+        if (!res.ok || !data) {
+          sourcesStatus.textContent = "没有返回来路";
+          return;
+        }
+        paintSources(data);
+        if (!srcPanel.hidden && srcKey) openSource(srcKey);
+      } catch {
+        sourcesStatus.textContent = "没有返回来路";
+      }
+    }
+
     async function kick(person, button) {
       button.disabled = true;
       const minutes = Number(document.getElementById("kick-span").value);
@@ -1129,6 +1511,27 @@ export const adminHtml = `<!DOCTYPE html>
       if (!page || page === visitPage) return;
       visitPage = page;
       paintVisitRows();
+    });
+
+    allPager.addEventListener("click", (event) => {
+      const button = event.target.closest("button");
+      if (!button || button.disabled) return;
+      const page = Number(button.dataset.page);
+      if (!page || page === allPage) return;
+      allPage = page;
+      paintAllRows();
+    });
+
+    allRows.addEventListener("click", (event) => {
+      const tr = event.target.closest("tr[data-src]");
+      if (!tr || !tr.dataset.src) return;
+      openSource(tr.dataset.src);
+    });
+
+    document.getElementById("src-close").addEventListener("click", () => {
+      srcPanel.hidden = true;
+      srcKey = "";
+      paintAllRows();
     });
 
     document.getElementById("board-tabs").addEventListener("click", (event) => {

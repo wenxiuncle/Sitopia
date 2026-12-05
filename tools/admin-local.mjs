@@ -105,6 +105,18 @@ export function handleLocalAdmin(req, res, lobby) {
     });
     return true;
   }
+  if (path === "/lobby/hit") {
+    if (req.method !== "POST") {
+      res.writeHead(405);
+      res.end();
+      return true;
+    }
+    readBody(req, 1024).then((body) => {
+      const result = lobby.hit(body || {}, clientIp(req));
+      send(res, result.status, result.body);
+    });
+    return true;
+  }
   if (path !== "/admin" && path !== "/admin/" && !path.startsWith("/admin/api/")) return false;
   if (path === "/admin" || path === "/admin/") {
     // 和线上一样：口令对了才发整页后台。本机没设口令时照旧直接放行（只监听 127.0.0.1）。
@@ -230,6 +242,19 @@ async function route(req, res, lobby, path, url) {
   }
   if (path === "/admin/api/visits" && req.method === "GET") {
     send(res, 200, lobby.visits(url.searchParams.get("day")));
+    return;
+  }
+  if (path === "/admin/api/sources" && req.method === "GET") {
+    send(res, 200, lobby.sources(url.searchParams.get("days")));
+    return;
+  }
+  if (path === "/admin/api/sources/daily" && req.method === "GET") {
+    const src = url.searchParams.get("src") || "";
+    if (!src) {
+      send(res, 400, { error: "src" });
+      return;
+    }
+    send(res, 200, lobby.sourcesDaily(src));
     return;
   }
   if (path === "/admin/api/max" && req.method === "POST") {

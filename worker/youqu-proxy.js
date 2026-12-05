@@ -274,7 +274,8 @@ export default {
       url.pathname === "/lobby/beat" ||
       url.pathname === "/lobby/leave" ||
       url.pathname === "/lobby/music" ||
-      url.pathname === "/lobby/arrange"
+      url.pathname === "/lobby/arrange" ||
+      url.pathname === "/lobby/hit"
     ) {
       return forward(request, env);
     }

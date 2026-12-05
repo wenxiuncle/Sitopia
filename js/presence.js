@@ -15,6 +15,32 @@ function lobbyBase() {
   return PUBLIC_LOBBY;
 }
 
+// 昵称页的来路：一页只报一次。ws 地址换成 http 再拼 /lobby/hit，
+// 本机就走自己的服务，线上走反代转给房间。
+let hitSent = false;
+function reportHit() {
+  if (hitSent) return;
+  hitSent = true;
+  let target = "";
+  try {
+    target = lobbyBase().replace(/^ws/, "http").replace(/\/lobby$/, "/lobby/hit");
+  } catch {
+    return;
+  }
+  const body = JSON.stringify({ q: location.search || "", ref: document.referrer || "" });
+  try {
+    const blob = new Blob([body], { type: "text/plain;charset=UTF-8" });
+    if (navigator.sendBeacon && navigator.sendBeacon(target, blob)) return;
+  } catch {
+    /* 退回 fetch。 */
+  }
+  try {
+    fetch(target, { method: "POST", body, keepalive: true, mode: "cors", credentials: "omit" }).catch(() => {});
+  } catch {
+    /* 记不上就算了，不影响进馆。 */
+  }
+}
+
 const NAME_KEY = "quzhan-museum-name";
 const NAMED_KEY = "quzhan-museum-named";
 const MAP_KEY = "quzhan-museum-map";
@@ -1873,6 +1899,8 @@ export function mountPresence(options) {
   } else {
     online.textContent = "先起个名字";
     showNameGate();
+    // 只有真的落在昵称页才算一次来路；带调试坐标直达的预览不算。
+    if (!poseSkip) reportHit();
   }
 
   function drawPlan() {

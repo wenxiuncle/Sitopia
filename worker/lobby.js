@@ -62,6 +62,12 @@ import {
   visitView,
   addVisitTrend,
   emptyVisitTrend,
+  HIT_KEEP_DAYS,
+  SELF_HOSTS,
+  buildSourceDaily,
+  buildSourceStats,
+  shiftDay,
+  sourceOf,
 } from "../tools/room.mjs";
 import { safeEqual } from "../tools/admin-auth.mjs";
 
@@ -138,6 +144,7 @@ async function readJson(request, limit) {
 }
 
 let visitsSchemaReady = false;
+let hitsSchemaReady = false;
 
 export class SitopiaLobby extends DurableObject {
   constructor(ctx, env) {
@@ -290,6 +297,65 @@ export class SitopiaLobby extends DurableObject {
     } catch {
       /* 过期记录下次再删。 */
     }
+  }
+
+  // 来路：昵称页每打开一次记一条。同一天同一个地址只留一行，
+  // views 累加，src 保留当天第一次来的那条。
+  ensureHits() {
+    if (hitsSchemaReady) return;
+    this.sql(
+      "CREATE TABLE IF NOT EXISTS hits (" +
+      "day TEXT NOT NULL," +
+      "ip TEXT NOT NULL," +
+      "src TEXT NOT NULL," +
+      "views INTEGER NOT NULL DEFAULT 0," +
+      "ts INTEGER NOT NULL DEFAULT 0," +
+      "PRIMARY KEY (day, ip)" +
+      ")",
+    );
+    this.sql("CREATE INDEX IF NOT EXISTS hits_day ON hits(day)");
+    hitsSchemaReady = true;
+  }
+
+  pruneHits(now) {
+    if (this.hitPruned && now - this.hitPruned < 3600000) return;
+    try {
+      this.sql("DELETE FROM hits WHERE day < ?", shiftDay(shanghaiDay(now), -HIT_KEEP_DAYS));
+      this.hitPruned = now;
+    } catch {
+      /* 过期来路下次再删。 */
+    }
+  }
+
+  hitRows() {
+    this.ensureHits();
+    return this.sql(
+      "SELECT day, src, COUNT(*) AS uv, COALESCE(SUM(views), 0) AS pv FROM hits GROUP BY day, src",
+    ).toArray();
+  }
+
+  async noteHit(request) {
+    const body = await readJson(request, 1024);
+    if (!body) return json({ ok: false }, 400);
+    const now = Date.now();
+    try {
+      this.ensureHits();
+      const ip = clientIp(request, this.token) || "unknown";
+      const day = shanghaiDay(now);
+      const src = sourceOf(body.q, body.ref, SELF_HOSTS);
+      this.sql(
+        "INSERT INTO hits (day, ip, src, views, ts) VALUES (?, ?, ?, 1, ?) " +
+        "ON CONFLICT(day, ip) DO UPDATE SET views = hits.views + 1, ts = excluded.ts",
+        day,
+        ip,
+        src,
+        now,
+      );
+      this.pruneHits(now);
+    } catch {
+      /* 来路没记上，昵称页照常开门。 */
+    }
+    return json({ ok: true }, 200, request);
   }
 
   noteArrival(row) {
@@ -618,6 +684,15 @@ export class SitopiaLobby extends DurableObject {
         trend: trend.points,
       }, 200);
     }
+    if (url.pathname === "/admin/api/sources" && request.method === "GET") {
+      const days = Number(url.searchParams.get("days")) || 30;
+      return json(buildSourceStats(this.hitRows(), Date.now(), days), 200);
+    }
+    if (url.pathname === "/admin/api/sources/daily" && request.method === "GET") {
+      const src = url.searchParams.get("src") || "";
+      if (!src) return json({ error: "src" }, 400);
+      return json(buildSourceDaily(this.hitRows(), Date.now(), src), 200);
+    }
     if (url.pathname === "/admin/api/music" && request.method === "GET") {
       return json(musicDesk(this.music), 200);
     }
@@ -734,6 +809,10 @@ export class SitopiaLobby extends DurableObject {
     if (url.pathname === "/lobby/leave") {
       if (request.method !== "POST") return new Response("method", { status: 405 });
       return this.leave(request);
+    }
+    if (url.pathname === "/lobby/hit") {
+      if (request.method !== "POST") return new Response("method", { status: 405 });
+      return this.noteHit(request);
     }
     if (url.pathname.startsWith("/admin/api/")) return this.admin(request);
     if (!allow(request.headers.get("Origin"))) return new Response("forbidden", { status: 403 });
@@ -875,6 +954,7 @@ export class SitopiaLobby extends DurableObject {
     // 清理过期来访挪到心跳里做（自带一小时节流），
     // 原来只有人打开后台“来访”页才清，于是表只增不删、每次唤醒都要扫一遍。
     this.pruneVisitStore(now);
+    this.pruneHits(now);
     const swept = this.sweepSolo(now);
     if (swept) await this.persistSolo();
     const ev = await this.noteMusic(this.roster(), now);
@@ -993,6 +1073,13 @@ export default {
         /* 记不住就下次再问。 */
       }
       return countReply(body);
+    }
+    // 来路：昵称页用 sendBeacon 报一次。不查 Origin（beacon 本来就不等回执），
+    // 真正干活的是 DO 里的 noteHit，这里只负责把请求送到同一个房间实例。
+    if (url.pathname === "/lobby/hit") {
+      if (request.method !== "POST") return new Response("method", { status: 405 });
+      const stub = env.LOBBY.get(env.LOBBY.idFromName("hall"));
+      return stub.fetch(request);
     }
     if (url.pathname === "/lobby/beat" || url.pathname === "/lobby/leave") {
       if (request.method === "OPTIONS") return preflight(request);

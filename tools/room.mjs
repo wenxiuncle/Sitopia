@@ -1232,3 +1232,284 @@ export function onClientMessage(people, log, person, msg, now, room) {
   }
   return { close: false, out };
 }
+
+// ── 来路（首触）──────────────────────────────────────────────
+// 昵称页每打开一次记一条：同一天同一个地址只留一行，views 累加，
+// src 固定成当天第一次来的那条（首触口径）。和来访记录是两本账，
+// 这边记的是「还没进馆、正在起名」的那一步。
+
+export const HIT_KEEP_DAYS = 365;
+export const SOURCE_TOP = 12;
+export const SOURCE_WEEKS = 4;
+
+// 博物馆自己的域名不算来路，从这些站跳回首页只当直接打开。
+export const SELF_HOSTS = [
+  "wenxiuncle.github.io",
+  "sitopia.youquhome.com",
+  "lobby.youquhome.com",
+  "127.0.0.1",
+  "localhost",
+];
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function dayNumber(day) {
+  const clean = cleanDay(day);
+  if (!clean) return NaN;
+  return Math.round(
+    Date.UTC(Number(clean.slice(0, 4)), Number(clean.slice(5, 7)) - 1, Number(clean.slice(8, 10))) / DAY_MS,
+  );
+}
+
+export function shiftDay(day, delta) {
+  const n = dayNumber(day);
+  if (!Number.isFinite(n)) return "";
+  return new Date((n + delta) * DAY_MS).toISOString().slice(0, 10);
+}
+
+// 周一算一周的开头。getUTCDay 里 0 是周日，先加 6 再取模就变成周一 0。
+export function weekStart(day) {
+  const n = dayNumber(day);
+  if (!Number.isFinite(n)) return "";
+  const dow = new Date(n * DAY_MS).getUTCDay();
+  return shiftDay(day, -((dow + 6) % 7));
+}
+
+function weekdayOf(day) {
+  const n = dayNumber(day);
+  if (!Number.isFinite(n)) return 1;
+  return ((new Date(n * DAY_MS).getUTCDay() + 6) % 7) + 1;
+}
+
+// 只留能在地址栏里认出来的字符，别让来路把后台表格撑破。
+export function sourceSlug(value) {
+  const text = String(value || "").trim().toLowerCase().replace(/^https?:\/\//, "");
+  let out = "";
+  for (const ch of text) {
+    if (/[a-z0-9._:\/-]/.test(ch)) out += ch;
+  }
+  return out.slice(0, 48);
+}
+
+function hostOf(href) {
+  try {
+    return new URL(String(href || "")).host.replace(/^www\./, "").toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+// 顺序：utm 投放 > ?ref= 推荐 > 站外来路域名 > 直接打开。
+// 首触只认第一次：同一天再来，src 不变。
+export function sourceOf(query, referrer, selfHosts) {
+  const params = new URLSearchParams(String(query || "").replace(/^\?/, ""));
+  const utm = sourceSlug(params.get("utm_source"));
+  if (utm) {
+    const medium = sourceSlug(params.get("utm_medium"));
+    return ("utm:" + utm + (medium ? "/" + medium : "")).slice(0, 64);
+  }
+  const ref = sourceSlug(params.get("ref") || params.get("from"));
+  if (ref) return ("ref:" + ref).slice(0, 64);
+  const host = hostOf(referrer);
+  const own = Array.isArray(selfHosts) ? selfHosts : SELF_HOSTS;
+  if (host && own.indexOf(host) < 0) return ("link:" + host).slice(0, 64);
+  return "direct";
+}
+
+function hitBucket() {
+  return { uv: 0, pv: 0, days: new Set() };
+}
+
+function addToBucket(bucket, row) {
+  bucket.uv += row.uv;
+  bucket.pv += row.pv;
+  bucket.days.add(row.day);
+}
+
+function share(part, whole) {
+  if (!whole) return 0;
+  return Math.round((part / whole) * 10000) / 10000;
+}
+
+function sourceList(map, totalUv) {
+  const list = [];
+  for (const bucket of map.values()) {
+    list.push({
+      src: bucket.src,
+      uv: bucket.uv,
+      pv: bucket.pv,
+      days: bucket.days.size,
+      share: share(bucket.uv, totalUv),
+    });
+  }
+  list.sort((a, b) => b.uv - a.uv || b.pv - a.pv || (a.src < b.src ? -1 : a.src > b.src ? 1 : 0));
+  return list;
+}
+
+function collectSource(map, src) {
+  let bucket = map.get(src);
+  if (!bucket) {
+    bucket = { src, uv: 0, pv: 0, days: new Set() };
+    map.set(src, bucket);
+  }
+  return bucket;
+}
+
+// rows: [{ day, src, uv, pv }]，已经是按天按来源聚合过的。
+export function buildSourceStats(rows, now, days) {
+  const at = Number(now) || Date.now();
+  const span = Math.min(Math.max(Number(days) || 30, 1), HIT_KEEP_DAYS);
+  const today = shanghaiDay(at);
+  const windowFrom = shiftDay(today, -(span - 1));
+  const list = [];
+  for (let i = 0; i < (rows || []).length; i++) {
+    const row = rows[i];
+    const day = cleanDay(row && row.day);
+    if (!day) continue;
+    const uv = Math.max(0, Number(row.uv) || 0);
+    const pv = Math.max(0, Number(row.pv) || 0);
+    if (!uv && !pv) continue;
+    list.push({ day, src: sourceSlug(row.src) || "unknown", uv, pv });
+  }
+
+  // 来路（首触）：窗口内按来源汇总，取 UV 最高的前几条。
+  const window = hitBucket();
+  const first = new Map();
+  for (let i = 0; i < list.length; i++) {
+    const row = list[i];
+    if (row.day < windowFrom || row.day > today) continue;
+    addToBucket(window, row);
+    addToBucket(collectSource(first, row.src), row);
+  }
+  const ranked = sourceList(first, window.uv);
+  const firstRows = ranked.length > SOURCE_TOP ? ranked.slice(0, SOURCE_TOP) : ranked;
+
+  // 按周对比：每列天数一样（都取该周最后「已过的天数」天），本周不跟满周比。
+  const weekHead = weekStart(today);
+  const elapsed = weekdayOf(today);
+  const weeks = [];
+  for (let k = 0; k < SOURCE_WEEKS; k++) {
+    let from, to;
+    if (k === 0) {
+      from = weekHead;
+      to = today;
+    } else {
+      to = shiftDay(weekHead, -7 * k + 6);
+      from = shiftDay(to, -(elapsed - 1));
+    }
+    const bucket = hitBucket();
+    const bySrc = new Map();
+    for (let i = 0; i < list.length; i++) {
+      const row = list[i];
+      if (row.day < from || row.day > to) continue;
+      addToBucket(bucket, row);
+      addToBucket(collectSource(bySrc, row.src), row);
+    }
+    weeks.push({
+      from,
+      to,
+      days: elapsed,
+      current: k === 0,
+      uv: bucket.uv,
+      pv: bucket.pv,
+      activeDays: bucket.days.size,
+      sources: sourceList(bySrc, bucket.uv),
+    });
+  }
+
+  // 全部来源（历史累计）：不受 30 天窗口限制，明细本身只留 365 天。
+  const all = {
+    since: "",
+    until: "",
+    activeDays: 0,
+    uv: 0,
+    pv: 0,
+    sources: 0,
+    list: [],
+  };
+  const daysSeen = new Set();
+  const hist = new Map();
+  for (let i = 0; i < list.length; i++) {
+    const row = list[i];
+    if (!all.since || row.day < all.since) all.since = row.day;
+    if (!all.until || row.day > all.until) all.until = row.day;
+    all.uv += row.uv;
+    all.pv += row.pv;
+    daysSeen.add(row.day);
+    const bucket = collectSource(hist, row.src);
+    addToBucket(bucket, row);
+  }
+  all.activeDays = daysSeen.size;
+  all.sources = hist.size;
+  const histList = sourceList(hist, all.uv);
+  const firstDayOf = new Map();
+  const lastDayOf = new Map();
+  for (let i = 0; i < list.length; i++) {
+    const row = list[i];
+    if (!firstDayOf.has(row.src) || row.day < firstDayOf.get(row.src)) firstDayOf.set(row.src, row.day);
+    if (!lastDayOf.has(row.src) || row.day > lastDayOf.get(row.src)) lastDayOf.set(row.src, row.day);
+  }
+  all.list = histList.map((item) => ({
+    src: item.src,
+    uv: item.uv,
+    pv: item.pv,
+    days: item.days,
+    share: item.share,
+    first: firstDayOf.get(item.src) || "",
+    last: lastDayOf.get(item.src) || "",
+  }));
+
+  return {
+    now: at,
+    days: span,
+    keepDays: HIT_KEEP_DAYS,
+    window: {
+      from: windowFrom,
+      to: today,
+      uv: window.uv,
+      pv: window.pv,
+      activeDays: window.days.size,
+      sources: ranked.length,
+      first: firstRows,
+    },
+    weeks,
+    all,
+  };
+}
+
+// 单个来源的逐日明细，最新在最上面；占比是它占当天全部来路 UV 的多少。
+export function buildSourceDaily(rows, now, src) {
+  const at = Number(now) || Date.now();
+  const want = sourceSlug(src) || "unknown";
+  const totals = new Map();
+  const mine = new Map();
+  for (let i = 0; i < (rows || []).length; i++) {
+    const row = rows[i];
+    const day = cleanDay(row && row.day);
+    if (!day) continue;
+    const uv = Math.max(0, Number(row.uv) || 0);
+    const pv = Math.max(0, Number(row.pv) || 0);
+    if (!uv && !pv) continue;
+    totals.set(day, (totals.get(day) || 0) + uv);
+    if ((sourceSlug(row.src) || "unknown") !== want) continue;
+    const acc = mine.get(day) || { day, uv: 0, pv: 0 };
+    acc.uv += uv;
+    acc.pv += pv;
+    mine.set(day, acc);
+  }
+  const daily = [];
+  let uv = 0;
+  let pv = 0;
+  for (const row of mine.values()) {
+    uv += row.uv;
+    pv += row.pv;
+    daily.push({
+      day: row.day,
+      uv: row.uv,
+      pv: row.pv,
+      share: share(row.uv, totals.get(row.day) || 0),
+    });
+  }
+  daily.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
+  return { src: want, now: at, uv, pv, activeDays: daily.length, daily };
+}

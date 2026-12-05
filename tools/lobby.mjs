@@ -46,6 +46,12 @@ import {
   visitLeftAt,
   visitTrend,
   visitsOnDay,
+  HIT_KEEP_DAYS,
+  SELF_HOSTS,
+  buildSourceDaily,
+  buildSourceStats,
+  shiftDay,
+  sourceOf,
   deskView,
   dropNote,
   dropSay,
@@ -97,6 +103,8 @@ export function attachLobby(server) {
   const log = [];
   const solo = new Map();
   const visits = createVisitBook();
+  // 来路：key 是「日期|地址」，同一个地址一天只有一行，views 累加。
+  const hits = new Map();
   let arrange = cleanArrange(null);
   const room = { maxPeople: MAX_PEOPLE, kicks: {}, music: blankMusic(Date.now()), videos: blankVideos(), robot: blankRobot(), notes: [], lift: createSharedLift(Date.now()) };
 
@@ -460,6 +468,55 @@ export function attachLobby(server) {
         visits: page.visits,
         trend: visitTrend(visits, now),
       };
+    },
+    hit(body, ip) {
+      const now = Date.now();
+      const who = cleanIp(ip) || "unknown";
+      const day = shanghaiDay(now);
+      const key = day + "|" + who;
+      const row = hits.get(key);
+      if (row) {
+        row.views += 1;
+        row.ts = now;
+      } else {
+        hits.set(key, {
+          day,
+          src: sourceOf(body && body.q, body && body.ref, SELF_HOSTS),
+          views: 1,
+          ts: now,
+        });
+      }
+      const keep = shiftDay(day, -HIT_KEEP_DAYS);
+      for (const [old, item] of hits) if (item.day < keep) hits.delete(old);
+      return { status: 200, body: { ok: true } };
+    },
+    sources(days) {
+      const grouped = new Map();
+      for (const row of hits.values()) {
+        const key = row.day + "|" + row.src;
+        let acc = grouped.get(key);
+        if (!acc) {
+          acc = { day: row.day, src: row.src, uv: 0, pv: 0 };
+          grouped.set(key, acc);
+        }
+        acc.uv += 1;
+        acc.pv += row.views;
+      }
+      return buildSourceStats(Array.from(grouped.values()), Date.now(), Number(days) || 30);
+    },
+    sourcesDaily(src) {
+      const grouped = new Map();
+      for (const row of hits.values()) {
+        const key = row.day + "|" + row.src;
+        let acc = grouped.get(key);
+        if (!acc) {
+          acc = { day: row.day, src: row.src, uv: 0, pv: 0 };
+          grouped.set(key, acc);
+        }
+        acc.uv += 1;
+        acc.pv += row.views;
+      }
+      return buildSourceDaily(Array.from(grouped.values()), Date.now(), src);
     },
     arrange() {
       return arrange;
