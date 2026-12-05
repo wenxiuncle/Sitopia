@@ -1263,8 +1263,7 @@ export const adminHtml = `<!DOCTYPE html>
       weekStatus.textContent = weeks[0].current
         ? "本周到 " + weeks[0].to + "（已过 " + weeks[0].days + " 天）"
         : "";
-      const head = document.createElement("tr");
-      head.appendChild(headCell("来源"));
+      weekHead.appendChild(headCell("来源"));
       for (let i = 0; i < weeks.length; i++) {
         const week = weeks[i];
         const th = document.createElement("th");
@@ -1274,10 +1273,11 @@ export const adminHtml = `<!DOCTYPE html>
         when.className = "when";
         when.textContent = week.current ? md(week.from) + "–至今" : md(week.from) + "–" + md(week.to);
         th.appendChild(when);
-        head.appendChild(th);
+        weekHead.appendChild(th);
       }
-      head.appendChild(headCell("较上周"));
-      weekHead.appendChild(head);
+      const deltaHead = headCell("较上周");
+      deltaHead.className = "num";
+      weekHead.appendChild(deltaHead);
 
       const maps = [];
       for (let i = 0; i < weeks.length; i++) {
