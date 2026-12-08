@@ -1,4 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" shape-rendering="crispEdges">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#9d4030" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
   <title>趣站博物馆</title>
-  <path fill="#4d4d4d" d="M128 128h256v64H128zM128 192h64v128h-64zM320 192h64v128h-64zM128 320h256v64H128zM320 384h128v64H320z"/>
+  <path d="M3.5 9.2 12 4.3l8.5 4.9"/>
+  <path d="M5.6 10.6v7M9.5 10.6v7M14.5 10.6v7M18.4 10.6v7"/>
+  <path d="M3 19.7h18"/>
 </svg>
