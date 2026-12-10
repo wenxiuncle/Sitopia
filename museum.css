@@ -2214,6 +2214,80 @@ body {
 body.touch-play .gate-foot-keys { display: none; }
 body.touch-play .gate-foot-touch { display: flex; }
 
+/* 收录徽章：只在昵称页出现，贴屏幕右下角，按 4388 → 小鸡秒玩 → 有趣网址之家 的顺序排。
+   和昵称页一起淡入淡出：跟着 body 上的 #name-gate.is-shown 走，不用 JS 开关；opacity 与
+   visibility 分开过渡，收场时先淡干净、再撤出 Tab 键顺序。 */
+#gate-badges {
+  position: fixed;
+  right: 22px;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  z-index: 8;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  /* 别压到左边那块昵称卡：卡宽 min(560px, 47vw)、最小 432px。 */
+  max-width: calc(100vw - max(432px, min(560px, 47vw)) - 44px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.7s ease, visibility 0s linear 0.7s;
+}
+
+body:has(#name-gate.is-shown) #gate-badges {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 0.7s ease, visibility 0s;
+}
+
+#gate-badges a {
+  display: block;
+  line-height: 0;
+  border-radius: 8px;
+  transition: opacity 0.16s ease;
+}
+
+#gate-badges a:hover { opacity: 0.84; }
+
+#gate-badges img {
+  display: block;
+  /* 尺寸交给 img 上的 width/height（源文件是 2 倍图，按属性缩到 176×44 / 180×48）。 */
+}
+
+#gate-badges a:focus-visible {
+  outline: 2px solid var(--mu-brick);
+  outline-offset: 3px;
+}
+
+@media (max-width: 1120px) {
+  /* 桌面偏窄时把三枚缩到 30px 高：三枚缩完一共 364.5px，仍是一行，不会在 1024 这类屏上摞成两行。 */
+  #gate-badges img { width: auto; height: 30px; }
+}
+
+@media (max-width: 860px) {
+  /* 竖屏：三枚缩到 30px 高、放得进一行；抬到页脚上方（比页脚键位/版权行再高 22px），别压住键位提示和版权链接。 */
+  #gate-badges {
+    right: 12px;
+    bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+    gap: 6px;
+    max-width: calc(100vw - 24px);
+  }
+  #gate-badges img { width: auto; height: 30px; }
+}
+
+@media (max-width: 860px) and (max-height: 520px) {
+  /* 横屏手机：内容两侧留白多，改成右下角竖排，落在右侧空档里。 */
+  #gate-badges {
+    right: 10px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  #gate-badges img { width: auto; height: 24px; }
+}
+
 /* 公告：开始页上唯一的一个浮层，样式跟面板同一套。 */
 #notice {
   position: fixed;
@@ -4259,7 +4333,7 @@ body.dark-sky #tab-hint, body.dark-sky #seat-hint { color: var(--mu-ink); text-s
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #drawer, #panel, #lower, #sys-peek li, #chatter li, #loading, #name-gate,
+  #drawer, #panel, #lower, #sys-peek li, #chatter li, #loading, #name-gate, #gate-badges,
   .gate-enter, .gate-card, #drawer-toggle, #online, #day button,
   .menu-fold, .menu-fold svg { transition: none; }
   #tab-hint, #seat-hint, .load-earth, .load-stars,
