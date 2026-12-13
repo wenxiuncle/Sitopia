@@ -77,19 +77,24 @@ const server = http.createServer((req, res) => {
     res.end();
     return;
   }
-  fs.readFile(file, (err, buf) => {
-    if (err) {
-      res.writeHead(404);
-      res.end("not found");
-      return;
-    }
-    const ext = path.extname(file);
-    res.writeHead(200, {
-      "Content-Type": types[ext] || "application/octet-stream",
-      "Cache-Control": "no-cache",
+  const send = (target) => {
+    fs.readFile(target, (err, buf) => {
+      // 和 Cloudflare Pages 一样：/copyright 找不到时再试 copyright.html
+      if (err && !path.extname(target)) return send(target + ".html");
+      if (err) {
+        res.writeHead(404);
+        res.end("not found");
+        return;
+      }
+      const ext = path.extname(target);
+      res.writeHead(200, {
+        "Content-Type": types[ext] || "application/octet-stream",
+        "Cache-Control": "no-cache",
+      });
+      res.end(buf);
     });
-    res.end(buf);
-  });
+  };
+  send(file);
 });
 
 lobby = attachLobby(server);
