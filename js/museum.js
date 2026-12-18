@@ -129,7 +129,6 @@ const directPose =
 const view = document.getElementById("view");
 const loading = document.getElementById("loading");
 const loadingLabel = document.getElementById("loading-label");
-const loadingCount = document.getElementById("loading-count");
 const gateCount = document.getElementById("gate-count");
 const noticeCount = document.getElementById("notice-count");
 const loadingBar = document.getElementById("loading-bar");
@@ -527,14 +526,14 @@ function showFatal(message) {
   else loading.textContent = message;
 }
 
-// 加载页上的展品数就是馆里的展品数，不在页面里写死。先问 data/refresh.json 里那一行
-// 小字（和清单在同一个提交里更新），清单读到了再用清单本身对一次。以后抓来新展品，
-// 这里不用再手改。
+// 起名卡和更新公告上的展品数就是馆里的展品数，不在页面里写死。先问 data/refresh.json
+// 里那一行小字（和清单在同一个提交里更新），清单读到了再用清单本身对一次。以后抓来
+// 新展品，这里不用再手改。
 function showExhibitCount(value) {
   const count = Math.floor(Number(value));
   if (!(count > 0)) return;
   const text = String(count);
-  for (const node of [loadingCount, gateCount, noticeCount]) {
+  for (const node of [gateCount, noticeCount]) {
     if (node && node.textContent !== text) node.textContent = text;
   }
 }

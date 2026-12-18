@@ -106,9 +106,6 @@ export function mountTouch(hooks) {
   if (!coarse && !noHover) return;
   document.documentElement.classList.add("touch-play");
   document.body.classList.add("touch-play");
-  const hint = document.getElementById("loading-hint");
-  if (hint) hint.textContent = "免费在线玩 · 无需安装 · 左侧摇杆走动，滑动画面转视角";
-
   const stickEl = document.getElementById("stick");
   const jump = document.getElementById("touch-jump");
   const orbit = document.getElementById("touch-orbit");
