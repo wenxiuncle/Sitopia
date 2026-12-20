@@ -2236,7 +2236,7 @@ body:has(#name-gate.is-shown) #gate-badges {
 
 #gate-badges img {
   display: block;
-  /* 尺寸交给 img 上的 width/height（源文件是 2 倍图，按属性缩到 176×44 / 180×48）。 */
+  /* 尺寸交给 img 上的 width/height（按属性缩到 176×44；4388 那张是 2 倍位图，小鸡秒玩和有趣网址之家是 SVG）。 */
 }
 
 #gate-badges a:focus-visible {
