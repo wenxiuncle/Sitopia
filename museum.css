@@ -1018,7 +1018,8 @@ body:has(#corner.nav-open) #panel {
   flex-direction: column;
 }
 #guestbook #guestbook-hint {
-  margin: 64px 0;
+  /* 2026-12-23：提示语到上方页签、下方输入区的留白各减半（64→32）；卡片定高，省下的高度归留言列表。 */
+  margin: 32px 0;
   color: #3d3935;
   font-size: 16px;
   line-height: 1.6;
@@ -4102,11 +4103,12 @@ body.dark-sky #fps { color: #fdf7ea; }
 #boot #boot-close:hover { background: rgba(157, 64, 48, 0.1); color: var(--mu-ink); }
 #boot #boot-close:focus-visible { outline: 2px solid rgba(157, 64, 48, 0.45); outline-offset: 2px; }
 
-/* 留言板。 */
+/* 留言板。2026-12-23：底内边距减 8（61→53），分页行到光带图标顶的间隙从 16px 减半到 8px；
+   --card-pad-b 仍为 61px，只用于光带定位，光带本身不动。卡片定高，省下的高度全部归留言列表。 */
 #guestbook {
   --card-pad: 20px;
   --card-pad-b: 61px;
-  padding: 16px var(--card-pad) var(--card-pad-b);
+  padding: 16px var(--card-pad) calc(var(--card-pad-b) - 8px);
   background: rgba(250, 243, 230, 0.96);
   border: 1px solid var(--mu-line);
   border-radius: 18px;
@@ -4281,7 +4283,8 @@ body.dark-sky #tab-hint, body.dark-sky #seat-hint { color: var(--mu-ink); text-s
   #panel { --card-pad: 20px; --card-pad-b: 61px; padding: 22px var(--card-pad) var(--card-pad-b); border-radius: 16px; }
   #boot { --card-pad: 18px; --card-pad-b: 61px; padding: 16px var(--card-pad) var(--card-pad-b); border-radius: 16px; }
   #boot h2 { font-size: 19px; }
-  #guestbook { --card-pad: 16px; --card-pad-b: 61px; padding: 14px var(--card-pad) var(--card-pad-b); border-radius: 16px; }
+  /* 手机档也只把实际底内边距减 8（61→53），分页行到光带图标顶仍为 8px；--card-pad-b 保持 61px 管光带定位。 */
+  #guestbook { --card-pad: 16px; --card-pad-b: 61px; padding: 14px var(--card-pad) calc(var(--card-pad-b) - 8px); border-radius: 16px; }
   /* 手机档只收窄顶/横向内边距；底内边距仍减 8，发话框到光带图标顶保持 8px。 */
   .drawer-body { --card-pad: 14px; --card-pad-b: 61px; padding: 14px var(--card-pad) calc(var(--card-pad-b) - 8px); }
   /* 手机档内边距收窄，光带两侧跟着同一对 --card-pad 内收，不用另写覆盖。 */
