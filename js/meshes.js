@@ -1931,48 +1931,162 @@ const facadeMat = new THREE.MeshBasicMaterial({ color: 0x2c2926, fog: false });
 const backFaceMat = new THREE.MeshBasicMaterial({ color: 0x141210 });
 const backEdgeMat = new THREE.MeshBasicMaterial({ color: 0x6b5436 });
 
-// 字模铺一层发虚的暖白，贴在立体字背面。正面挡住字心，边上露出一圈光。
-function letterHalo(raster, box, gain) {
-  const pad = Math.max(12, Math.round(raster.height * 0.7));
-  const src = document.createElement("canvas");
-  src.width = raster.width;
-  src.height = raster.height;
-  const srcCtx = src.getContext("2d");
-  const image = srcCtx.createImageData(raster.width, raster.height);
-  for (let i = 0; i < raster.mask.length; i++) {
-    if (!raster.mask[i]) continue;
-    const o = i * 4;
-    image.data[o] = 255;
-    image.data[o + 1] = 246;
-    image.data[o + 2] = 228;
-    image.data[o + 3] = 255;
-  }
-  srcCtx.putImageData(image, 0, 0);
-  const canvas = document.createElement("canvas");
-  canvas.width = raster.width + pad * 2;
-  canvas.height = raster.height + pad * 2;
-  const ctx = canvas.getContext("2d");
-  ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = 0;
-  ctx.shadowColor = "rgba(255, 236, 205, 0.95)";
-  ctx.shadowBlur = pad * 0.72;
-  for (let i = 0; i < 5; i++) ctx.drawImage(src, pad, pad);
-  ctx.shadowColor = "rgba(255, 250, 242, 1)";
-  ctx.shadowBlur = Math.max(8, pad * 0.2);
-  for (let i = 0; i < 3; i++) ctx.drawImage(src, pad, pad);
-  // 方向字的光比厅外名牌暗。厅外名牌不传 gain。
-  if (gain != null && gain < 1) {
-    const dimmed = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const data = dimmed.data;
-    for (let i = 0; i < data.length; i += 4) {
-      data[i] = Math.round(data[i] * gain);
-      data[i + 1] = Math.round(data[i + 1] * gain);
-      data[i + 2] = Math.round(data[i + 2] * gain);
+// 滑动窗口盒式模糊，横竖各三遍近似高斯。把距离场的折脊揉开，只留一片匀开的软光。
+function boxBlurH(src, dst, w, h, r) {
+  const inv = 1 / (r * 2 + 1);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    let sum = 0;
+    for (let k = -r; k <= r; k++) if (k >= 0 && k < w) sum += src[row + k];
+    for (let x = 0; x < w; x++) {
+      dst[row + x] = sum * inv;
+      const add = x + r + 1;
+      const sub = x - r;
+      if (add < w) sum += src[row + add];
+      if (sub >= 0) sum -= src[row + sub];
     }
-    ctx.putImageData(dimmed, 0, 0);
   }
-  const tex = new THREE.CanvasTexture(canvas);
+}
+
+function boxBlurV(src, dst, w, h, r) {
+  const inv = 1 / (r * 2 + 1);
+  for (let x = 0; x < w; x++) {
+    let sum = 0;
+    for (let k = -r; k <= r; k++) if (k >= 0 && k < h) sum += src[k * w + x];
+    for (let y = 0; y < h; y++) {
+      dst[y * w + x] = sum * inv;
+      const add = y + r + 1;
+      const sub = y - r;
+      if (add < h) sum += src[add * w + x];
+      if (sub >= 0) sum -= src[sub * w + x];
+    }
+  }
+}
+
+// 一维距离变换：每个位置换成到最近字形格子的平方距离。横竖各做一次得到欧氏距离场。
+function edt1d(f, n, out, v, z) {
+  let k = 0;
+  v[0] = 0;
+  z[0] = -Infinity;
+  z[1] = Infinity;
+  for (let q = 1; q < n; q++) {
+    let s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * (q - v[k]));
+    while (s <= z[k]) {
+      k--;
+      s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * (q - v[k]));
+    }
+    k++;
+    v[k] = q;
+    z[k] = s;
+    z[k + 1] = Infinity;
+  }
+  k = 0;
+  for (let q = 0; q < n; q++) {
+    while (z[k + 1] < q) k++;
+    const dx = q - v[k];
+    out[q] = dx * dx + f[v[k]];
+  }
+}
+
+// 字模铺一层发虚的暖白，贴在立体字背面。正面挡住字心，笔画之间和外面露出光。
+// 一层是距离场里的轮廓光：紧贴字形处最亮，往外按指数慢慢沉入墙色。
+// 另一层是扩散：把等距线的尖角细棱揉成连续软光，再用软肩曝光收住高光。
+function letterHalo(raster, box, gain, reach) {
+  const W = raster.width;
+  const H = raster.height;
+  const mask = raster.mask;
+  const INF = 1e12;
+  const amp = 0.95;
+  const q = 2;
+  // 尾巴要留到看不见为止，不能到了平面边还剩一格亮色；距离场也要算满整张光晕。
+  const pad = Math.ceil(Math.round(H * 1.42) / q);
+  const bw = Math.ceil(W / q);
+  const bh = Math.ceil(H / q);
+  const w = bw + pad * 2;
+  const h = bh + pad * 2;
+  const FW = w * q;
+  const FH = h * q;
+  const N = FW * FH;
+  const OFF = pad * q;
+  const tau = reach == null ? 30 : reach;
+  const maxLen = Math.max(FW, FH);
+  const line = new Float64Array(maxLen);
+  const squared = new Float64Array(maxLen);
+  const v = new Int32Array(maxLen);
+  const z = new Float64Array(maxLen + 1);
+  const rows = new Float64Array(N);
+  for (let y = 0; y < FH; y++) {
+    const row = y * FW;
+    const ly = y - OFF;
+    const inside = ly >= 0 && ly < H;
+    for (let x = 0; x < FW; x++) {
+      const lx = x - OFF;
+      line[x] = inside && lx >= 0 && lx < W && mask[ly * W + lx] ? 0 : INF;
+    }
+    edt1d(line, FW, squared, v, z);
+    for (let x = 0; x < FW; x++) rows[row + x] = squared[x];
+  }
+  const dist2 = new Float64Array(N);
+  for (let x = 0; x < FW; x++) {
+    for (let y = 0; y < FH; y++) line[y] = rows[y * FW + x];
+    edt1d(line, FH, squared, v, z);
+    for (let y = 0; y < FH; y++) dist2[y * FW + x] = squared[y];
+  }
+  const base = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let sum = 0;
+      for (let yy = 0; yy < q; yy++) {
+        const row = (y * q + yy) * FW + x * q;
+        for (let xx = 0; xx < q; xx++) {
+          const d = dist2[row + xx];
+          sum += d === 0 ? 1 : amp * Math.exp(-Math.sqrt(d) / tau);
+        }
+      }
+      base[y * w + x] = sum / (q * q);
+    }
+  }
+  // 距离变换的等距线在笔画弯角会折成细棱；把亮度场再柔柔地晕开一道，抹掉放射的硬线。
+  const temp = new Float32Array(w * h);
+  for (let pass = 0; pass < 3; pass++) {
+    boxBlurH(base, temp, w, h, 12);
+    boxBlurV(temp, base, w, h, 12);
+  }
+  // 方向字的光比厅外名牌暗：gain 只把光的颜色压暗，不改光斑的形状。
+  const k = gain == null ? 1 : gain;
+  // 扩散会压低贴着字边的峰值。按本张光的实际峰值做软肩曝光：最近处仍亮到暖白，
+  // 往外平缓回落，但不会像线性拉亮那样亮成一大块死白。
+  let peak = 0;
+  for (let i = 0; i < base.length; i++) if (base[i] > peak) peak = base[i];
+  const shoulder = 1 - Math.exp(-1.7);
+  const pixels = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const exposed = (1 - Math.exp(-1.7 * base[i] / peak)) / shoulder;
+      const v = Math.min(1, Math.max(0, exposed * 0.975));
+      // 暗处偏琥珀，贴近灯芯才提白；不是整层一个死色。
+      let t = (v - 0.45) / 0.5;
+      t = t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
+      // 低位有序抖动：暗处每级只差一点亮度，不抖的话渐变外沿会析出等高线。
+      let noise = (0.06711056 * x + 0.00583715 * y) % 1;
+      noise = 52.9829189 * noise;
+      noise -= Math.floor(noise);
+      const o = i * 4;
+      pixels[o] = Math.round(255 * k);
+      pixels[o + 1] = Math.round((238 + 12 * t) * k);
+      pixels[o + 2] = Math.round((216 + 24 * t) * k);
+      pixels[o + 3] = Math.min(255, Math.max(0, Math.round(v * 255 + noise - 0.5)));
+    }
+  }
+  // 直接传原始像素，不经 Canvas 的预乘存储；低透明区的暖色才不会被压灰。
+  const tex = new THREE.DataTexture(pixels, w, h, THREE.RGBAFormat, THREE.UnsignedByteType);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.flipY = true;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = 4;
   tex.needsUpdate = true;
   const mat = new THREE.MeshBasicMaterial({
     map: tex,
@@ -1983,8 +2097,8 @@ function letterHalo(raster, box, gain) {
     polygonOffsetFactor: -4,
     polygonOffsetUnits: -4,
   });
-  const plane = new THREE.Mesh(new THREE.PlaneGeometry(canvas.width, canvas.height), mat);
-  plane.position.set(raster.width / 2 - box.cx, raster.height / 2 - box.cy, 0);
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(w * q, h * q), mat);
+  plane.position.set(bw * q / 2 - box.cx, bh * q / 2 - box.cy, 0);
   plane.renderOrder = 2;
   return plane;
 }
@@ -2187,7 +2301,7 @@ function solidSign(sign) {
       group.add(mesh);
     }
     if (sign.backlight) {
-      const halo = letterHalo(raster, box, sign.mark ? 0.64 : 1);
+      const halo = letterHalo(raster, box, sign.mark ? 0.64 : 1, sign.mark ? 46 : 32);
       // 字背离门墙只有 1 厘米。光卡片按像素塞到墙里会被深度测试吃掉，收到字背后面 4 毫米。
       halo.position.z = -0.004 / scale;
       group.add(halo);
