@@ -3468,7 +3468,9 @@ body.dark-sky #fps { color: #fdf7ea; }
 .drawer-body {
   --card-pad: 18px;
   --card-pad-b: 61px;
-  padding: 18px var(--card-pad) var(--card-pad-b);
+  /* 2026-12-23：消息页底部发话框到光带图标顶的间隙对齐大屏卡（8px）。--card-pad-b 仍留 61
+     只管光带位置，只把底内边距减 8（实际 53 = 8 + 图标顶离卡底 45）。 */
+  padding: 18px var(--card-pad) calc(var(--card-pad-b) - 8px);
   border-radius: 16px;
   display: flex;
   flex-direction: column;
@@ -4280,7 +4282,8 @@ body.dark-sky #tab-hint, body.dark-sky #seat-hint { color: var(--mu-ink); text-s
   #boot { --card-pad: 18px; --card-pad-b: 61px; padding: 16px var(--card-pad) var(--card-pad-b); border-radius: 16px; }
   #boot h2 { font-size: 19px; }
   #guestbook { --card-pad: 16px; --card-pad-b: 61px; padding: 14px var(--card-pad) var(--card-pad-b); border-radius: 16px; }
-  .drawer-body { --card-pad: 14px; --card-pad-b: 61px; padding: 14px var(--card-pad) var(--card-pad-b); }
+  /* 手机档只收窄顶/横向内边距；底内边距仍减 8，发话框到光带图标顶保持 8px。 */
+  .drawer-body { --card-pad: 14px; --card-pad-b: 61px; padding: 14px var(--card-pad) calc(var(--card-pad-b) - 8px); }
   /* 手机档内边距收窄，光带两侧跟着同一对 --card-pad 内收，不用另写覆盖。 */
   /* 手机上卡片右内边距是 14px，跟着改，滑块照样离描边 6px。 */
   .drawer-main,
@@ -4361,3 +4364,59 @@ html.q-low body.reading #drawer {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
+
+/* 2026-12-23 抽屉底部对齐（设置 / 帮助 / 项目 → 消息页发话框）：
+   消息页的发话框底边贴住内容盒底（到光带图标顶 8px）；设置、帮助内容较短时，
+   把剩余高度分给各段之间（设置）或列表行间（帮助），最后一项底边也落在同一条线上；
+   内容超高时回到原来的紧凑节奏并正常滚动。只动竖向余量，不碰光带、底内边距、
+   表情 / 控件内部布局或消息页；下面 hidden 规则防止 ID 的 display:flex 盖掉 UA 的隐藏。 */
+#drawer-pane-settings,
+#drawer-pane-help {
+  display: flex;
+  flex-direction: column;
+}
+#drawer-pane-settings[hidden],
+#drawer-pane-help[hidden] { display: none; }
+
+/* 设置页：聊天/显示、画质、声音、时辰、排序各成组；组内紧、组间松。
+   改 flex 后子外边距不再折叠，按原来盒边间距显式排好；多出的高度由五处
+   margin-top:auto 均分，所以短屏滚到底时仍是原来的节奏。 */
+#drawer-pane-settings > * { flex: none; margin-block: 0; }
+#drawer-pane-settings > :first-child { margin-bottom: 4px; }
+#drawer-pane-settings > #name-form,
+#drawer-pane-settings > #drawer-switches,
+#drawer-pane-settings > #quality-label,
+#drawer-pane-settings > #sound-label,
+#drawer-pane-settings > #drawer-sound,
+#drawer-pane-settings > #day-label,
+#drawer-pane-settings > #sort-label { margin-bottom: 8px; }
+#drawer-pane-settings > #quality-switch,
+#drawer-pane-settings > #day { margin-bottom: 16px; }
+#drawer-pane-settings > #sort-switch { margin-bottom: 0; }
+#drawer-pane-settings > #drawer-switches,
+#drawer-pane-settings > #quality-label,
+#drawer-pane-settings > #sound-label,
+#drawer-pane-settings > #day-label,
+#drawer-pane-settings > #sort-label { margin-top: auto; }
+/* 声音组成了 flex 项就包住子元素的下边距；保留原来组外 8px，不让音量行多垫 2px。 */
+#drawer-pane-settings > #drawer-sound > #piano-volume-row { margin-bottom: 0; }
+
+/* 帮助页：标题仍紧贴列表上方，列表吃满余下高度，把余量均分到各条之间。
+   桌面隐藏的 .help-touch 仍是最后一个 DOM 子项，所以桌面要去掉倒数第二条的下边距；
+   触控档显示 .help-touch 时只去掉最后一条的下边距。 */
+#drawer-pane-help > * { flex: none; }
+#help-keys {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  margin-bottom: 0;
+}
+#help-keys > li { flex: none; margin-bottom: 6px; }
+#help-keys > li:last-child,
+body:not(.touch-play) #help-keys > li:nth-last-child(2) { margin-bottom: 0; }
+
+/* 项目页：日志本来就会撑满并可滚，只去掉滚动极限处的尾随外边距，
+   让末条底边与内容盒底之间只剩光带前那 8px。 */
+#changelog { margin-bottom: 0; }
+#changelog > li:last-child { margin-bottom: 0; }
