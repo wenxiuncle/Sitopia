@@ -1991,7 +1991,8 @@ function edt1d(f, n, out, v, z) {
 // 字模铺一层发虚的暖白，贴在立体字背面。正面挡住字心，笔画之间和外面露出光。
 // 一层是距离场里的轮廓光：紧贴字形处最亮，往外按指数慢慢沉入墙色。
 // 另一层是扩散：把等距线的尖角细棱揉成连续软光，再用软肩曝光收住高光。
-function letterHalo(raster, box, gain, reach) {
+// spread / curve / ceiling 控制扩散半径、软肩曲线和峰值：名牌和方向字都收窄到贴着各自的字形发光。
+function letterHalo(raster, box, gain, reach, spread, curve, ceiling) {
   const W = raster.width;
   const H = raster.height;
   const mask = raster.mask;
@@ -2047,10 +2048,12 @@ function letterHalo(raster, box, gain, reach) {
     }
   }
   // 距离变换的等距线在笔画弯角会折成细棱；把亮度场再柔柔地晕开一道，抹掉放射的硬线。
+  // spread 是半分辨率下的滑动窗口半径：越小，光越贴着每一笔，字与字之间越不会糊成一片。
+  const soft = spread == null ? 12 : spread;
   const temp = new Float32Array(w * h);
   for (let pass = 0; pass < 3; pass++) {
-    boxBlurH(base, temp, w, h, 12);
-    boxBlurV(temp, base, w, h, 12);
+    boxBlurH(base, temp, w, h, soft);
+    boxBlurV(temp, base, w, h, soft);
   }
   // 方向字的光比厅外名牌暗：gain 只把光的颜色压暗，不改光斑的形状。
   const k = gain == null ? 1 : gain;
@@ -2058,13 +2061,14 @@ function letterHalo(raster, box, gain, reach) {
   // 往外平缓回落，但不会像线性拉亮那样亮成一大块死白。
   let peak = 0;
   for (let i = 0; i < base.length; i++) if (base[i] > peak) peak = base[i];
-  const shoulder = 1 - Math.exp(-1.7);
+  const knee = curve == null ? 1.7 : curve;
+  const shoulder = 1 - Math.exp(-knee);
   const pixels = new Uint8Array(w * h * 4);
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const i = y * w + x;
-      const exposed = (1 - Math.exp(-1.7 * base[i] / peak)) / shoulder;
-      const v = Math.min(1, Math.max(0, exposed * 0.975));
+      const exposed = (1 - Math.exp(-knee * base[i] / peak)) / shoulder;
+      const v = Math.min(1, Math.max(0, exposed * (ceiling == null ? 0.975 : ceiling)));
       // 暗处偏琥珀，贴近灯芯才提白；不是整层一个死色。
       let t = (v - 0.45) / 0.5;
       t = t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
@@ -2301,7 +2305,11 @@ function solidSign(sign) {
       group.add(mesh);
     }
     if (sign.backlight) {
-      const halo = letterHalo(raster, box, sign.mark ? 0.64 : 1, sign.mark ? 46 : 32);
+      // 名牌收窄扩散范围；方向字沿用同样贴字的光形，但维持较暗一档的亮度。
+      // gain .68 补回收窄后少掉的亮面积，不把次要字牌提到名牌的亮度级。
+      const halo = sign.mark
+        ? letterHalo(raster, box, 0.68, 40, 5, 2.2, 0.94)
+        : letterHalo(raster, box, 1, 28, 5, 2.2, 0.94);
       // 字背离门墙只有 1 厘米。光卡片按像素塞到墙里会被深度测试吃掉，收到字背后面 4 毫米。
       halo.position.z = -0.004 / scale;
       group.add(halo);
