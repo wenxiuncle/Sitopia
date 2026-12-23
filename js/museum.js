@@ -1384,6 +1384,19 @@ function planTextWidth(text) {
   return width;
 }
 
+function planLabelLift(node, glyphIndex, fallbackText) {
+  if (glyphIndex <= 0) return 0;
+  try {
+    const start = node.getStartPositionOfChar(glyphIndex).x - node.getStartPositionOfChar(0).x;
+    if (isFinite(start) && start > 0) return start;
+  } catch {}
+  try {
+    const start = node.getSubStringLength(0, glyphIndex);
+    if (isFinite(start) && start > 0) return start;
+  } catch {}
+  return planTextWidth(fallbackText);
+}
+
 function drawMuseumPlan() {
   if (!guestbookPlan || !built || !built.shell) return;
   const shell = built.shell;
@@ -1446,17 +1459,19 @@ function drawMuseumPlan() {
     stairText.textContent = "楼梯";
     svg.appendChild(stairText);
   }
+  const labelRows = [];
   for (let f = 0; f < floors; f++) {
     const anchor = planProject(shell.maxX, shell.maxZ, f);
     const y = anchor[1].toFixed(1);
-    svg.appendChild(planNode("line", {
+    const line = planNode("line", {
       x1: anchor[0].toFixed(1),
       y1: y,
       x2: String(labelX - 8),
       y2: y,
       stroke: f === here ? "#2c2926" : "rgba(44, 41, 38, 0.4)",
       "stroke-width": "1.25",
-    }));
+    });
+    svg.appendChild(line);
     const text = planNode("text", {
       id: "plan-label-" + f,
       x: String(labelX),
@@ -1466,8 +1481,10 @@ function drawMuseumPlan() {
       "font-weight": f === here ? "600" : "400",
       "dominant-baseline": "middle",
     });
-    text.textContent = planLabel(f);
+    const label = planLabel(f);
+    text.textContent = label;
     svg.appendChild(text);
+    labelRows.push({ line, text, label, pivot: label.indexOf("楼"), lift: 0 });
   }
   svg.appendChild(planNode("g", { id: "plan-people" }));
   const youAt = planFocus();
@@ -1485,17 +1502,27 @@ function drawMuseumPlan() {
   const host = guestbookPlanScroll || guestbookPlan;
   host.replaceChildren(svg);
 
-  // 卡片宽度已经固定（museum.css 的 #guestbook），这里只量每行楼层说明的真实字宽，
+  // 每层名的楼号前缀长短不同（1 楼 / 10 楼），整行左对齐会让「楼」左右错开。
+  // 量出「楼」前面的真实字宽，把各行整行平移到同一个「楼」列：数字靠右收齐，
+  // 右侧的楼名仍然从同一个位置出发。连接线也跟到各行自己的起点前 8px。
+  let labelLift = 0;
+  for (const row of labelRows) {
+    if (row.pivot > 0) row.lift = planLabelLift(row.text, row.pivot, row.label.slice(0, row.pivot));
+    if (row.lift > labelLift) labelLift = row.lift;
+  }
+  // 卡片宽度已经固定（museum.css 的 #guestbook），这里再量每行调整后的真实字宽，
   // 把 SVG 的 viewBox 收到最右一行字 + 2px，图里不空一截。
   let labelRight = labelX;
-  const labelNodes = svg.querySelectorAll("text[id^='plan-label-']");
-  for (const node of labelNodes) {
+  for (const row of labelRows) {
+    const startX = labelX + labelLift - row.lift;
+    row.text.setAttribute("x", String(startX));
+    row.line.setAttribute("x2", String(startX - 8));
     let len = 0;
-    if (typeof node.getComputedTextLength === "function") len = node.getComputedTextLength();
+    if (typeof row.text.getComputedTextLength === "function") len = row.text.getComputedTextLength();
     if (!len) {
-      try { len = node.getBBox().width; } catch { len = 0; }
+      try { len = row.text.getBBox().width; } catch { len = 0; }
     }
-    if (len > 0) labelRight = Math.max(labelRight, labelX + len);
+    if (len > 0) labelRight = Math.max(labelRight, startX + len);
   }
   if (labelRight > labelX) {
     const tightWidth = Math.ceil(labelRight + 2);
