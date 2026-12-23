@@ -2309,7 +2309,7 @@ function solidSign(sign) {
       // gain .68 补回收窄后少掉的亮面积，不把次要字牌提到名牌的亮度级。
       const halo = sign.mark
         ? letterHalo(raster, box, 0.68, 40, 5, 2.2, 0.94)
-        : letterHalo(raster, box, 1, 28, 5, 2.2, 0.94);
+        : letterHalo(raster, box, 1, 18, 5, 2.2, 0.94);
       // 字背离门墙只有 1 厘米。光卡片按像素塞到墙里会被深度测试吃掉，收到字背后面 4 毫米。
       halo.position.z = -0.004 / scale;
       group.add(halo);
