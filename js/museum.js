@@ -3659,13 +3659,13 @@ function onTouchAction(id) {
   if (id === "screen" && artHall && seatRide.mode === "seated") artHall.open();
 }
 
-// 门帘自动开合：走进门洞 4.6 米内就触发，帘子按固定时长一次收到开位，然后停在开位；
+// 门帘自动开合：走进门洞 7 米内就触发，帘子按固定时长一次收到开位，然后停在开位；
 // 等走出去（多留 0.4 米余量，免得站在边界上抖）才照同一条曲线合上。
 // 开帘这一程一旦启动就走满：半路退出去也先把帘子开完，再从开位合上，不会停在半开。
 // 距离按「到门洞那一截」算，不是到帘子中心：从门厅侧面那条道走过去（离门八米、
 // 横着一大截），帘子不会自己裂开一条缝。
-const CURTAIN_OPEN_RANGE = 4.6;
-const CURTAIN_LEAVE_RANGE = 5;
+const CURTAIN_OPEN_RANGE = 7;
+const CURTAIN_LEAVE_RANGE = 7.4;
 const CURTAIN_OPEN_SEC = 0.7;
 function curtainDistanceAt(x, z, y) {
   const spot = built && built.art && built.art.curtain;
