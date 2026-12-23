@@ -2877,31 +2877,6 @@ body.watching #day button { pointer-events: auto; }
 }
 #screen-gate h2 { margin: 0 0 8px; font-size: 20px; }
 #screen-lead { margin: 0 0 12px; color: var(--mu-ink-soft); font-size: 13.5px; line-height: 1.6; }
-/* 放映厅的版权提示：一行小字，链到版权页。不抢播放键和列表的位置。 */
-#screen-legal {
-  margin: -4px 0 12px;
-  color: var(--mu-ink-faint);
-  font-size: 12px;
-  line-height: 1.6;
-}
-#screen-legal a {
-  color: inherit;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-#screen-legal a:hover { color: var(--mu-ink-soft); }
-/* 手机上才说的一句：为什么要亲手点画面里那个播放键。桌面自动就播，说了反而奇怪。 */
-#screen-tap-hint { display: none; }
-body.touch-play #screen-tap-hint {
-  display: block;
-  margin: 0 0 12px;
-  padding: 8px 10px;
-  border-left: 2px solid #2c2926;
-  background: rgba(44, 41, 38, 0.05);
-  color: #3d3935;
-  font-size: 12.5px;
-  line-height: 1.55;
-}
 
 /* 播放列表外面套的那层（index.html 的 .clips-scroll）：列表上下还有没露出来的内容时，
    那一头把内容本身擦淡。注意这里用的是 mask（擦内容），不是往上盖一层白/白渐变——
@@ -4173,7 +4148,8 @@ body.dark-sky #fps { color: #fdf7ea; }
 #screen-gate {
   --card-pad: 18px;
   --card-pad-b: 61px;
-  padding: 18px var(--card-pad) var(--card-pad-b);
+  /* 2026-12-23：最后一行提示到底下光带的间隙减半（16→8px）。光带位置由 --card-pad-b 决定，保持 61；只把底内边距减去 8。 */
+  padding: 18px var(--card-pad) calc(var(--card-pad-b) - 8px);
   background: rgba(250, 243, 230, 0.96);
   border: 1px solid var(--mu-line);
   border-radius: 16px;
