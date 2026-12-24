@@ -5116,6 +5116,8 @@ async function buildScene(data, arrange) {
     // 幕布半宽半高：侧墙和天棚要靠它夹出幕布矩形上离自己最近的那一点。
     screenHalf: { value: new THREE.Vector2() },
     screenGlow: { value: new THREE.Color(0x000000) },
+    // 普通展厅新光层的最高世界高度：放映厅（最高一层）整层保留原有材质与灯效。
+    galleryTop: { value: (built.art && Number.isFinite(built.art.floor) ? built.art.floor : built.floors - 1) * STORY },
   };
   if (built.art && built.art.lit) {
     const box = built.art.lit;
@@ -5179,7 +5181,9 @@ async function buildScene(data, arrange) {
 
   const stoneColor = 0xe5e0d6;
   const stoneMat = lit(stoneColor, "open");
-  const whiteMat = lit(0xf7f5f2, "room");
+  // 普通展厅：白墙吃上亮下暗的暖光渐变；墙框跟着同一层光走，但不压得像墙脚那么沉。
+  // 这些额外参数只影响着色，颜色、材质类型和是否透明都不变；放映厅材质不挂 gallery。
+  const whiteMat = lit(0xf7f5f2, "room", null, { gallery: "wall" });
   const curbMat = lit(0xc8c4bb, "open");
   // 全馆共用一块地面（`floorAndCeiling` 那一张大平原）。放映厅熄灯时只压厅里那一片，
   // 所以这只 uniform 挂在面上、由着色器按厅的盒子判断，不按材质整体改色。
@@ -5215,8 +5219,9 @@ async function buildScene(data, arrange) {
   const storyFloor = 0x86898d;
   const roomMat = lit(stoneColor, "room");
   const ceilMat = lit(0x2c2c31, "room");
+  // ceilMat 只给外壳和旧路径；普通厅真实天棚是下面的 ceilPlateMat。
   nightCeilMat = ceilMat;
-  const borderMat = lit(0xd5cfc6, "room");
+  const borderMat = lit(0xd5cfc6, "room", null, { gallery: "trim" });
   const matMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   attachFramePicture(matMat, sunShared, sunRoles.room);
   const potMat = lit(0xc2b2a4, "room");
@@ -5362,16 +5367,19 @@ async function buildScene(data, arrange) {
   // 只留常数偏移，别再乘深度斜率：楼板和墙根几乎平行视线的角度看过去，斜率项会把
   // 楼板往镜头这边推出一整像素，压到东墙墙皮上，墙根就多出一条发白的缝。常数偏移
   // 已经够压住同面的 z-fighting，不乘斜率就不会在墙根翻出来。
+  // 普通厅的地台：保留原角色/真实灯具，由 gallery="floor" 在着色器里把朝上的
+  // 普通展层地面换成 0.8 m 一块的暖灰程序石；放映厅在 uGalleryTop 之上走原路。
   const plateMat = lit(storyFloor, "room", {
     polygonOffset: true,
     polygonOffsetFactor: 0,
     polygonOffsetUnits: -1,
-  }, { hallFloor: hallFloorDim, screenK: screenWash });
+  }, { hallFloor: hallFloorDim, screenK: screenWash, gallery: "floor" });
+  // 普通厅的天棚：深炭灰底不变，只在靠墙/层间隔墙处叠一层克制的暖色漫反射光晕。
   const ceilPlateMat = lit(0x2c2c31, "room", {
     polygonOffset: true,
     polygonOffsetFactor: 1,
     polygonOffsetUnits: 1,
-  });
+  }, { gallery: "ceiling" });
   nightCeilPlateMat = ceilPlateMat;
   // 楼板逐层挤出，避免十几层叠在同一帧里把进度条冻住。
   const storySlabs = new THREE.Group();

@@ -32,20 +32,20 @@ const PITCH_X = 2.2;
 const MARGIN = 0.5;
 const ROW_GAP = 0.36;
 const ROW_BASE = 0.82;
-const INNER = 18;
+export const INNER = 18;
 export const DOOR = 2.2;
 const DOOR_H = 2.88;
 const DOOR_D = 0.06;
 const DOOR_GAP = 0.002;
 const DOOR_SENSE = 4;
-const SOUTH = 4;
+export const SOUTH = 4;
 // 自动门在南墙厚度正中，只沿 X 滑进两侧墙槽。靠室内另做门框会和内墙贴在同一张面上。
 const DOOR_Z = SOUTH + WALL_T / 2;
 const FOYER = 14;
-const HALL_A = SOUTH - FOYER;
+export const HALL_A = SOUTH - FOYER;
 const BAY = 12;
-const HALL_B = HALL_A - BAY;
-const NORTH = HALL_B - BAY;
+export const HALL_B = HALL_A - BAY;
+export const NORTH = HALL_B - BAY;
 // 趣站放映厅叠在展品楼层之上，并且不低于这一层（0 起算）。展品再往上加时，艺术厅跟着上移。
 const ART_HOME = 14;
 const ART_NAME = "趣站放映厅";

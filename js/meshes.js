@@ -46,7 +46,7 @@ import {
   shadowHull,
   softenCastSun,
 } from "./day.js";
-import { CEIL_TILT, DOOR, FLOOR_TILT, FRAME, FRAME_MARGIN, FRAME_WALL_GAP, LIFT, PLAZA, PLAZA_CROSS_Z, PLAZA_PATH, STAIR_LAMP_H, STAIR_LAMP_R, STAIR_LIGHT, STORY, WALL_H, doorBoxes, liftLeaves } from "./layout.js";
+import { CEIL_TILT, DOOR, FLOOR_TILT, FRAME, FRAME_MARGIN, FRAME_WALL_GAP, HALL_A, HALL_B, INNER, LIFT, NORTH, PLAZA, PLAZA_CROSS_Z, PLAZA_PATH, SOUTH, STAIR_LAMP_H, STAIR_LAMP_R, STAIR_LIGHT, STORY, WALL_H, doorBoxes, liftLeaves } from "./layout.js";
 
 const dummy = new THREE.Object3D();
 
@@ -649,10 +649,252 @@ const UNIT_DIM = { value: 1 };
 // 不吃幕布反光的材质共用这只 uniform，值恒为 0：厅里那摊反光只给地面和观影台。
 const NO_WASH = { value: 0 };
 
+// ── 普通展厅的新光：只挂在白墙、墙框、普通地台和普通天棚上 ──────────────────────
+// 不铺贴图，也不开阴影贴图或后处理。石面完全是世界坐标的算术；光只改写原有
+// MeshBasic 材质的 outgoingLight（已经过真实灯具 uLamps 的照射），所以放映厅、
+// 馆外、天空、广场、人物和其它所有没有显式挂 gallery 的材质一位都不变。
+// 命名统一带 gy / uGallery，免得和阳光、灯具已有的 GLSL 重名。
+// 每层高度：脚下 STORY*f，层内 y∈[0,STORY]。墙高 WALL_H=5.05，天棚底≈4.99。
+const GALLERY_WALL_H = 5.05;
+const GALLERY_TILE = 0.8;
+
+// 无贴图的梯度噪声。返回值约 [-1,1]，四个八度已经够做石纹的大块云斑与褶曲，
+// 不再叠更细的倍频；细颗粒的强度按屏幕像素覆盖的地面宽度衰减，远处不会闪。
+function galleryNoiseGLSL() {
+  return `
+vec2 gyHash(vec2 p, float seed) {
+  vec3 p3 = fract(vec3(p.xy, seed) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yxz + 33.33);
+  return fract((p3.xxy + p3.yxx) * p3.zyx).xy;
+}
+float gyNoise(float px, float py, float seed) {
+  vec2 p = vec2(px, py);
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  float a = dot(gyHash(i, seed) * 2.0 - 1.0, f);
+  float b = dot(gyHash(i + vec2(1.0, 0.0), seed) * 2.0 - 1.0, f - vec2(1.0, 0.0));
+  float c = dot(gyHash(i + vec2(0.0, 1.0), seed) * 2.0 - 1.0, f - vec2(0.0, 1.0));
+  float d = dot(gyHash(i + vec2(1.0, 1.0), seed) * 2.0 - 1.0, f - vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y) * 1.41;
+}
+float gyFbm2(float px, float py, float seed) {
+  vec2 p = vec2(px, py);
+  float total = gyNoise(p.x, p.y, seed);
+  float norm = 1.0;
+  float amp = 0.5;
+  vec2 q = p * 2.02 + vec2(7.13, -3.71);
+  total += amp * gyNoise(q.x, q.y, seed + 131.0);
+  norm += amp;
+  return total / norm;
+}
+float gyFbm3(float px, float py, float seed) {
+  vec2 p = vec2(px, py);
+  float total = gyNoise(p.x, p.y, seed);
+  float norm = 1.0;
+  float amp = 0.5;
+  vec2 q = p * 2.02 + vec2(7.13, -3.71);
+  total += amp * gyNoise(q.x, q.y, seed + 131.0);
+  norm += amp;
+  amp = 0.25;
+  q = p * 4.0804 + vec2(14.26, -7.42);
+  total += amp * gyNoise(q.x, q.y, seed + 262.0);
+  norm += amp;
+  return total / norm;
+}
+float gyFbm4(float px, float py, float seed) {
+  vec2 p = vec2(px, py);
+  float total = gyNoise(p.x, p.y, seed);
+  float norm = 1.0;
+  float amp = 0.5;
+  vec2 q = p * 2.02 + vec2(7.13, -3.71);
+  total += amp * gyNoise(q.x, q.y, seed + 131.0);
+  norm += amp;
+  amp = 0.25;
+  q = p * 4.0804 + vec2(14.26, -7.42);
+  total += amp * gyNoise(q.x, q.y, seed + 262.0);
+  norm += amp;
+  amp = 0.125;
+  q = p * 8.242408 + vec2(21.39, -11.13);
+  total += amp * gyNoise(q.x, q.y, seed + 393.0);
+  norm += amp;
+  return total / norm;
+}
+`;
+}
+
+// 0.8 m × 0.8 m 一块的暖灰程序石。返回显示域 RGB（0..1），由调用处转回线性工作域。
+// 每块砖：独立的取石偏移 + 可选镜像、云斑、矿物色温、烟灰色石英脉、浅色方解石细丝；
+// 边缘有很轻的磨圆暗边、2 mm 半缝（4 mm 灰缝）。石纹到砖边即止，不跨缝，
+// 但照明是连续的：玻璃质砖缝与石面接受同一片现场灯光，所以远看还是一整片地面。
+function galleryStoneGLSL() {
+  const T = glslNum(GALLERY_TILE);
+  // 现场灯具在朝上的地面已经由原 lampSamples 求和。这里把它的相对强弱当作
+  // 连续光池的驱动：近灯/灯下暖而亮，背光处只余较冷的漫射底光，不再一灰到底。
+  const poolGain = glslNum(1.12);
+  return `
+vec3 gyStoneDisplay(vec2 wp, float rawLamp) {
+  const float T = ${T};
+  vec2 g = wp / T + vec2(0.5);
+  vec2 ti = floor(g);
+  vec2 l = (g - ti) * T;
+  vec2 hOff = gyHash(ti, 1201.0);
+  vec2 hMir = gyHash(ti, 1301.0);
+  vec2 hTone = gyHash(ti, 1409.0);
+  // 同一块板内是一个连续的坐标补丁；翻面、平移都只属于这一块。
+  float Xw = (l.x - 0.5 * T) * (hMir.x > 0.5 ? -1.0 : 1.0) + (hOff.x - 0.5) * 9.5;
+  float Zw = (l.y - 0.5 * T) * (hMir.y > 0.5 ? -1.0 : 1.0) + (hOff.y - 0.5) * 9.5;
+
+  // 屏幕像素在地面上的世界足迹。细纹和砖缝都靠它抗锯齿，跟相机朝向、远近无关。
+  float fwX = max(fwidth(wp.x), 1e-5);
+  float fwZ = max(fwidth(wp.y), 1e-5);
+  float footprint = max(fwX, fwZ);
+  float grainFade = 1.0 - smoothstep(0.025, 0.070, footprint);
+
+  // —— 石基质：暖灰底，低对比的云斑 ——
+  float cloud = gyFbm4(Xw * 0.78 + 13.1, Zw * 0.78 + 6.7, 301.0);
+  float cloud2 = gyFbm4(Xw * 2.45 + 4.2, Zw * 2.45 + 9.8, 517.0);
+  float cloud3 = gyFbm3(Xw * 6.6 + 3.3, Zw * 6.6 + 2.1, 541.0);
+  float grain = gyNoise(Xw * 64.0 + 1.3, Zw * 64.0 + 5.8, 811.0);
+  float grain2 = gyNoise(Xw * 117.0 + 8.3, Zw * 117.0 + 2.8, 829.0);
+  // 云斑只做很轻的明暗；展厅的材质语言是柔和低对比，不追照片级石头的重花。
+  float mottling = 1.0 + 0.118 * cloud + 0.052 * cloud2 + 0.028 * cloud3 * grainFade;
+  mottling += (0.042 * grain + 0.020 * grain2) * grainFade;
+  vec3 albedo = vec3(180.0, 175.0, 165.0) / 255.0 * mottling;
+  float tintField = gyFbm3(Xw * 1.15 + 2.9, Zw * 1.15 + 5.4, 967.0);
+  albedo.r *= 1.0 + 0.018 * tintField;
+  albedo.b *= 1.0 - 0.025 * tintField;
+
+  // —— 主脉：各向异性域扭曲把一族流纹折成烟灰色矿脉 ——
+  float warpX = gyFbm4(Xw * 0.52 + 8.3, Zw * 0.52 + 1.7, 41.0);
+  float warpZ = gyFbm4(Xw * 0.52 + 2.1, Zw * 0.52 + 9.4, 97.0);
+  float U = Xw + 0.28 * warpX + 0.10 * warpZ;
+  float V = Zw + 0.29 * warpZ - 0.06 * warpX;
+  float a = 0.84 * U + 0.54 * V;
+  float b = -0.54 * U + 0.84 * V;
+  float turb = gyFbm4(a * 0.98 + 7.0, b * 1.10 + 3.0, 173.0);
+  float turbFine = gyFbm3(a * 2.7 + 1.0, b * 1.9 + 4.0, 211.0);
+  float phase1 = 2.08 * a + 0.86 * turb + 0.25 * turbFine;
+  float s1 = abs(sin(3.14159265 * phase1));
+  float swell = gyFbm3(a * 0.46 + 5.1, b * 0.78 + 1.2, 223.0);
+  float width1 = 0.030 + 0.076 * smoothstep(-0.12, 0.32, swell);
+  float wax = gyFbm3(a * 0.62 + 3.6, b * 1.04 + 8.4, 271.0);
+  float amp1 = 0.34 + 0.66 * smoothstep(-0.24, 0.30, wax);
+  float q1 = s1 / width1;
+  float halo1 = exp(-q1 * q1 / 12.96);
+  float core1 = exp(-q1 * q1);
+  float nucleus1 = exp(-q1 * q1 / 0.1156);
+  float echoD = (s1 - 0.072) / (width1 * 0.29);
+  float echo1 = exp(-echoD * echoD);
+  float veinTex = 1.0 + (0.10 * grain + 0.05 * grain2) * grainFade;
+  // 墨色只到浅烟灰的程度：看得清流纹，但不压过墙面和画框。
+  float veinA = clamp(amp1 * (0.085 * halo1 + 0.175 * core1 + 0.100 * nucleus1 + 0.040 * echo1), 0.0, 0.42);
+  veinA = clamp(veinA * veinTex, 0.0, 0.50);
+  albedo = mix(albedo, vec3(112.0, 106.0, 96.0) / 255.0, veinA);
+
+  // —— 次脉：更细、更稀的一组冷灰丝，斜穿主流纹 ——
+  float c = -0.42 * U + 0.91 * V;
+  float d2 = 0.91 * U + 0.42 * V;
+  float turb2 = gyFbm4(c * 1.22 + 2.2, d2 * 1.22 + 6.1, 389.0);
+  float phase2 = 1.94 * c + 0.82 * turb2;
+  float s2 = abs(sin(3.14159265 * phase2));
+  float wax2 = gyFbm3(c * 0.72 + 1.4, d2 * 0.95 + 8.2, 449.0);
+  float amp2 = 0.24 + 0.76 * smoothstep(-0.12, 0.36, wax2);
+  float swell2 = gyFbm3(c * 0.55 + 6.8, d2 * 0.52 + 3.3, 457.0);
+  float width2 = 0.017 + 0.036 * smoothstep(-0.10, 0.32, swell2);
+  float q2 = s2 / width2;
+  float core2 = exp(-q2 * q2);
+  float halo2 = exp(-q2 * q2 / 10.24);
+  float veinB = clamp(amp2 * (0.042 * halo2 + 0.105 * core2), 0.0, 0.16);
+  albedo = mix(albedo, vec3(128.0, 128.0, 123.0) / 255.0, veinB);
+
+  // 少量浅色方解石细丝，让暗脉里还能透出一点亮，而不是全是黑线。
+  float wispD = (s1 - 0.105) / (width1 * 0.18);
+  float brightWisp = clamp(amp1 * exp(-wispD * wispD) * 0.090, 0.0, 0.070);
+  albedo = mix(albedo, vec3(218.0, 212.0, 198.0) / 255.0, brightWisp);
+
+  // —— 每一块的采石/烧成差异：只是一点点的明度、冷暖，不拼成花棋盘 ——
+  float tileGain = 0.975 + 0.050 * hTone.x;
+  float tileWarmth = hTone.y - 0.5;
+  albedo *= tileGain;
+  albedo.r *= 1.0 + 0.024 * tileWarmth;
+  albedo.b *= 1.0 - 0.032 * tileWarmth;
+
+  // 磨圆的砖棱：靠边最后 8 mm 很轻地收暗。
+  float edge = min(min(l.x, T - l.x), min(l.y, T - l.y));
+  albedo *= 1.0 - 0.035 * exp(-edge / 0.008);
+
+  // —— 2 mm 半缝、砖两侧合成 4 mm 凹缝，解析抗锯齿 ——
+  float distX = min(l.x, T - l.x);
+  float distZ = min(l.y, T - l.y);
+  float covX = clamp((0.002 + 0.5 * fwX - distX) / fwX, 0.0, 1.0);
+  float covZ = clamp((0.002 + 0.5 * fwZ - distZ) / fwZ, 0.0, 1.0);
+  float joint = covX + covZ - covX * covZ;
+  joint *= 1.0 - 0.32 * smoothstep(0.008, 0.024, footprint);
+  albedo = mix(albedo, vec3(132.0, 125.0, 115.0) / 255.0, joint);
+
+  // —— 照明：较冷的漫射底光 + 现场灯位驱动的重叠暖白光池 ——
+  // 用的是朝上石面已经采到的现场灯光强度 rawLamp；灯多、离灯近的地方自然更暖更亮，
+  // 没有灯顶到的远处只留底光。不是画在屏幕上的固定光斑，走动、转向、换层都跟着世界走。
+  float pools = clamp(rawLamp * ${poolGain}, 0.0, 1.8);
+  vec3 light = vec3(0.475, 0.490, 0.522) + pools * vec3(1.000, 0.895, 0.770);
+  // 柔肩：亮处压一压，不让暖白高光直接烧成纯白；石纹在高光里仍留一点层次。
+  vec3 over = max(light - 1.05, 0.0);
+  light = min(light, vec3(1.05)) + 0.10 * (1.0 - exp(-over / 0.10));
+  return clamp(albedo * light, 0.0, 1.0);
+}
+`;
+}
+
+function galleryMainGLSL(mode) {
+  const wall = `
+    float gyH = clamp(mod(vSunW.y, uStory) / ${glslNum(GALLERY_WALL_H)}, 0.0, 1.0);
+    float gyRise = smoothstep(0.0, 0.84, gyH);
+    outgoingLight = outgoingLight * mix(vec3(0.560, 0.495, 0.405), vec3(1.040, 1.000, 0.940), gyRise);
+    outgoingLight += vec3(0.120, 0.090, 0.045) * smoothstep(0.26, 0.98, gyH) * (0.82 + 0.18 * clamp(lamp * 1.9, 0.0, 1.0));`;
+  const trim = `
+    float gyH = clamp(mod(vSunW.y, uStory) / ${glslNum(GALLERY_WALL_H)}, 0.0, 1.0);
+    float gyRise = smoothstep(0.0, 0.84, gyH);
+    outgoingLight = outgoingLight * mix(vec3(0.640, 0.570, 0.470), vec3(1.030, 1.000, 0.940), gyRise);
+    outgoingLight += vec3(0.055, 0.035, 0.012) * smoothstep(0.28, 0.98, gyH);`;
+  if (mode === "wall") return wall;
+  if (mode === "trim") return trim;
+  if (mode === "floor") {
+    // plateMat 也供电梯轿厢地面和户外观景台顶面使用，那两处不是展厅地面：只换
+    // 内墙围出的真正的厅内楼板（轿厢底部再单独让开），外圈楼板、观景台与轿厢保留原样。
+    const cabDeep = LIFT.carW - 0.08;
+    return `
+    bool gyIndoors = abs(vSunW.x) < ${glslNum(INNER)} && vSunW.z > ${glslNum(NORTH)} && vSunW.z < ${glslNum(SOUTH)};
+    bool gyInCab = vSunW.x > ${glslNum(LIFT.xInner + 0.05)} && vSunW.x < ${glslNum(LIFT.xDoor - 0.13)}
+      && abs(vSunW.z - ${glslNum(LIFT.cz)}) < ${glslNum(cabDeep / 2 + 0.02)};
+    if (nrm.y > 0.90 && gyIndoors && !gyInCab) {
+      // 显示域石色 → 近似 sRGB 逆变换，之后由 three 的 colorspace_fragment 正常输出。
+      outgoingLight = pow(gyStoneDisplay(vSunW.xz, lamp), vec3(2.2));
+    }`;
+  }
+  if (mode === "ceiling") {
+    // 天棚的间接漫反射：墙面与灯槽的暖反光只在天棚靠墙、靠层间隔墙的一两米内出现。
+    // 中庭顶仍是深炭灰；梁不在这个材质里，继续做剪影，于是暖晕在梁后自然退远。
+    return `
+    float gyOuterX = max(${glslNum(INNER)} - abs(vSunW.x), 0.0);
+    float gyOuterZ = max(min(vSunW.z - (${glslNum(NORTH)}), ${glslNum(SOUTH)} - vSunW.z), 0.0);
+    // 两道厅间隔墙只在 x∈[-2.2,2.2] 留门洞；洞口上方没有墙可以反光。
+    float gyJamb = smoothstep(${glslNum(DOOR)}, ${glslNum(DOOR + 1.1)}, abs(vSunW.x));
+    float gyHx = exp(-gyOuterX / 1.25);
+    float gyHz = exp(-gyOuterZ / 1.25);
+    float gyHa = exp(-abs(vSunW.z - (${glslNum(HALL_A)})) / 1.05) * gyJamb;
+    float gyHb = exp(-abs(vSunW.z - (${glslNum(HALL_B)})) / 1.05) * gyJamb;
+    float gyBounce = 1.0 - (1.0 - gyHx) * (1.0 - gyHz) * (1.0 - gyHa) * (1.0 - gyHb);
+    outgoingLight += vec3(0.055, 0.030, 0.012) * gyBounce;`;
+  }
+  throw new Error("未知的展厅光层：" + mode);
+}
+
 // 顶点前缀里已经声明了 normal，这里不再声明。
 function patchSunShader(shader, shared, role, extra) {
   const useCast = !!(role && role.cast && role.cast.value > 0.5);
   const useLamps = !!(role && role.lamps && role.lamps.value > 0.5);
+  const gallery = (extra && extra.gallery) || "";
   shader.uniforms.uSunDir = role.dir || shared.dir;
   shader.uniforms.uSunTint = role.tint || shared.tint;
   shader.uniforms.uBlock = shared.block;
@@ -694,6 +936,7 @@ function patchSunShader(shader, shared, role, extra) {
   shader.uniforms.uScreenBase = { value: extra && extra.screenBase !== undefined ? extra.screenBase : 1 };
   shader.uniforms.uScreenSide = { value: (extra && extra.screenSide) || 0 };
   shader.uniforms.uScreenLid = { value: (extra && extra.screenLid) || 0 };
+  if (gallery) shader.uniforms.uGalleryTop = shared.galleryTop;
   if (sunIndexLoops) {
     shader.uniforms.uLampN = { value: LAMPS_PER_FLOOR };
     shader.uniforms.uCityN = { value: CITY_SHADOW_MAX };
@@ -727,6 +970,8 @@ function patchSunShader(shader, shared, role, extra) {
     }
     float shade;
     vec3 sunTint = uSunTint;
+    // 普通展厅的新光层要读现场灯具的照射量；不受灯照的材质保持 0。
+    float lamp = 0.0;
     if (useLamp) {
       float rows = uLampInv.y > 0.0 ? (1.0 / uLampInv.y) : 1.0;
       float u = (vSunW.y + 0.05) / uStory;
@@ -761,7 +1006,6 @@ function patchSunShader(shader, shared, role, extra) {
         footOnly = vSunW.x > uArtBox.x && vSunW.x < uArtBox.y && vSunW.z > uArtBox.z && vSunW.z < uArtBox.w && vSunW.y > uArtY.x && vSunW.y < uArtY.y;
       }
       float rowV = (fy + 0.5) * uLampInv.y;
-      float lamp = 0.0;
       ${useLamps ? lampSamples("lamp") : ""}
       float sideW = max(southW, eastW);
       if (onRim) sideW = 1.0;
@@ -865,7 +1109,15 @@ function patchSunShader(shader, shared, role, extra) {
         outgoingLight += uScreenGlow * (0.35 + 2.2 * diffuseColor.rgb) *
           (uScreenBase * screenWash + wallK + lidK) * screenGap * uScreenK;
       }
-    }`,
+    }
+    ${gallery ? `{
+    // 只接管普通展层。放映厅在最高层，它整层（含厅内地面、墙、顶、幕布反光）
+    // 继续走原有逻辑；馆外、灯锥、画芯、机器人和其它材质根本没有这段代码。
+    bool gyZone = vSunW.y > -0.2 && vSunW.y < uGalleryTop - 0.25;
+    if (gyZone) {
+      ${gallery === "wall" || gallery === "trim" ? "if (abs(nrm.y) < 0.45) {" + galleryMainGLSL(gallery) + "\n      }" : galleryMainGLSL(gallery)}
+    }
+    }` : ""}`,
   );
   if (fragment === shader.fragmentShader) throw new Error("阳光片元着色器没有对上");
   // 幕布反光在暗厅里落到东西墙、天棚、地面上只有两三级的落差（实测：一个 pulse
@@ -889,6 +1141,10 @@ function patchSunShader(shader, shared, role, extra) {
     );
     if (fragment.indexOf("bandHash") < 0) throw new Error("幕布反光的抖动没有挂上 colorspace_fragment");
   }
+  // 石纹函数只给普通地台那一个 program：别的材质连这段源码都不带，不增负担。
+  const galleryCode = gallery
+    ? "uniform float uGalleryTop;\n" + (gallery === "floor" ? galleryNoiseGLSL() + galleryStoneGLSL() : "")
+    : "";
   shader.fragmentShader = `uniform vec3 uSunDir;
 uniform vec3 uSunTint;
 uniform vec4 uBlock;
@@ -980,7 +1236,7 @@ float volumeMask(vec2 p, vec2 dir, vec2 lo, vec2 hi, float roof) {
   float slack = ((yHit - roof) / max(uSunDir.y, 0.05)) * length(dir);
   return 1.0 - smoothstep(${SHADOW_IN}, ${SHADOW_OUT}, slack);
 }
-` + fragment;
+` + galleryCode + fragment;
 }
 
 export function attachSun(material, shared, role, extra) {
@@ -988,7 +1244,10 @@ export function attachSun(material, shared, role, extra) {
   // 吃幕布反光的材质比同 role 不吃的那种多挂了一段抖动，源码不一样，缓存键必须
   // 分开——不然两种材质会共用同一个 program，先编译的那个会把另一个的方案顶掉。
   const washed = !!(extra && (extra.screenK || extra.screenSide || extra.screenLid));
-  material.customProgramCacheKey = () => "museum-sun-24" + sunVariant(role) + (washed ? "-wash" : "");
+  // 新展厅光层按材质分工（墙/框/地/顶）编译，缓存键也必须分开；否则同 role 的
+  // 相邻材质可能共用先编译的那个 program，后挂上的灯层会被顶掉。
+  const gallery = (extra && extra.gallery) || "";
+  material.customProgramCacheKey = () => "museum-sun-24" + sunVariant(role) + (washed ? "-wash" : "") + (gallery ? "-gal-" + gallery : "");
 }
 
 // 画芯共用一张图集。frameUv 是格子偏移和缩放。
