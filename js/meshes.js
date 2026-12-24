@@ -335,10 +335,148 @@ export function spotHeadMesh(cones, shadeMat, lampMat) {
   return root;
 }
 
+// 普通展厅射灯的体积光。旧做法是给一只透明圆锥壳上色：视线里的斜面亮度相同，
+// 所以它像一块斜插的玻璃。这里只把圆锥当边界，真正的亮度沿视线在锥内做体积积分：
+// 穿过越多含尘埃的空气越亮，越靠灯越有光，越靠锥缘越淡。没有阴影贴图，也不读屏。
+const SPOT_BEAM_VERT = `
+  varying vec3 vBeamHit;
+  varying vec3 vBeamApex;
+  varying float vBeamH;
+  void main() {
+#ifdef USE_INSTANCING
+    mat4 beamWorld = modelMatrix * instanceMatrix;
+#else
+    mat4 beamWorld = modelMatrix;
+#endif
+    vec4 world = beamWorld * vec4(position, 1.0);
+    vBeamHit = world.xyz;
+    vBeamApex = (beamWorld * vec4(0.0, 0.5, 0.0, 1.0)).xyz;
+    vBeamH = length((beamWorld * vec4(0.0, 0.5, 0.0, 0.0)).xyz);
+    gl_Position = projectionMatrix * viewMatrix * world;
+  }
+`;
+const SPOT_BEAM_FRAG = `
+  uniform float uTime;
+  uniform float uGain;
+  uniform float uSteps;
+  uniform float uRadius;
+  varying vec3 vBeamHit;
+  varying vec3 vBeamApex;
+  varying float vBeamH;
+
+  float sbHash(vec3 p) {
+    p = fract(p * 0.1031);
+    p += dot(p, p.zyx + 31.32);
+    return fract((p.x + p.y) * p.z);
+  }
+  float sbNoise(vec3 p) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(mix(sbHash(i), sbHash(i + vec3(1.0, 0.0, 0.0)), f.x),
+          mix(sbHash(i + vec3(0.0, 1.0, 0.0)), sbHash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+      mix(mix(sbHash(i + vec3(0.0, 0.0, 1.0)), sbHash(i + vec3(1.0, 0.0, 1.0)), f.x),
+          mix(sbHash(i + vec3(0.0, 1.0, 1.0)), sbHash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+  }
+
+  void main() {
+    vec3 ro = cameraPosition;
+    vec3 toHit = vBeamHit - ro;
+    float tExit = length(toHit);
+    if (tExit < 0.02) discard;
+    vec3 rd = toHit / tExit;
+    float H = vBeamH;
+    float slope = uRadius / H;
+    vec3 A = vBeamApex;
+    vec3 q = ro - A;
+    float s0 = -q.y;
+
+    // 解视线与无限延长光锥的交点；s 从灯口 0 到地面 1。
+    float a = rd.x * rd.x + rd.z * rd.z - slope * slope * rd.y * rd.y;
+    float b = 2.0 * (q.x * rd.x + q.z * rd.z + slope * slope * s0 * rd.y);
+    float c = q.x * q.x + q.z * q.z - slope * slope * s0 * s0;
+    bool inside = c <= 0.0 && s0 > 0.0 && s0 < H;
+    float t0 = 0.0;
+    if (!inside) {
+      if (c > 0.0) {
+        if (a <= 0.000001) discard;
+        float disc = b * b - 4.0 * a * c;
+        if (disc <= 0.0) discard;
+        float root = sqrt(disc);
+        t0 = (-b - root) / (2.0 * a);
+        if (t0 < 0.0) t0 = (-b + root) / (2.0 * a);
+      }
+    }
+    float t1 = tExit;
+    if (abs(rd.y) > 0.0001) {
+      float ta = s0 / rd.y;
+      float tb = (s0 - H) / rd.y;
+      t0 = max(t0, min(ta, tb));
+      t1 = min(t1, max(ta, tb));
+    }
+    if (t1 <= t0 + 0.002) discard;
+
+    // 双面只为让相机走进光里时仍能看见；从外面看只让近壳写入一次，避免内外壳叠两遍。
+    if (!gl_FrontFacing && !inside) discard;
+
+    float span = t1 - t0;
+    float stepLen = span / max(uSteps, 1.0);
+    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    vec3 tint = vec3(1.0, 0.875, 0.735);
+    vec3 acc = vec3(0.0);
+    for (int i = 0; i < 16; i++) {
+      if (float(i) >= uSteps) break;
+      float t = t0 + (float(i) + jitter) * stepLen;
+      vec3 p = ro + rd * t;
+      float s = (A.y - p.y) / H;
+      if (s <= 0.0 || s >= 1.0) continue;
+      vec2 radial = p.xz - A.xz;
+      float rho = length(radial) / (slope * H * s);
+      if (rho >= 1.0) continue;
+      // 径向软肩：边缘连续地融进空气，不出现壳的轮廓线。
+      float body = smoothstep(1.0, 0.12, rho);
+      // 灯口附近空气被照得最亮，越落向地面越淡；同时保留一点整束的可见度。
+      float lit = mix(0.12, 1.0, pow(1.0 - s, 1.55));
+      // 前向散射：迎着灯看更亮，从灯背后看更淡。
+      vec3 across = p - A;
+      across.y = abs(across.y) < 0.001 ? 0.001 : across.y;
+      float toward = 0.5 - 0.5 * dot(rd, normalize(across));
+      float phase = mix(0.34, 1.0, toward);
+      vec3 dustSpace = vec3(p.x * 1.25, p.y * 0.82 - uTime * 0.012, p.z * 1.25) + vec3(uTime * 0.006, 0.0, -uTime * 0.004);
+      float dust = sbNoise(dustSpace) * 0.7 + sbNoise(dustSpace * 2.3 + 7.1) * 0.3;
+      float haze = 0.76 + 0.24 * dust;
+      acc += tint * (body * lit * phase * haze * stepLen);
+    }
+    // 输出走加色混合，只加亮背后的材质；不遮住画面，也不写深度。
+    gl_FragColor = vec4(acc * uGain + vec3((jitter - 0.5) / 255.0), 1.0);
+  }
+`;
+
+export function spotBeamMaterial() {
+  const forced = Number(globalThis.__sitopiaSpotSteps);
+  const steps = forced > 0 ? Math.min(16, forced) : (coarsePointer() ? 8 : 12);
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uGain: { value: 0.15 },
+      uSteps: { value: steps },
+      uRadius: { value: SPOT_R },
+    },
+    vertexShader: SPOT_BEAM_VERT,
+    fragmentShader: SPOT_BEAM_FRAG,
+    side: THREE.DoubleSide,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+}
+
 export function lightConeMesh(cones, material) {
   if (!cones.length) return null;
   const coneH = spotConeHeight();
-  const mesh = new THREE.InstancedMesh(new THREE.ConeGeometry(SPOT_R, 1, 32, 1, true), material, cones.length);
+  const geometry = new THREE.ConeGeometry(SPOT_R, 1, 32, 1, false);
+  const mesh = new THREE.InstancedMesh(geometry, material, cones.length);
   for (let i = 0; i < cones.length; i++) {
     dummy.rotation.set(0, 0, 0);
     dummy.scale.set(1, coneH, 1);
@@ -649,13 +787,13 @@ const UNIT_DIM = { value: 1 };
 // 不吃幕布反光的材质共用这只 uniform，值恒为 0：厅里那摊反光只给地面和观影台。
 const NO_WASH = { value: 0 };
 
-// ── 普通展厅的新光：只挂在白墙、墙框、普通地台和普通天棚上 ──────────────────────
+// ── 普通展厅的新光：只挂在普通地台和普通天棚上 ──────────────────────────────
 // 不铺贴图，也不开阴影贴图或后处理。石面完全是世界坐标的算术；光只改写原有
 // MeshBasic 材质的 outgoingLight（已经过真实灯具 uLamps 的照射），所以放映厅、
 // 馆外、天空、广场、人物和其它所有没有显式挂 gallery 的材质一位都不变。
+// 白墙、墙框不叠这里的手绘冷暖：它们继续吃原有灯照，避免同一面墙上下分色，
+// 也让展墙和楼梯井的南、东墙保持同一种材质反应。
 // 命名统一带 gy / uGallery，免得和阳光、灯具已有的 GLSL 重名。
-// 每层高度：脚下 STORY*f，层内 y∈[0,STORY]。墙高 WALL_H=5.05，天棚底≈4.99。
-const GALLERY_WALL_H = 5.05;
 const GALLERY_TILE = 1.0;
 
 // 无贴图的梯度噪声。返回值约 [-1,1]，四个八度已经够做石纹的大块云斑与褶曲，
@@ -847,18 +985,6 @@ vec3 gyStoneDisplay(vec2 wp, float rawLamp) {
 }
 
 function galleryMainGLSL(mode) {
-  const wall = `
-    float gyH = clamp(mod(vSunW.y, uStory) / ${glslNum(GALLERY_WALL_H)}, 0.0, 1.0);
-    float gyRise = smoothstep(0.0, 0.84, gyH);
-    outgoingLight = outgoingLight * mix(vec3(0.560, 0.495, 0.405), vec3(1.040, 1.000, 0.940), gyRise);
-    outgoingLight += vec3(0.120, 0.090, 0.045) * smoothstep(0.26, 0.98, gyH) * (0.82 + 0.18 * clamp(lamp * 1.9, 0.0, 1.0));`;
-  const trim = `
-    float gyH = clamp(mod(vSunW.y, uStory) / ${glslNum(GALLERY_WALL_H)}, 0.0, 1.0);
-    float gyRise = smoothstep(0.0, 0.84, gyH);
-    outgoingLight = outgoingLight * mix(vec3(0.640, 0.570, 0.470), vec3(1.030, 1.000, 0.940), gyRise);
-    outgoingLight += vec3(0.055, 0.035, 0.012) * smoothstep(0.28, 0.98, gyH);`;
-  if (mode === "wall") return wall;
-  if (mode === "trim") return trim;
   if (mode === "floor") {
     // plateMat 也供电梯轿厢地面和户外观景台顶面使用，那两处不是展厅地面：只换
     // 内墙围出的真正的厅内楼板（轿厢底部再单独让开），外圈楼板、观景台与轿厢保留原样。
@@ -873,9 +999,9 @@ function galleryMainGLSL(mode) {
     }`;
   }
   if (mode === "ceiling") {
-    // 天棚的间接漫反射：奶油白墙面反的是低饱和的暖白光（R:G:B≈1:0.90:0.73），
-    // 不是橙色光。它只在天棚靠墙、靠层间隔墙的一两米内出现，中庭顶仍是深炭灰；
-    // 梁不在这个材质里，继续做剪影，于是淡暖晕在梁后自然退远。
+    // 天棚吃的是浅灰白墙反上来的漫射光：只留很低的中性微暖（R:G:B≈1:0.94:0.89），
+    // 不再用奶油黄/橙色染顶。它只在天棚靠墙、靠层间隔墙的一两米内出现，中庭顶仍是深炭灰；
+    // 梁不在这个材质里，继续做剪影，于是这层很淡的反光在梁后自然退远。
     return `
     float gyOuterX = max(${glslNum(INNER)} - abs(vSunW.x), 0.0);
     float gyOuterZ = max(min(vSunW.z - (${glslNum(NORTH)}), ${glslNum(SOUTH)} - vSunW.z), 0.0);
@@ -886,7 +1012,7 @@ function galleryMainGLSL(mode) {
     float gyHa = exp(-abs(vSunW.z - (${glslNum(HALL_A)})) / 1.05) * gyJamb;
     float gyHb = exp(-abs(vSunW.z - (${glslNum(HALL_B)})) / 1.05) * gyJamb;
     float gyBounce = 1.0 - (1.0 - gyHx) * (1.0 - gyHz) * (1.0 - gyHa) * (1.0 - gyHb);
-    outgoingLight += vec3(0.048, 0.043, 0.035) * gyBounce;`;
+    outgoingLight += vec3(0.018, 0.017, 0.016) * gyBounce;`;
   }
   throw new Error("未知的展厅光层：" + mode);
 }
@@ -1112,14 +1238,11 @@ function patchSunShader(shader, shared, role, extra) {
       }
     }
     ${gallery ? `{
-    // 南、东外墙贯通楼梯井，原有跨层灯位已把这两面连续墙抹匀。若再按层内高度叠新的暖光渐变，
-    // 同一面墙会被分成上浅下深两截；wall/trim 只跳过这两面，保留原灯照，其余墙照旧。
-    // 只接管普通展层。放映厅在最高层，它整层（含厅内地面、墙、顶、幕布反光）
-    // 继续走原有逻辑；馆外、灯锥、画芯、机器人和其它材质根本没有这段代码。
+    // 只接管普通展层的地面与天棚。白墙、墙框、楼梯井南/东墙和放映厅都走原有灯照：
+    // 不再有按层高叠在墙面上的暖色渐变，楼梯井的连续墙不会被切成上下两截。
     bool gyZone = vSunW.y > -0.2 && vSunW.y < uGalleryTop - 0.25;
     if (gyZone) {
-      ${gallery === "wall" || gallery === "trim" ? `bool gyStairWall = abs(vSunW.z - ${glslNum(STAIR_LIGHT.cornerZ)}) < 0.2 || abs(vSunW.x - ${glslNum(STAIR_LIGHT.cornerX)}) < 0.2;
-      if (abs(nrm.y) < 0.45 && !gyStairWall) {` + galleryMainGLSL(gallery) + "\n      }" : galleryMainGLSL(gallery)}
+      ${galleryMainGLSL(gallery)}
     }
     }` : ""}`,
   );
@@ -1336,12 +1459,13 @@ export function placePlantShadows(mesh, plants, spread) {
   mesh.instanceMatrix.needsUpdate = true;
 }
 
-// 画框只留贴着下沿的一小段落影：上方灯把突出的框体投到墙上，离下沿越远越淡。
-// 横竖边不再共用一个大椭圆，画幅两侧也不会各鼓出一块灰团；这张贴图仅画框使用。
+// 画框的贴墙软影：只占下沿外很窄的一段，像框体凸出墙面后落下的一线接触阴影。
+// 以前是 30 厘米高的深色矩形拖尾，上边缘又硬又齐，远看像每张画下面贴着灰胶带。
+// 现在影长缩到 18 厘米，越往下越淡；横向半影越往下越柔，并逐渐收窄，不压过画本身。
 const FRAME_SHADE = {
-  width: FRAME.w + 0.14,
-  height: 0.30,
-  overlap: 0.012,
+  width: FRAME.w + 0.44,
+  height: 0.18,
+  overlap: 0.005,
 };
 
 let frameBlob = null;
@@ -1355,21 +1479,29 @@ function frameShadowMap() {
   canvas.height = rows;
   const ctx = canvas.getContext("2d");
   const img = ctx.createImageData(cols, rows);
-  const fadeX = (FRAME_SHADE.width - FRAME.w) / 2;
   const top = FRAME_SHADE.overlap / FRAME_SHADE.height;
   for (let py = 0; py < rows; py++) {
-    const d = Math.max(0, ((py + 0.5) / rows - top) / (1 - top));
-    const down = Math.pow(1 - d, 2.05);
+    // v=0 是画框下边沿，v=1 是这片淡影消失的地方。
+    const v = Math.min(1, Math.max(0, (((py + 0.5) / rows) - top) / (1 - top)));
+    const down = Math.pow(1 - v, 2.35);
+    // 光源不是点：离框越远，半影越宽；同时边界略向内收，尾端不会拖成直角方块。
+    const blur = 0.034 + 0.072 * v;
+    const half = FRAME.w / 2 - 0.014 * v;
     for (let px = 0; px < cols; px++) {
-      const over = Math.abs(((px + 0.5) / cols - 0.5) * FRAME_SHADE.width) - FRAME.w / 2;
-      const side = over <= 0 ? 1 : Math.pow(Math.max(0, 1 - over / fadeX), 2);
+      const x = ((px + 0.5) / cols - 0.5) * FRAME_SHADE.width;
+      const across = Math.max(0, Math.abs(x) - half);
+      const side = 1 - Math.min(1, Math.max(0, (across + blur * 0.35) / (blur * 1.35)));
+      const edge = side * side * (3 - 2 * side);
       const o = (py * cols + px) * 4;
-      img.data[o + 3] = Math.round(255 * down * side);
+      img.data[o] = 255;
+      img.data[o + 1] = 255;
+      img.data[o + 2] = 255;
+      img.data[o + 3] = Math.round(255 * down * edge);
     }
   }
   ctx.putImageData(img, 0, 0);
   frameBlob = new THREE.CanvasTexture(canvas);
-  frameBlob.colorSpace = THREE.SRGBColorSpace;
+  frameBlob.colorSpace = THREE.NoColorSpace;
   frameBlob.generateMipmaps = false;
   frameBlob.minFilter = THREE.LinearFilter;
   frameBlob.magFilter = THREE.LinearFilter;
@@ -1379,11 +1511,12 @@ function frameShadowMap() {
 
 export function frameShadowMaterial() {
   return new THREE.MeshBasicMaterial({
-    color: 0x1f1a16,
+    // 暖灰不是纯黑；透明度由贴图控制，整片最高只有约四分之一，不抢画框本身。
+    color: 0x30251f,
     map: frameShadowMap(),
     transparent: true,
     depthWrite: false,
-    opacity: 0.34,
+    opacity: 0.42,
   });
 }
 
@@ -1587,6 +1720,51 @@ export function softShadowMaterial(opacity, contact) {
     material.polygonOffsetUnits = -8;
   }
   return material;
+}
+
+let groundShade = null;
+
+// 馆内接地影用的淡影密度。它没有旧 softShadowMap 的长平台和灰边：越靠外越快地融进地面，
+// 适合小块脚底接触；大一些的投影再用低透明度叠出半影。颜色由材质统一给暖灰褐。
+function groundShadeMap() {
+  if (groundShade) return groundShade;
+  const size = 128;
+  const data = new Uint8Array(size * size * 4);
+  const half = size / 2;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const nx = (x + 0.5 - half) / half;
+      const ny = (y + 0.5 - half) / half;
+      const r2 = nx * nx + ny * ny;
+      const a = r2 < 1 ? Math.pow(1 - r2, 2.15) : 0;
+      const o = (y * size + x) * 4;
+      data[o] = 255;
+      data[o + 1] = 255;
+      data[o + 2] = 255;
+      data[o + 3] = Math.round(a * 255);
+    }
+  }
+  groundShade = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  groundShade.colorSpace = THREE.NoColorSpace;
+  groundShade.magFilter = THREE.LinearFilter;
+  groundShade.minFilter = THREE.LinearMipmapLinearFilter;
+  groundShade.generateMipmaps = true;
+  groundShade.needsUpdate = true;
+  return groundShade;
+}
+
+export function groundShadeMaterial(opacity) {
+  return new THREE.MeshBasicMaterial({
+    color: 0x382a22,
+    map: groundShadeMap(),
+    transparent: true,
+    depthWrite: false,
+    opacity,
+    fog: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -6,
+  });
 }
 
 export function lampTexture(cones) {

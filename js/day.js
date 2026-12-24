@@ -901,10 +901,11 @@ function projectCastShadow(item, sun) {
   };
 }
 
-// sun 为空时影子落在物体正下方，给馆内天花灯用。室外沿太阳拉开。
+// sun 为空时是馆内落地影：位置与朝向由摆影的人给（壁灯下桌椅的半影会歪斜），
+// 没给朝向就仍正落。室外沿太阳拉开。
 export function dropShadowPose(item, sun) {
   if (!sun) {
-    return { x: item.x, z: item.z, y: item.y, yaw: 0, across: item.rx, along: item.rz };
+    return { x: item.x, z: item.z, y: item.y, yaw: item.yaw || 0, across: item.rx, along: item.rz };
   }
   if (item.kind === "tree" || item.kind === "hedge" || item.kind === "bench" || item.kind === "hall") {
     return projectCastShadow(item, sun);

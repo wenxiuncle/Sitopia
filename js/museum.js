@@ -60,6 +60,7 @@ import {
   allocFrameMeshes,
   writeFrameMeshes,
   finishFrameMeshes,
+  groundShadeMaterial,
   frameShadowMaterial,
   frameShadowMesh,
   handrailMesh,
@@ -84,6 +85,7 @@ import {
   plantShadowMesh,
   sconceRig,
   softShadowMaterial,
+  spotBeamMaterial,
   spotHeadMesh,
   sunPatchMesh,
   wallMesh,
@@ -4105,6 +4107,7 @@ function animate(now) {
   if (aimDot) aimDot.position.copy(camera.position).addScaledVector(aimDirection(aimRayDir), 1.2);
   if (horizon) horizon.drift(now);
   if (artSky) artSky.tick(now);
+  if (coneMat && coneMat.uniforms) coneMat.uniforms.uTime.value = now * 0.001;
   renderer.render(scene, camera);
   if (params.has("selftest") && !animate.done) {
     const ready = document.documentElement.dataset.frames === "ready";
@@ -5182,9 +5185,9 @@ async function buildScene(data, arrange) {
 
   const stoneColor = 0xe5e0d6;
   const stoneMat = lit(stoneColor, "open");
-  // 普通展厅：白墙吃上亮下暗的暖光渐变；墙框跟着同一层光走，但不压得像墙脚那么沉。
-  // 这些额外参数只影响着色，颜色、材质类型和是否透明都不变；放映厅材质不挂 gallery。
-  const whiteMat = lit(0xf7f5f2, "room", null, { gallery: "wall" });
+  // 白墙和墙框只用原有的多楼层灯具衰减：浅灰白底能保留自身的冷暖，展墙与楼梯井连续墙
+  // 也不会被额外的按层渐变切开。地面、天棚的新光层在下面各自的材质上显式挂 gallery。
+  const whiteMat = lit(0xf7f5f2, "room");
   const curbMat = lit(0xc8c4bb, "open");
   // 全馆共用一块地面（`floorAndCeiling` 那一张大平原）。放映厅熄灯时只压厅里那一片，
   // 所以这只 uniform 挂在面上、由着色器按厅的盒子判断，不按材质整体改色。
@@ -5222,7 +5225,7 @@ async function buildScene(data, arrange) {
   const ceilMat = lit(0x2c2c31, "room");
   // ceilMat 只给外壳和旧路径；普通厅真实天棚是下面的 ceilPlateMat。
   nightCeilMat = ceilMat;
-  const borderMat = lit(0xd5cfc6, "room", null, { gallery: "trim" });
+  const borderMat = lit(0xd5cfc6, "room");
   const matMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   attachFramePicture(matMat, sunShared, sunRoles.room);
   const potMat = lit(0xc2b2a4, "room");
@@ -5250,14 +5253,8 @@ async function buildScene(data, arrange) {
     side: THREE.DoubleSide,
   });
   const doorFrame = lit(0x4c5550, "room");
-  // 光锥在人走进光池时仍要看得见，所以双面、不写深度。不参与阳光，避免锥面被切成明暗条。
-  coneMat = new THREE.MeshBasicMaterial({
-    color: 0xfff1dc,
-    transparent: true,
-    opacity: 0.075,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
+  // 体积散射的光锥：由 spotBeamMaterial 沿视线积分，走进光里仍看得见；不写深度、不加到阳光下。
+  coneMat = spotBeamMaterial();
   discMat = new THREE.MeshBasicMaterial({
     color: 0xfff3e4,
     transparent: true,
@@ -5651,29 +5648,79 @@ async function buildScene(data, arrange) {
     const plants = plantMeshes(built.plants, potMat, leafMat);
     if (plants.pots) stage(plants.pots);
     for (let i = 0; i < plants.leaves.length; i++) if (plants.leaves[i]) stage(plants.leaves[i]);
-    const plantShade = softShadowMaterial(0.6, true);
+    // 盆栽只留紧贴盆底的接地阴，不再在周围摊一圈 60 厘米宽的灰环。
+    const plantShade = groundShadeMaterial(0.52);
     shadowMesh = plantShadowMesh(built.plants, plantShade);
     if (shadowMesh) {
-      placePlantShadows(shadowMesh, built.plants, 1.7);
+      placePlantShadows(shadowMesh, built.plants, 0.96);
       stage(shadowMesh);
     }
   }
   await bootMark(0.7);
-  const contactShadow = softShadowMaterial(0.55, true);
-  const indoorDrops = [];
+  // 馆内家具的影子分成三层，而不是每件物体脚下一个同样深的圆斑：
+  // 1) 接触层只跟地面/物体真正相接的盆底、灭火器底座、桌柱脚和椅腿，小而清楚；
+  // 2) 桌面被靠墙上方的双头壁灯照到，两个灯心各自把圆形桌面投成向厅内偏移的柔和半影；
+  // 3) 椅背/椅座只留很淡的投影，方向由靠墙壁灯投出，向外、向厅内偏，不再正下黑晕。
+  const tableCasts = [];
+  const chairCasts = [];
+  const contacts = [];
   for (let i = 0; i < built.extinguishers.length; i++) {
     const item = built.extinguishers[i];
-    indoorDrops.push({ x: item.x, z: item.z, rx: 0.32, rz: 0.26, h: 0.7, y: item.y + 0.055 });
+    contacts.push({ x: item.x, z: item.z, rx: 0.19, rz: 0.19, y: item.y + 0.056 });
   }
   for (let i = 0; i < built.tables.length; i++) {
     const table = built.tables[i];
-    indoorDrops.push({ x: table.x, z: table.z, rx: 0.98, rz: 0.98, h: 0.9, y: table.y + 0.055 });
-    indoorDrops.push({ x: table.x - 1.32, z: table.z, rx: 0.46, rz: 0.4, h: 0.85, y: table.y + 0.055 });
-    indoorDrops.push({ x: table.x + 1.32, z: table.z, rx: 0.46, rz: 0.4, h: 0.85, y: table.y + 0.055 });
+    const y = table.y + 0.057;
+    // 桌面高约0.887、半径0.8；壁灯灯心高2.866，在桌面中心靠墙一侧0.738、左右错开0.32。
+    // 点光投影放大1.448倍：每盏灯的半影中心相对桌心横移∓0.143、向厅内(北)移0.331。
+    for (const side of [-1, 1]) {
+      tableCasts.push({
+        x: table.x - side * 0.143,
+        z: table.z - 0.331,
+        y,
+        rx: 1.158,
+        rz: 1.158,
+      });
+    }
+    // 单柱落地的窄接触阴。桌面的大片半影是另一种浅淡的暖灰，不靠加深这一圈来充数。
+    contacts.push({ x: table.x, z: table.z, rx: 0.235, rz: 0.235, y });
+    for (const side of [-1, 1]) {
+      const cx = table.x + side * 1.32;
+      // 椅座四脚：实际足底约 ±0.24 / ±0.25，只有小点接住地面。
+      for (const dx of [-0.24, 0.24]) {
+        for (const dz of [-0.25, 0.25]) {
+          contacts.push({ x: cx + dx, z: table.z + dz, rx: 0.068, rz: 0.064, y });
+        }
+      }
+      // 椅座受同一侧近灯投影：向北、向椅外侧各偏一点，范围比旧椭圆略收，透明度很低。
+      chairCasts.push({ x: cx + side * 0.22, z: table.z - 0.162, y, rx: 0.42, rz: 0.355 });
+      // 高椅背的斜投影是沿背板宽度拉长的椭圆半影，朝远离壁灯的方向倾斜。
+      chairCasts.push({
+        x: cx + side * 0.425,
+        z: table.z - 0.314,
+        y,
+        rx: 0.30,
+        rz: 0.47,
+        yaw: side * 0.635,
+      });
+    }
   }
-  const indoorDropMesh = dropShadowMesh(indoorDrops.length, contactShadow);
+  const tableCastShade = groundShadeMaterial(0.19);
+  const tableCastMesh = dropShadowMesh(tableCasts.length, tableCastShade);
+  if (tableCastMesh) {
+    placeDropShadows(tableCastMesh, tableCasts, null);
+    stage(tableCastMesh);
+  }
+  const chairCastShade = groundShadeMaterial(0.105);
+  const chairCastMesh = dropShadowMesh(chairCasts.length, chairCastShade);
+  if (chairCastMesh) {
+    placeDropShadows(chairCastMesh, chairCasts, null);
+    stage(chairCastMesh);
+  }
+  const contactShadow = groundShadeMaterial(0.46);
+  const indoorDropMesh = dropShadowMesh(contacts.length, contactShadow);
   if (indoorDropMesh) {
-    placeDropShadows(indoorDropMesh, indoorDrops, null);
+    placeDropShadows(indoorDropMesh, contacts, null);
     stage(indoorDropMesh);
   }
   await shown();
