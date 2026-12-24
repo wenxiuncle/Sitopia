@@ -715,8 +715,11 @@ body.dark-sky #day button.on {
   min-height: 0;
   --card-pad: 8px;
   --card-pad-b: 61px;
+  /* 卡片顶上的通用间距：跟汉堡菜单卡（.drawer-body）的实测上内边距一致。
+     --card-pad 仍只管左右（光带拿它对位），底 --card-pad-b 也不动。 */
+  --lift-pad-top: 18px;
   max-height: none;
-  padding: 8px var(--card-pad) var(--card-pad-b);
+  padding: var(--lift-pad-top) var(--card-pad) var(--card-pad-b);
   overflow: hidden;
   background: var(--plate);
   border: 1px solid rgba(44, 41, 38, 0.12);
@@ -733,12 +736,6 @@ body.dark-sky #day button.on {
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-
-#lift-pad p {
-  margin: 0 0 4px;
-  color: #6f6a64;
-  font-size: 12px;
 }
 
 #lift-pad button {
@@ -4293,6 +4290,8 @@ body.dark-sky #tab-hint, body.dark-sky #seat-hint { color: var(--mu-ink); text-s
   #guestbook { --card-pad: 16px; --card-pad-b: 61px; padding: 14px var(--card-pad) calc(var(--card-pad-b) - 8px); border-radius: 16px; }
   /* 手机档只收窄顶/横向内边距；底内边距仍减 8，发话框到光带图标顶保持 8px。 */
   .drawer-body { --card-pad: 14px; --card-pad-b: 61px; padding: 14px var(--card-pad) calc(var(--card-pad-b) - 8px); }
+  /* 电梯选层卡的上间距跟汉堡卡同步收窄；左右和底仍按光带那套。 */
+  #lift-pad { --lift-pad-top: 14px; }
   /* 手机档内边距收窄，光带两侧跟着同一对 --card-pad 内收，不用另写覆盖。 */
   /* 手机上卡片右内边距是 14px，跟着改，滑块照样离描边 6px。 */
   .drawer-main,

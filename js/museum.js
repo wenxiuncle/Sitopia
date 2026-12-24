@@ -2545,9 +2545,41 @@ function openLiftPad() {
   liftPadOpen = true;
   liftPassingShown = -2;
   liftPad.hidden = false;
+  alignLiftFloorLabels();
   if (liftToggle) liftToggle.setAttribute("aria-expanded", "true");
   down.clear();
   releaseLook();
+}
+
+/* 各层「楼」前的数字有一位、两位，空一格的字面也不同；以「楼」字实际落下的位置为准，
+   把靠左的行首向右缩到最右的那一枚，让卡片里所有方案的「楼」共用一条竖线。
+   只设首行缩进 text-indent，不补空格、不改 liftFloorLabel 的文案，也不动按钮宽高。 */
+function alignLiftFloorLabels() {
+  if (!liftPad || !liftPadOpen) return;
+  const list = liftPad.querySelector("#lift-list");
+  if (!list || !list.children.length) return;
+  const rows = [];
+  let anchor = -Infinity;
+  for (let i = 0; i < list.children.length; i++) {
+    const button = list.children[i];
+    button.style.textIndent = "";
+    const node = button.firstChild;
+    if (!node || node.nodeType !== Node.TEXT_NODE) continue;
+    const pivot = node.data.indexOf("楼");
+    if (pivot < 1) continue;
+    /* 量的是渲染后的字形框（含实际字距），不是按字号估的假宽度；卡片关着时框为 0，整张跳过。 */
+    const range = document.createRange();
+    range.setStart(node, pivot);
+    range.setEnd(node, pivot + 1);
+    const box = range.getBoundingClientRect();
+    if (!(box.width > 0 && box.height > 0)) continue;
+    rows.push({ button, left: box.left });
+    if (box.left > anchor) anchor = box.left;
+  }
+  for (let i = 0; i < rows.length; i++) {
+    const shift = anchor - rows[i].left;
+    if (shift > 0.01) rows[i].button.style.textIndent = shift.toFixed(2) + "px";
+  }
 }
 
 function fillLiftPad() {
@@ -2557,13 +2589,10 @@ function fillLiftPad() {
   liftPad.replaceChildren();
   // 按钮重建过，旧的签名作废，下一帧按新按钮重画一遍。
   liftChoiceSig = "";
-  const note = document.createElement("p");
-  note.id = "lift-note";
-  note.textContent = "限乘 " + LIFT.capacity + " 人";
   const list = document.createElement("div");
   list.id = "lift-list";
   list.className = "scroll-fade";
-  liftPad.append(note, list);
+  liftPad.append(list);
   if (band) liftPad.append(band);
   for (let f = built.floors - 1; f >= 0; f--) {
     const button = document.createElement("button");
@@ -2702,11 +2731,6 @@ function syncLiftHud() {
   const arrow = lift.dir > 0 && lift.phase === "moving" ? " ▲" : lift.dir < 0 && lift.phase === "moving" ? " ▼" : "";
   const label = (shown + 1) + "F" + arrow;
   if (liftToggle.textContent !== label) liftToggle.textContent = label;
-  const note = document.getElementById("lift-note");
-  if (note && liftPadOpen) {
-    const next = "点一层就走，再点一次取消";
-    if (note.textContent !== next) note.textContent = next;
-  }
   paintLiftChoices();
 }
 
@@ -5001,6 +5025,7 @@ function refreshLiftNames() {
     const names = built.floorNames[f];
     button.textContent = liftFloorLabel(names, f, hangSort, built.floorSpans && built.floorSpans[f]);
   }
+  alignLiftFloorLabels();
 }
 
 function rehangFrames() {
