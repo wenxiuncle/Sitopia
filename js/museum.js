@@ -60,6 +60,7 @@ import {
   allocFrameMeshes,
   writeFrameMeshes,
   finishFrameMeshes,
+  frameShadowMaterial,
   frameShadowMesh,
   handrailMesh,
   labelMeshes,
@@ -5368,7 +5369,7 @@ async function buildScene(data, arrange) {
   // 楼板往镜头这边推出一整像素，压到东墙墙皮上，墙根就多出一条发白的缝。常数偏移
   // 已经够压住同面的 z-fighting，不乘斜率就不会在墙根翻出来。
   // 普通厅的地台：保留原角色/真实灯具，由 gallery="floor" 在着色器里把朝上的
-  // 普通展层地面换成 0.8 m 一块的暖灰程序石；放映厅在 uGalleryTop 之上走原路。
+  // 普通展层地面换成 1 m 一块的暖灰程序石；放映厅在 uGalleryTop 之上走原路。
   const plateMat = lit(storyFloor, "room", {
     polygonOffset: true,
     polygonOffsetFactor: 0,
@@ -5626,7 +5627,7 @@ async function buildScene(data, arrange) {
         }
       }, 1, 1);
       framesReady = true;
-      const indoorShadow = softShadowMaterial(0.55);
+      const indoorShadow = frameShadowMaterial();
       let frameShade = null;
       await paceRanges(built.frames.length, (from, to) => {
         frameShade = frameShadowMesh(built.frames, indoorShadow, from, to, frameShade);

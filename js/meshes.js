@@ -656,7 +656,7 @@ const NO_WASH = { value: 0 };
 // 命名统一带 gy / uGallery，免得和阳光、灯具已有的 GLSL 重名。
 // 每层高度：脚下 STORY*f，层内 y∈[0,STORY]。墙高 WALL_H=5.05，天棚底≈4.99。
 const GALLERY_WALL_H = 5.05;
-const GALLERY_TILE = 0.8;
+const GALLERY_TILE = 1.0;
 
 // 无贴图的梯度噪声。返回值约 [-1,1]，四个八度已经够做石纹的大块云斑与褶曲，
 // 不再叠更细的倍频；细颗粒的强度按屏幕像素覆盖的地面宽度衰减，远处不会闪。
@@ -723,7 +723,7 @@ float gyFbm4(float px, float py, float seed) {
 `;
 }
 
-// 0.8 m × 0.8 m 一块的暖灰程序石。返回显示域 RGB（0..1），由调用处转回线性工作域。
+// 1 m × 1 m 一块的暖灰程序石。返回显示域 RGB（0..1），由调用处转回线性工作域。
 // 每块砖：独立的取石偏移 + 可选镜像、云斑、矿物色温、烟灰色石英脉、浅色方解石细丝；
 // 边缘有很轻的磨圆暗边、2 mm 半缝（4 mm 灰缝）。石纹到砖边即止，不跨缝，
 // 但照明是连续的：玻璃质砖缝与石面接受同一片现场灯光，所以远看还是一整片地面。
@@ -873,8 +873,9 @@ function galleryMainGLSL(mode) {
     }`;
   }
   if (mode === "ceiling") {
-    // 天棚的间接漫反射：墙面与灯槽的暖反光只在天棚靠墙、靠层间隔墙的一两米内出现。
-    // 中庭顶仍是深炭灰；梁不在这个材质里，继续做剪影，于是暖晕在梁后自然退远。
+    // 天棚的间接漫反射：奶油白墙面反的是低饱和的暖白光（R:G:B≈1:0.90:0.73），
+    // 不是橙色光。它只在天棚靠墙、靠层间隔墙的一两米内出现，中庭顶仍是深炭灰；
+    // 梁不在这个材质里，继续做剪影，于是淡暖晕在梁后自然退远。
     return `
     float gyOuterX = max(${glslNum(INNER)} - abs(vSunW.x), 0.0);
     float gyOuterZ = max(min(vSunW.z - (${glslNum(NORTH)}), ${glslNum(SOUTH)} - vSunW.z), 0.0);
@@ -885,7 +886,7 @@ function galleryMainGLSL(mode) {
     float gyHa = exp(-abs(vSunW.z - (${glslNum(HALL_A)})) / 1.05) * gyJamb;
     float gyHb = exp(-abs(vSunW.z - (${glslNum(HALL_B)})) / 1.05) * gyJamb;
     float gyBounce = 1.0 - (1.0 - gyHx) * (1.0 - gyHz) * (1.0 - gyHa) * (1.0 - gyHb);
-    outgoingLight += vec3(0.055, 0.030, 0.012) * gyBounce;`;
+    outgoingLight += vec3(0.048, 0.043, 0.035) * gyBounce;`;
   }
   throw new Error("未知的展厅光层：" + mode);
 }
@@ -1111,11 +1112,14 @@ function patchSunShader(shader, shared, role, extra) {
       }
     }
     ${gallery ? `{
+    // 南、东外墙贯通楼梯井，原有跨层灯位已把这两面连续墙抹匀。若再按层内高度叠新的暖光渐变，
+    // 同一面墙会被分成上浅下深两截；wall/trim 只跳过这两面，保留原灯照，其余墙照旧。
     // 只接管普通展层。放映厅在最高层，它整层（含厅内地面、墙、顶、幕布反光）
     // 继续走原有逻辑；馆外、灯锥、画芯、机器人和其它材质根本没有这段代码。
     bool gyZone = vSunW.y > -0.2 && vSunW.y < uGalleryTop - 0.25;
     if (gyZone) {
-      ${gallery === "wall" || gallery === "trim" ? "if (abs(nrm.y) < 0.45) {" + galleryMainGLSL(gallery) + "\n      }" : galleryMainGLSL(gallery)}
+      ${gallery === "wall" || gallery === "trim" ? `bool gyStairWall = abs(vSunW.z - ${glslNum(STAIR_LIGHT.cornerZ)}) < 0.2 || abs(vSunW.x - ${glslNum(STAIR_LIGHT.cornerX)}) < 0.2;
+      if (abs(nrm.y) < 0.45 && !gyStairWall) {` + galleryMainGLSL(gallery) + "\n      }" : galleryMainGLSL(gallery)}
     }
     }` : ""}`,
   );
@@ -1332,11 +1336,62 @@ export function placePlantShadows(mesh, plants, spread) {
   mesh.instanceMatrix.needsUpdate = true;
 }
 
+// 画框只留贴着下沿的一小段落影：上方灯把突出的框体投到墙上，离下沿越远越淡。
+// 横竖边不再共用一个大椭圆，画幅两侧也不会各鼓出一块灰团；这张贴图仅画框使用。
+const FRAME_SHADE = {
+  width: FRAME.w + 0.14,
+  height: 0.30,
+  overlap: 0.012,
+};
+
+let frameBlob = null;
+
+function frameShadowMap() {
+  if (frameBlob) return frameBlob;
+  const cols = 256;
+  const rows = 128;
+  const canvas = document.createElement("canvas");
+  canvas.width = cols;
+  canvas.height = rows;
+  const ctx = canvas.getContext("2d");
+  const img = ctx.createImageData(cols, rows);
+  const fadeX = (FRAME_SHADE.width - FRAME.w) / 2;
+  const top = FRAME_SHADE.overlap / FRAME_SHADE.height;
+  for (let py = 0; py < rows; py++) {
+    const d = Math.max(0, ((py + 0.5) / rows - top) / (1 - top));
+    const down = Math.pow(1 - d, 2.05);
+    for (let px = 0; px < cols; px++) {
+      const over = Math.abs(((px + 0.5) / cols - 0.5) * FRAME_SHADE.width) - FRAME.w / 2;
+      const side = over <= 0 ? 1 : Math.pow(Math.max(0, 1 - over / fadeX), 2);
+      const o = (py * cols + px) * 4;
+      img.data[o + 3] = Math.round(255 * down * side);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  frameBlob = new THREE.CanvasTexture(canvas);
+  frameBlob.colorSpace = THREE.SRGBColorSpace;
+  frameBlob.generateMipmaps = false;
+  frameBlob.minFilter = THREE.LinearFilter;
+  frameBlob.magFilter = THREE.LinearFilter;
+  frameBlob.needsUpdate = true;
+  return frameBlob;
+}
+
+export function frameShadowMaterial() {
+  return new THREE.MeshBasicMaterial({
+    color: 0x1f1a16,
+    map: frameShadowMap(),
+    transparent: true,
+    depthWrite: false,
+    opacity: 0.34,
+  });
+}
+
 export function frameShadowMesh(frames, material, from = 0, to = frames.length, mesh = null) {
   if (!frames.length) return mesh;
   const end = Math.min(frames.length, to);
   if (!mesh) {
-    const geo = new THREE.PlaneGeometry(FRAME.w + 0.18, FRAME.h + 0.24);
+    const geo = new THREE.PlaneGeometry(FRAME_SHADE.width, FRAME_SHADE.height);
     mesh = new THREE.InstancedMesh(geo, material, frames.length);
     mesh.renderOrder = 1;
     mesh.castShadow = false;
@@ -1348,7 +1403,11 @@ export function frameShadowMesh(frames, material, from = 0, to = frames.length, 
     dummy.rotation.order = "XYZ";
     dummy.rotation.set(0, f.nz < 0 ? Math.PI : 0, 0);
     dummy.scale.set(1, 1, 1);
-    dummy.position.set(f.x, f.y - 0.11, f.z - f.nz * (FRAME.d / 2 + FRAME_WALL_GAP * 0.35));
+    dummy.position.set(
+      f.x,
+      f.y - FRAME.h / 2 + FRAME_SHADE.overlap - FRAME_SHADE.height / 2,
+      f.z - f.nz * (FRAME.d / 2 + FRAME_WALL_GAP * 0.35),
+    );
     dummy.updateMatrix();
     mesh.setMatrixAt(i, dummy.matrix);
   }
