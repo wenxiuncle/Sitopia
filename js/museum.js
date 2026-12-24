@@ -5441,11 +5441,9 @@ async function buildScene(data, arrange) {
   // 厅内四面墙和门墙都用原来的深灰。门墙不再走大厅天花那一路，避免比东西北亮一截。
   // 放映厅这一套材质跟着场灯暗；门墙外皮另建一套同样的，免得门厅那面也跟着黑。
   const hallDim = { value: 1 };
-  const artWallMat = lit(0x2c2c31, "artWall", {
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  }, { dim: hallDim, screenK: screenWash, screenBase: 0, screenSide: SCREEN_WALL });
+  // 厅内墙皮已经埋进结构墙与内衬之间，不靠负 polygonOffset 盖住别的面。
+  // 负偏移在低分辨率、无抗锯齿的仰视掠射角会把整面深灰墙往前推，穿过东、西外墙立面。
+  const artWallMat = lit(0x2c2c31, "artWall", {}, { dim: hallDim, screenK: screenWash, screenBase: 0, screenSide: SCREEN_WALL });
   // 门厅这面的白皮整块埋在门墙盒子里，两者不共面，不需要 polygonOffset。
   // 原来跟着门墙写 -2：掠射角下这块端面被推到门墙前面，熄灯后门两侧各印
   // 出一条从门帘上沿到天棚的亮线。门墙自己的 -2 保留。
