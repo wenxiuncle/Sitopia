@@ -1,7 +1,7 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { createAmbience } from "./ambience.js";
 import { createArtHall } from "./arthall.js";
-import { createVisitor, placeBodyShadow, poseVisitor, setBodyLight, setVisitorSit } from "./avatar.js";
+import { SHADOW_CLEARANCE, createVisitor, placeBodyShadow, poseVisitor, setBodyLight, setVisitorSit } from "./avatar.js";
 import { planarBasis, yawFacing } from "./basis.js";
 import { watchScrollFade, watchScrollFades } from "./scrollfade.js";
 import { enableTouch, mountTouch, releaseStick, setTouchActions, takeTouchJump, touchStick } from "./touch.js";
@@ -2808,7 +2808,7 @@ function poseSelf(pulled) {
   if (airborne && selfVisitor.shadow) {
     const ground = built ? groundAt(px, pz, takeoffY, built.floors) : null;
     const feet = ground == null ? takeoffY : ground;
-    selfVisitor.shadow.position.y = feet - py + 0.035;
+    selfVisitor.shadow.position.y = feet - py + SHADOW_CLEARANCE;
   }
   // 自动走到座位这一段，step() 里全局 vx/vz 被清掉了，腿要按座位的速度迈。
   const speed = seatRide.mode === "walk" ? Math.hypot(seatRide.vx, seatRide.vz) : Math.hypot(vx, vz);

@@ -27,6 +27,11 @@ let bodyLook = null;
 
 // 人的影子分三档：室外随太阳强弱、室内柔和的接触影、放映厅里再轻且跟场灯淡出。
 // opacity 是每个人自己那份材质上的，站在广场和站在厅里的两个人可以同时不一样。
+// 脚底坐标是楼板结构基准；馆内楼板和室外观景台的行走面实际高 0.04。
+// 影面原先只抬 0.035，整个落在完成面下面，被不透明的楼板挡住。
+// 留 0.06，高于这层完成面又不离脚；广场和较低的踏步、地毯也仍贴在脚下。
+export const SHADOW_CLEARANCE = 0.06;
+
 const SHADOW_ROOM = 0.32;
 const SHADOW_HALL = 0.26;
 const SHADOW_HALL_REST = 0.25;
@@ -69,7 +74,7 @@ export function placeBodyShadow(visitor, x, y, z, yaw) {
     spread = 1.15 + Math.min(0.9, 0.28 / lift);
   }
   const local = bodyShadowLocal(ox, oz, yaw);
-  shadow.position.set(local[0], 0.035, local[1]);
+  shadow.position.set(local[0], SHADOW_CLEARANCE, local[1]);
   shadow.scale.set(spread, spread, 1);
   let opacity;
   if (!inside) {
@@ -223,7 +228,7 @@ export function createVisitor(material, shadowMaterial) {
     // 每人一份透明材质（贴图仍是同一张）：室外 / 室内 / 放映厅要各用各的影深。
     shadow = new THREE.Mesh(SHADOW_GEO, shadowMaterial.clone());
     shadow.rotation.x = FLOOR_TILT;
-    shadow.position.y = 0.035;
+    shadow.position.y = SHADOW_CLEARANCE;
     group.add(shadow);
   }
   return { group, parts: { body, armL, armR, legL, legR }, shadow };
