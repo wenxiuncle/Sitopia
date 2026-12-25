@@ -34,7 +34,7 @@ const ROW_GAP = 0.36;
 const ROW_BASE = 0.82;
 export const INNER = 18;
 export const DOOR = 2.2;
-const DOOR_H = 2.88;
+export const DOOR_H = 2.88;
 const DOOR_D = 0.06;
 const DOOR_GAP = 0.002;
 const DOOR_SENSE = 4;
@@ -73,6 +73,8 @@ const COL_OUT = 8.95;
 const COL_Z0 = -3.55;
 const COL_Z1 = -2.8;
 const COL_EXT = 8.04;
+// 门口自然光只铺到第一道墙朝门厅的墙面与柱列中心线的中点，不越过这个北界。
+export const LOBBY_DAY_Z = (HALL_A + WALL_T / 2 + (COL_Z0 + COL_Z1) / 2) / 2;
 // 南北从南墙内侧面到进门后第一道墙朝门厅的那一面。人走不到墙外面。
 export const RECEPTION = {
   minX: -COL_IN,

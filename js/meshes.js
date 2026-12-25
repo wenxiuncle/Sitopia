@@ -46,7 +46,7 @@ import {
   shadowHull,
   softenCastSun,
 } from "./day.js";
-import { CEIL_TILT, DOOR, FLOOR_TILT, FRAME, FRAME_MARGIN, FRAME_WALL_GAP, HALL_A, HALL_B, INNER, LIFT, NORTH, PLAZA, PLAZA_CROSS_Z, PLAZA_PATH, SOUTH, STAIR_LAMP_H, STAIR_LAMP_R, STAIR_LIGHT, STORY, WALL_H, doorBoxes, liftLeaves } from "./layout.js";
+import { CEIL_TILT, DOOR, DOOR_H, FLOOR_TILT, FRAME, FRAME_MARGIN, FRAME_WALL_GAP, HALL_A, HALL_B, INNER, LIFT, LOBBY_DAY_Z, NORTH, PLAZA, PLAZA_CROSS_Z, PLAZA_PATH, SOUTH, STAIR_LAMP_H, STAIR_LAMP_R, STAIR_LIGHT, STORY, WALL_H, doorBoxes, liftLeaves } from "./layout.js";
 
 const dummy = new THREE.Object3D();
 
@@ -1024,6 +1024,8 @@ function patchSunShader(shader, shared, role, extra) {
   const gallery = (extra && extra.gallery) || "";
   shader.uniforms.uSunDir = role.dir || shared.dir;
   shader.uniforms.uSunTint = role.tint || shared.tint;
+  shader.uniforms.uDoorTint = shared.doorTint;
+  shader.uniforms.uDoorLevel = shared.doorLevel;
   shader.uniforms.uBlock = shared.block;
   shader.uniforms.uRoof = shared.roof;
   shader.uniforms.uCity = shared.city;
@@ -1244,7 +1246,33 @@ function patchSunShader(shader, shared, role, extra) {
     if (gyZone) {
       ${galleryMainGLSL(gallery)}
     }
-    }` : ""}`,
+    }` : ""}
+    // 入口自然光：只进一楼门厅，从玻璃门内向北铺到第一道墙与柱列的中点。
+    // 所有受光材质共用这一份，按各自固有色吃光；灯照、石砖、墙框、家具和机器人
+    // 不改原算法，光也不漏到二层、更深展厅或室外。
+    if (uDoorLevel > 0.0005 && vSunW.y > -0.04 && vSunW.y < ${glslNum(WALL_H + 0.08)} &&
+        abs(vSunW.x) < ${glslNum(INNER + 0.03)} && vSunW.z > ${glslNum(LOBBY_DAY_Z)} && vSunW.z < ${glslNum(SOUTH + 0.005)}) {
+      // 在 LOBBY_DAY_Z 处淡到零；门口暖/冷色来自当前时辰的太阳色，强弱来自 doorGain。
+      float doorNorth = smoothstep(${glslNum(LOBBY_DAY_Z)}, ${glslNum(LOBBY_DAY_Z + 1.45)}, vSunW.z);
+      float doorReach = clamp((vSunW.z - ${glslNum(LOBBY_DAY_Z)}) / ${glslNum(SOUTH - LOBBY_DAY_Z)}, 0.0, 1.0);
+      float doorDepth = mix(0.24, 1.0, pow(doorReach, 1.45));
+      float doorRun = max(${glslNum(SOUTH)} - vSunW.z, 0.0);
+      float doorHalf = ${glslNum(DOOR)} + 0.74 * doorRun;
+      float doorSide = 1.0 - smoothstep(doorHalf * 0.80, doorHalf * 1.35, abs(vSunW.x));
+      float doorWide = mix(0.42, 1.0, 1.0 - smoothstep(${glslNum(DOOR)}, ${glslNum(INNER * 0.78)}, abs(vSunW.x)));
+      vec3 doorTo = vec3(0.0, ${glslNum(DOOR_H * 0.6)}, ${glslNum(SOUTH)}) - vSunW;
+      float doorD2 = dot(doorTo, doorTo);
+      vec3 doorL = doorTo * inversesqrt(max(doorD2, 0.04));
+      float doorNear = 1.0 / (1.0 + doorD2 / 30.0);
+      float doorFront = max(dot(nrm, doorL), 0.0) * doorNear;
+      float doorWrap = 0.5 + 0.5 * dot(nrm, doorL);
+      // 门口一带先亮：本地的散射底光跟着 doorSide，让南墙、背门的面和天棚也吃到；
+      // doorWide 的宽底光只负责把厅两侧的家具、柱脚和墙边也压上一层很淡的自然光。
+      float doorSoft = 0.06 + 0.045 * clamp(doorWrap, 0.0, 1.0);
+      float doorLocal = doorSide * (0.14 + 0.24 * doorFront);
+      float doorEnergy = doorNorth * doorDepth * uDoorLevel * (doorWide * doorSoft + doorLocal);
+      outgoingLight += uDoorTint * diffuseColor.rgb * doorEnergy;
+    }`,
   );
   if (fragment === shader.fragmentShader) throw new Error("阳光片元着色器没有对上");
   // 幕布反光在暗厅里落到东西墙、天棚、地面上只有两三级的落差（实测：一个 pulse
@@ -1274,6 +1302,8 @@ function patchSunShader(shader, shared, role, extra) {
     : "";
   shader.fragmentShader = `uniform vec3 uSunDir;
 uniform vec3 uSunTint;
+uniform vec3 uDoorTint;
+uniform float uDoorLevel;
 uniform vec4 uBlock;
 uniform float uRoof;
 uniform vec4 uCity[${CITY_SHADOW_MAX}];

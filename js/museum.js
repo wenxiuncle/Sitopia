@@ -4577,7 +4577,9 @@ function applyDay(day) {
   const sun = sunVector(day);
   sunShared.dir.value.set(sun.x, sun.y, sun.z);
   sunShared.tint.value.set(day.tint);
-  // 馆内只吃天花灯。室外的墙和地面仍跟这一时辰的太阳。
+  sunShared.doorTint.value.set(day.sun);
+  sunShared.doorLevel.value = day.doorGain;
+  // 馆内只吃天花灯。室外的墙和地面仍跟这一时辰的太阳；门口进厅的自然光单算。
   sunRoles.room.tint.value.set(day.tint);
   sunRoles.glass.tint.value.set(day.tint);
   sunShared.shade.value = day.shade;
@@ -4780,6 +4782,8 @@ function paintOpening() {
   if (sunShared) {
     sunShared.dir.value.set(sun.x, sun.y, sun.z);
     sunShared.tint.value.set(day.tint);
+    sunShared.doorTint.value.set(day.sun);
+    sunShared.doorLevel.value = day.doorGain;
     sunShared.shade.value = day.shade;
   }
   if (sunRoles) {
@@ -5098,6 +5102,9 @@ async function buildScene(data, arrange) {
   sunShared = {
     dir: { value: new THREE.Vector3(0, 1, 0) },
     tint: { value: new THREE.Color(0xffffff) },
+    // 门口进厅的自然光：颜色跟当日太阳，强度跟 doorGain，由 applyDay / paintOpening 写入。
+    doorTint: { value: new THREE.Color(0x000000) },
+    doorLevel: { value: 0 },
     block: { value: new THREE.Vector4() },
     roof: { value: 6.5 },
     city: { value: Array.from({ length: CITY_SHADOW_MAX }, () => new THREE.Vector4()) },

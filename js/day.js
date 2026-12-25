@@ -1,6 +1,7 @@
 // 时辰只改这一张表。方位角 0 朝南（+Z，广场一侧），90 朝东。
 // 地面阴影是屋顶投影，不用阴影贴图。边缘和 meshes.js 里的判断用同一对数字。
-// 馆内不读这张表的太阳方向。天花灯在 floorLamps / lampAt，着色器和这里用同一组数字。
+// 馆内天花灯不读这张表的太阳方向。门口进厅的自然光只取当前时辰的 sun 色与 doorGain，
+// 只影响一楼门厅从大门到第一道墙与柱列中点的范围（见 meshes.js / layout.js LOBBY_DAY_Z）。
 
 import { STAIR_LIGHT, WALL_H } from "./layout.js";
 
@@ -92,6 +93,7 @@ export const DAYS = [
     streak: 0xffe0c0,
     streakGain: 1,
     blob: 0.46,
+    doorGain: 0.78,
   },
   {
     id: "morning",
@@ -119,6 +121,7 @@ export const DAYS = [
     streak: 0xfff0dc,
     streakGain: 1,
     blob: 0.4,
+    doorGain: 0.96,
   },
   {
     id: "noon",
@@ -146,6 +149,7 @@ export const DAYS = [
     streak: 0xfff6ea,
     streakGain: 0.85,
     blob: 0.36,
+    doorGain: 1.0,
   },
   {
     id: "afternoon",
@@ -173,6 +177,7 @@ export const DAYS = [
     streak: 0xffe4c4,
     streakGain: 1,
     blob: 0.42,
+    doorGain: 0.9,
   },
   {
     id: "dusk",
@@ -200,6 +205,7 @@ export const DAYS = [
     streak: 0xffc49a,
     streakGain: 0.9,
     blob: 0.52,
+    doorGain: 0.66,
   },
   {
     id: "night",
@@ -227,6 +233,7 @@ export const DAYS = [
     streak: 0xd5e2f4,
     streakGain: 0,
     blob: 0.34,
+    doorGain: 0.18,
   },
 ];
 
