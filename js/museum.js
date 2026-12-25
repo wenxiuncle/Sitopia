@@ -6,7 +6,7 @@ import { planarBasis, yawFacing } from "./basis.js";
 import { watchScrollFade, watchScrollFades } from "./scrollfade.js";
 import { enableTouch, mountTouch, releaseStick, setTouchActions, takeTouchJump, touchStick } from "./touch.js";
 import { quality } from "./quality.js";
-import { CITY_SHADOW_MAX, DAYS, dayIndex, findDay, nightSpillQuads, openingQuads, shapeShadowOpacity, sunVector } from "./day.js";
+import { CITY_SHADOW_MAX, DAYS, dayIndex, findDay, openingQuads, shapeShadowOpacity, sunVector } from "./day.js";
 import { createLift } from "./lift.js";
 import {
   DOOR,
@@ -285,7 +285,6 @@ let sunRoles = null;
 let skyMesh = null;
 let sunMesh = null;
 let patchMesh = null;
-let nightSpillMesh = null;
 let beacons = null;
 let dayIsNight = false;
 let shadowMesh = null;
@@ -4489,18 +4488,6 @@ function writeQuad(pos, col, index, quad, y, color) {
   }
 }
 
-function writeNightSpill(day) {
-  if (!nightSpillMesh || !built) return;
-  const pos = nightSpillMesh.geometry.attributes.position;
-  const col = nightSpillMesh.geometry.attributes.color;
-  const quads = day.id === "night" ? nightSpillQuads(built.openings, built.dress) : [null, null];
-  const color = new THREE.Color(0xd5e6f6);
-  // 高出楼板顶一截。再低时，门口路面往镜头偏，会把这层光盖住。
-  for (let i = 0; i < quads.length; i++) writeQuad(pos, col, i, quads[i], 0.06, color);
-  pos.needsUpdate = true;
-  col.needsUpdate = true;
-}
-
 function writePatches(day, sun) {
   const limits = {
     minX: built.interior.minX + 0.15,
@@ -4598,7 +4585,6 @@ function applyDay(day) {
   document.body.style.background = skyline.getStyle();
   document.body.classList.toggle("dark-sky", day.id === "night");
   dayIsNight = day.id === "night";
-  writeNightSpill(day);
   paintSky(day);
   sunMesh.material.color.set(day.sun);
   sunMesh.position.set(sun.x, sun.y, sun.z).multiplyScalar(SUN_FAR);
@@ -5376,11 +5362,19 @@ async function buildScene(data, arrange) {
   // 已经够压住同面的 z-fighting，不乘斜率就不会在墙根翻出来。
   // 普通厅的地台：保留原角色/真实灯具，由 gallery="floor" 在着色器里把朝上的
   // 普通展层地面换成 1 m 一块的暖灰程序石；放映厅在 uGalleryTop 之上走原路。
+  // 厅外朝上的楼板面（各层观景台顶面、门口外半截门槛、外圈板沿）在 gallery="floor" 里
+  // 改用室外 open 的 fill/gain 与当日 tint，只吃自然光；室内程序石、轿厢和室内灯照不受影响。
   const plateMat = lit(storyFloor, "room", {
     polygonOffset: true,
     polygonOffsetFactor: 0,
     polygonOffsetUnits: -1,
-  }, { hallFloor: hallFloorDim, screenK: screenWash, gallery: "floor" });
+  }, {
+    hallFloor: hallFloorDim,
+    screenK: screenWash,
+    gallery: "floor",
+    outdoorFill: sunRoles.open.fill,
+    outdoorGain: sunRoles.open.gain,
+  });
   // 普通厅的天棚：深炭灰底不变，只在靠墙/层间隔墙处叠一层克制的暖色漫反射光晕。
   const ceilPlateMat = lit(0x2c2c31, "room", {
     polygonOffset: true,
@@ -5736,13 +5730,6 @@ async function buildScene(data, arrange) {
   shapeMat = shapeShadowMaterial(shapeShadowOpacity(DAYS[dayCursor], sunVector(DAYS[dayCursor])));
   patchMesh = sunPatchMesh(built.openings.length);
   stage(patchMesh);
-  nightSpillMesh = sunPatchMesh(2);
-  // 观景台影子和门口路面都往镜头偏。光画在它们之后，并再偏一档，才留在最上面。
-  nightSpillMesh.renderOrder = 2;
-  nightSpillMesh.material.polygonOffset = true;
-  nightSpillMesh.material.polygonOffsetFactor = -5;
-  nightSpillMesh.material.polygonOffsetUnits = -8;
-  stage(nightSpillMesh);
   await shown();
   beacons = makeBeacons(built.dress.filter((item) => item.kind === "roof"));
   if (beacons) scene.add(beacons.group);

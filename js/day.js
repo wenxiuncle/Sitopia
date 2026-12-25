@@ -623,53 +623,6 @@ export function openingQuads(openings, sun, limits, gain) {
   return out;
 }
 
-// 夜里室内的光从一楼大门和电梯后窗落到室外地面。近边亮，远处淡掉。
-export function nightSpillQuads(openings, dress) {
-  let door = null;
-  for (let i = 0; i < openings.length; i++) {
-    const opening = openings[i];
-    if (opening.nz > 0 && opening.minY < 0.05 && opening.maxX < 3 && opening.minX > -3) door = opening;
-  }
-  let win = null;
-  for (let i = 0; i < dress.length; i++) {
-    const item = dress[i];
-    if (item.kind === "glass" && item.minX < -18 && item.minY < 0.2 && item.maxY > 2) {
-      win = item;
-      break;
-    }
-  }
-  const quads = [null, null];
-  if (door) {
-    const nearZ = 4.52;
-    const farZ = 11.4;
-    quads[0] = {
-      pts: [
-        [door.minX, nearZ],
-        [door.maxX, nearZ],
-        [door.maxX + 1.15, farZ],
-        [door.minX - 1.15, farZ],
-      ],
-      near: 0.7,
-      far: 0,
-    };
-  }
-  if (win) {
-    const nearX = win.minX - 0.45;
-    const farX = nearX - 6.4;
-    quads[1] = {
-      pts: [
-        [nearX, win.minZ],
-        [nearX, win.maxZ],
-        [farX, win.maxZ + 0.8],
-        [farX, win.minZ - 0.8],
-      ],
-      near: 0.62,
-      far: 0,
-    };
-  }
-  return quads;
-}
-
 export function plantShadowShift(sun, height) {
   const scale = Math.min(2.4, height / Math.max(sun.y, 0.18));
   return [-sun.x * scale, -sun.z * scale];

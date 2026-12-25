@@ -985,16 +985,26 @@ vec3 gyStoneDisplay(vec2 wp, float rawLamp) {
 
 function galleryMainGLSL(mode) {
   if (mode === "floor") {
-    // plateMat 也供电梯轿厢地面和户外观景台顶面使用，那两处不是展厅地面：只换
-    // 内墙围出的真正的厅内楼板（轿厢底部再单独让开），外圈楼板、观景台与轿厢保留原样。
+    // plateMat 也供电梯轿厢地面、各层观景台顶面、门口外半截门槛和楼板外沿使用。
+    // 内墙围出的真正厅内楼板（轿厢底部单独让开）才换程序石；轿厢仍吃室内灯，
+    // 其余朝上的厅外楼板面（观景台、外门槛、外圈板沿）只吃当前时辰的自然光。
     const cabDeep = LIFT.carW - 0.08;
     return `
     bool gyIndoors = abs(vSunW.x) < ${glslNum(INNER)} && vSunW.z > ${glslNum(NORTH)} && vSunW.z < ${glslNum(SOUTH)};
     bool gyInCab = vSunW.x > ${glslNum(LIFT.xInner + 0.05)} && vSunW.x < ${glslNum(LIFT.xDoor - 0.13)}
       && abs(vSunW.z - ${glslNum(LIFT.cz)}) < ${glslNum(cabDeep / 2 + 0.02)};
-    if (nrm.y > 0.90 && gyIndoors && !gyInCab) {
+    // 程序石只铺普通展层（放映厅在 uGalleryTop 之上，仍走原地面）；厅外朝上的板面不限层高，
+    // 最高一层观景台也在 uGalleryTop 之上，所以外面那一支不能套进这个层高范围。
+    bool gyGalleryY = vSunW.y < uGalleryTop - 0.25;
+    if (gyGalleryY && nrm.y > 0.90 && gyIndoors && !gyInCab) {
       // 显示域石色 → 近似 sRGB 逆变换，之后由 three 的 colorspace_fragment 正常输出。
       outgoingLight = pow(gyStoneDisplay(vSunW.xz, lamp), vec3(2.2));
+    } else if (nrm.y > 0.90 && !gyIndoors) {
+      // 厅门外的台面、外门槛和外圈板沿头顶是天空：丢掉上面那套室内灯结果，
+      // 按室外 open 材质的自然光配方（当日 tint × fill/gain × 太阳朝向）重算。
+      // 夜里因此是淡月蓝灰而不是厅灯暖灰，白天吃 fillOpen/gainOpen 随太阳转亮。
+      float skyNdl = max(dot(nrm, normalize(uSunDir)), 0.0);
+      outgoingLight = diffuseColor.rgb * uSunTint * (uOutdoorFill + uOutdoorGain * skyNdl);
     }`;
   }
   if (mode === "ceiling") {
@@ -1069,6 +1079,10 @@ function patchSunShader(shader, shared, role, extra) {
   shader.uniforms.uScreenSide = { value: (extra && extra.screenSide) || 0 };
   shader.uniforms.uScreenLid = { value: (extra && extra.screenLid) || 0 };
   if (gallery) shader.uniforms.uGalleryTop = shared.galleryTop;
+  if (gallery === "floor") {
+    shader.uniforms.uOutdoorFill = (extra && extra.outdoorFill) || role.fill;
+    shader.uniforms.uOutdoorGain = (extra && extra.outdoorGain) || role.gain;
+  }
   if (sunIndexLoops) {
     shader.uniforms.uLampN = { value: LAMPS_PER_FLOOR };
     shader.uniforms.uCityN = { value: CITY_SHADOW_MAX };
@@ -1243,9 +1257,9 @@ function patchSunShader(shader, shared, role, extra) {
       }
     }
     ${gallery ? `{
-    // 只接管普通展层的地面与天棚。白墙、墙框、楼梯井南/东墙和放映厅都走原有灯照：
+    // 普通展层的室内地面/天棚，以及楼板材质在厅外朝上的观景台（含顶层）走这套。白墙、墙框、楼梯井南/东墙和放映厅都走原有灯照：
     // 不再有按层高叠在墙面上的暖色渐变，楼梯井的连续墙不会被切成上下两截。
-    bool gyZone = vSunW.y > -0.2 && vSunW.y < uGalleryTop - 0.25;
+    bool gyZone = ${gallery === "floor" ? "vSunW.y > -0.2" : "vSunW.y > -0.2 && vSunW.y < uGalleryTop - 0.25"};
     if (gyZone) {
       ${galleryMainGLSL(gallery)}
     }
@@ -1317,7 +1331,9 @@ function patchSunShader(shader, shared, role, extra) {
   }
   // 石纹函数只给普通地台那一个 program：别的材质连这段源码都不带，不增负担。
   const galleryCode = gallery
-    ? "uniform float uGalleryTop;\n" + (gallery === "floor" ? galleryNoiseGLSL() + galleryStoneGLSL() : "")
+    ? "uniform float uGalleryTop;\n" + (gallery === "floor"
+      ? "uniform float uOutdoorFill;\nuniform float uOutdoorGain;\n" + galleryNoiseGLSL() + galleryStoneGLSL()
+      : "")
     : "";
   shader.fragmentShader = `uniform vec3 uSunDir;
 uniform vec3 uSunTint;
