@@ -1,7 +1,7 @@
 // 时辰只改这一张表。方位角 0 朝南（+Z，广场一侧），90 朝东。
 // 地面阴影是屋顶投影，不用阴影贴图。边缘和 meshes.js 里的判断用同一对数字。
-// 馆内天花灯不读这张表的太阳方向。门口进厅的自然光只取当前时辰的 sun 色与 doorGain，
-// 只影响一楼门厅从大门到第一道墙与柱列中点的范围（见 meshes.js / layout.js LOBBY_DAY_Z）。
+// 馆内天花灯不读这张表的太阳方向。各层厅门进厅的自然光只取当前时辰的 sun 色与 doorGain，
+// 每层都影响本层门厅从大门到第一道墙与柱列中点的范围（见 meshes.js / layout.js LOBBY_DAY_Z）。
 
 import { STAIR_LIGHT, WALL_H } from "./layout.js";
 

@@ -5102,9 +5102,11 @@ async function buildScene(data, arrange) {
   sunShared = {
     dir: { value: new THREE.Vector3(0, 1, 0) },
     tint: { value: new THREE.Color(0xffffff) },
-    // 门口进厅的自然光：颜色跟当日太阳，强度跟 doorGain，由 applyDay / paintOpening 写入。
+    // 每层厅门进厅的自然光：颜色跟当日太阳，强度跟 doorGain，由 applyDay / paintOpening 写入；
+    // doorFloors 是实际有南侧自动门的室内楼层数（含一楼，顶冠装饰层不在内）。
     doorTint: { value: new THREE.Color(0x000000) },
     doorLevel: { value: 0 },
+    doorFloors: { value: built.floors },
     block: { value: new THREE.Vector4() },
     roof: { value: 6.5 },
     city: { value: Array.from({ length: CITY_SHADOW_MAX }, () => new THREE.Vector4()) },
