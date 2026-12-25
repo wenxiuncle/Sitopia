@@ -868,8 +868,7 @@ float gyFbm4(float px, float py, float seed) {
 function galleryStoneGLSL() {
   const T = glslNum(GALLERY_TILE);
   // 现场灯具在朝上的地面已经由原 lampSamples 求和。这里把它的相对强弱当作
-  // 连续光池的驱动：近灯/灯下暖而亮，背光处只余较冷的漫射底光，不再一灰到底。
-  const poolGain = glslNum(1.12);
+  // 连续光池的驱动：背光处有较亮的漫射底光，灯下的增益则柔和收顶。
   return `
 vec3 gyStoneDisplay(vec2 wp, float rawLamp) {
   const float T = ${T};
@@ -971,14 +970,14 @@ vec3 gyStoneDisplay(vec2 wp, float rawLamp) {
   joint *= 1.0 - 0.32 * smoothstep(0.008, 0.024, footprint);
   albedo = mix(albedo, vec3(132.0, 125.0, 115.0) / 255.0, joint);
 
-  // —— 照明：较冷的漫射底光 + 现场灯位驱动的重叠暖白光池 ——
-  // 用的是朝上石面已经采到的现场灯光强度 rawLamp；灯多、离灯近的地方自然更暖更亮，
-  // 没有灯顶到的远处只留底光。不是画在屏幕上的固定光斑，走动、转向、换层都跟着世界走。
-  float pools = clamp(rawLamp * ${poolGain}, 0.0, 1.8);
-  vec3 light = vec3(0.475, 0.490, 0.522) + pools * vec3(1.000, 0.895, 0.770);
-  // 柔肩：亮处压一压，不让暖白高光直接烧成纯白；石纹在高光里仍留一点层次。
-  vec3 over = max(light - 1.05, 0.0);
-  light = min(light, vec3(1.05)) + 0.10 * (1.0 - exp(-over / 0.10));
+  // —— 照明：抬亮的漫射底光 + 现场灯位驱动的暖白光池 ——
+  // 用的是朝上石面已经采到的现场灯光强度 rawLamp；底光先把无灯与弱灯处从灰黑里托起来，
+  // 再由灯池平滑补上暖白。指数收顶让灯位越亮加得越少、越趋近固定上限，
+  // 背光与灯下只差一段柔和的暖冷和明暗，不会在灯下继续堆成烧白的强对比。
+  // 光池跟着世界坐标与真实灯位走，不是屏幕固定光斑，也没有单灯的硬边。
+  float glow = 1.0 - exp(-rawLamp * 2.5);
+  vec3 light = vec3(0.620, 0.625, 0.635)
+             + vec3(0.400, 0.360, 0.280) * glow;
   return clamp(albedo * light, 0.0, 1.0);
 }
 `;
