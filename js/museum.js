@@ -4570,6 +4570,8 @@ function applyDay(day) {
   sunShared.tint.value.set(day.tint);
   sunShared.doorTint.value.set(day.sun);
   sunShared.doorLevel.value = day.doorGain;
+  sunShared.doorSpillTint.value.set(day.doorSpillTint || 0x000000);
+  sunShared.doorSpillLevel.value = day.doorSpill || 0;
   // 馆内只吃天花灯。室外的墙和地面仍跟这一时辰的太阳；门口进厅的自然光单算。
   sunRoles.room.tint.value.set(day.tint);
   sunRoles.glass.tint.value.set(day.tint);
@@ -4774,6 +4776,8 @@ function paintOpening() {
     sunShared.tint.value.set(day.tint);
     sunShared.doorTint.value.set(day.sun);
     sunShared.doorLevel.value = day.doorGain;
+    sunShared.doorSpillTint.value.set(day.doorSpillTint || 0x000000);
+    sunShared.doorSpillLevel.value = day.doorSpill || 0;
     sunShared.shade.value = day.shade;
   }
   if (sunRoles) {
@@ -5096,6 +5100,9 @@ async function buildScene(data, arrange) {
     // doorFloors 是实际有南侧自动门的室内楼层数（含一楼，顶冠装饰层不在内）。
     doorTint: { value: new THREE.Color(0x000000) },
     doorLevel: { value: 0 },
+    // 门外朝上地面的厅灯余晖：颜色和强度跟当日时辰，由 applyDay / paintOpening 写入；日间关闭。
+    doorSpillTint: { value: new THREE.Color(0x000000) },
+    doorSpillLevel: { value: 0 },
     doorFloors: { value: built.floors },
     block: { value: new THREE.Vector4() },
     roof: { value: 6.5 },
@@ -5157,7 +5164,7 @@ async function buildScene(data, arrange) {
   sunRoles.glass.lamps.value = 2;
   sunRoles.body.lamps.value = 2;
   sunRoles.ground.cast.value = 1;
-  // 只有地面吃厅门外的暖灯余光；墙面、壳体和天棚虽然共用这套光，但各自 role 不吃。
+  // 只有地面吃厅门外的厅灯余晖；墙面、壳体和天棚虽然共用这套光，但各自 role 不吃。
   sunRoles.ground.spill = { value: 1 };
   const roofs = built.dress.filter((item) => item.kind === "roof");
   const roof = roofs.find((item) => item.shadowOnly) || roofs[0];

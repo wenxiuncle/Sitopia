@@ -1033,14 +1033,14 @@ function galleryMainGLSL(mode) {
 // 各层门厅石地面的自然光加份：只在 patchSunShader 给程序石地面挂门口光时生效，其它材质仍按各自底材吃光。
 const DOOR_FLOOR_GAIN = 2.8;
 
-// 厅内暖灯从每层南门漏到门外朝上台面的余光：不是第二套太阳，不随日晷变色或熄灭，
-// 与厅内灯的常亮底子一致。门槛正中最亮，沿南向指数渐淡，向两侧随距离略微摊开。
-// 单位是线性能量，乘地面底色和灯色（0xfff4e4）。
+// 厅灯从每层南门漏到门外朝上台面的余光：不是第二套太阳，不改自然光底色或其它材质。
+// 几何固定为门槛最亮、沿南向指数渐淡、向两侧随距离摊开；颜色和档位由 day.js 的
+// doorSpillTint / doorSpill 按时辰写入：清晨到午后关闭，黄昏原暖色减半，夜晚全量并取冷暖之间的柔暖香槟米灰。
+// 单位是线性能量，乘地面底色。
 const DOOR_SPILL_REACH = 4.2;
 const DOOR_SPILL_SPREAD = 0.38;
-const DOOR_SPILL_TINT = [0.56, 0.36, 0.055];
 function doorLampSpillGLSL() {
-  return `// 门外暖灯溢光：dz 是离本层南门面（z=${SOUTH}）往广场方向的米数。
+  return `// 门外厅灯余晖：dz 是离本层南门面（z=${SOUTH}）往广场方向的米数；颜色与档位随当日时辰变。
 vec3 gyDoorLampSpill(vec3 wp) {
   float dz = wp.z - ${glslNum(SOUTH)};
   float d = max(dz, 0.0);
@@ -1048,7 +1048,7 @@ vec3 gyDoorLampSpill(vec3 wp) {
   float halfW = ${glslNum(DOOR)} + d * ${glslNum(DOOR_SPILL_SPREAD)};
   float side = 1.0 - smoothstep(halfW * 0.55, halfW, abs(wp.x));
   float mouth = smoothstep(-0.02, 0.0, dz);
-  return uLampTint * vec3(${DOOR_SPILL_TINT.map(glslNum).join(", ")}) * (fade * side * mouth);
+  return uDoorSpillTint * (uDoorSpillLevel * fade * side * mouth);
 }
 `;
 }
@@ -1079,6 +1079,8 @@ function patchSunShader(shader, shared, role, extra) {
   shader.uniforms.uLampInv = shared.lampInv;
   shader.uniforms.uStory = shared.story;
   shader.uniforms.uLampTint = shared.lampTint;
+  shader.uniforms.uDoorSpillTint = shared.doorSpillTint;
+  shader.uniforms.uDoorSpillLevel = shared.doorSpillLevel;
   shader.uniforms.uLampMode = role.lamps;
   shader.uniforms.uArtBox = shared.artBox;
   shader.uniforms.uArtY = shared.artY;
@@ -1384,6 +1386,8 @@ uniform sampler2D uLamps;
 uniform vec2 uLampInv;
 uniform float uStory;
 uniform vec3 uLampTint;
+uniform vec3 uDoorSpillTint;
+uniform float uDoorSpillLevel;
 uniform float uLampMode;
 uniform vec4 uArtBox;
 uniform vec2 uArtY;

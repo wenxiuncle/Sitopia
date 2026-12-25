@@ -66,6 +66,8 @@ export function packLamp(x, y, z) {
   return [(x + LAMP_PACK_XZ) / (LAMP_PACK_XZ * 2), y / LAMP_PACK_Y, (z + LAMP_PACK_XZ) / (LAMP_PACK_XZ * 2)];
 }
 
+// doorSpill / doorSpillTint：只作用于厅门外朝上地面的厅灯余晖档位与颜色（sRGB hex，进着色器转线性）。
+// 清晨、上午、正午、午后日间不叠厅内灯光；黄昏沿用原来的暖色、强度减半；夜晚保留全量，取冷蓝灰与暖蜜金之间的柔暖香槟米灰，在夜色冷底上呈中性微暖。
 export const DAYS = [
   {
     id: "dawn",
@@ -94,6 +96,7 @@ export const DAYS = [
     streakGain: 1,
     blob: 0.46,
     doorGain: 0.78,
+    doorSpill: 0,
   },
   {
     id: "morning",
@@ -122,6 +125,7 @@ export const DAYS = [
     streakGain: 1,
     blob: 0.4,
     doorGain: 0.96,
+    doorSpill: 0,
   },
   {
     id: "noon",
@@ -150,6 +154,7 @@ export const DAYS = [
     streakGain: 0.85,
     blob: 0.36,
     doorGain: 1.0,
+    doorSpill: 0,
   },
   {
     id: "afternoon",
@@ -178,6 +183,7 @@ export const DAYS = [
     streakGain: 1,
     blob: 0.42,
     doorGain: 0.9,
+    doorSpill: 0,
   },
   {
     id: "dusk",
@@ -206,6 +212,8 @@ export const DAYS = [
     streakGain: 0.9,
     blob: 0.52,
     doorGain: 0.66,
+    doorSpill: 0.5,
+    doorSpillTint: 0xc59b3a,
   },
   {
     id: "night",
@@ -234,6 +242,8 @@ export const DAYS = [
     streakGain: 0,
     blob: 0.34,
     doorGain: 0.18,
+    doorSpill: 1,
+    doorSpillTint: 0xbea17b,
   },
 ];
 
