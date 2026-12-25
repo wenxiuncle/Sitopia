@@ -1016,6 +1016,9 @@ function galleryMainGLSL(mode) {
   throw new Error("未知的展厅光层：" + mode);
 }
 
+// 一楼门厅地面的自然光加份：只在 patchSunShader 给程序石地面挂门口光时生效，其它材质仍按各自底材吃光。
+const DOOR_FLOOR_GAIN = 2.8;
+
 // 顶点前缀里已经声明了 normal，这里不再声明。
 function patchSunShader(shader, shared, role, extra) {
   const useCast = !!(role && role.cast && role.cast.value > 0.5);
@@ -1249,7 +1252,11 @@ function patchSunShader(shader, shared, role, extra) {
     // 入口自然光：只进一楼门厅，从玻璃门内向北铺到第一道墙与柱列的中点。
     // 所有受光材质共用这一份，按各自固有色吃光；灯照、石砖、墙框、家具和机器人
     // 不改原算法，光也不漏到二层、更深展厅或室外。
-    if (uDoorLevel > 0.0005 && vSunW.y > -0.04 && vSunW.y < ${glslNum(WALL_H + 0.08)} &&
+    // 南墙内衬与东墙内衬是贯通楼梯井的连续墙，原本已有跨层灯位；它们和门同面/在光锥边缘，
+    // 不叠这份只在一楼高度内有效的门口光，免得南墙门头上方鼓出一团亮斑、楼梯井墙在层高被截亮。
+    bool doorWallPlane = abs(nrm.y) < 0.45 &&
+      (abs(vSunW.z - ${glslNum(STAIR_LIGHT.cornerZ)}) < 0.2 || abs(vSunW.x - ${glslNum(STAIR_LIGHT.cornerX)}) < 0.2);
+    if (uDoorLevel > 0.0005 && !doorWallPlane && vSunW.y > -0.04 && vSunW.y < ${glslNum(WALL_H + 0.08)} &&
         abs(vSunW.x) < ${glslNum(INNER + 0.03)} && vSunW.z > ${glslNum(LOBBY_DAY_Z)} && vSunW.z < ${glslNum(SOUTH + 0.005)}) {
       // 在 LOBBY_DAY_Z 处淡到零；门口暖/冷色来自当前时辰的太阳色，强弱来自 doorGain。
       float doorNorth = smoothstep(${glslNum(LOBBY_DAY_Z)}, ${glslNum(LOBBY_DAY_Z + 1.45)}, vSunW.z);
@@ -1270,7 +1277,15 @@ function patchSunShader(shader, shared, role, extra) {
       float doorSoft = 0.06 + 0.045 * clamp(doorWrap, 0.0, 1.0);
       float doorLocal = doorSide * (0.14 + 0.24 * doorFront);
       float doorEnergy = doorNorth * doorDepth * uDoorLevel * (doorWide * doorSoft + doorLocal);
-      outgoingLight += uDoorTint * diffuseColor.rgb * doorEnergy;
+      vec3 doorTake = diffuseColor.rgb;
+      float doorGain = 1.0;
+      ${gallery === "floor" ? `
+      // 石砖地已被程序石色接管，不再用底材 diffuseColor 估光；直接让门口天光落在已经算好的
+      // 石面上，并按向上、贴地的一楼地面加一份，门内越近越亮，仍是同一盏随天色的自然光。
+      float doorFloorK = smoothstep(0.90, 0.99, nrm.y) * (1.0 - smoothstep(0.12, 0.35, vSunW.y));
+      doorTake = mix(doorTake, outgoingLight, doorFloorK);
+      doorGain = mix(1.0, ${glslNum(DOOR_FLOOR_GAIN)}, doorFloorK);` : ""}
+      outgoingLight += uDoorTint * doorTake * doorEnergy * doorGain;
     }`,
   );
   if (fragment === shader.fragmentShader) throw new Error("阳光片元着色器没有对上");
