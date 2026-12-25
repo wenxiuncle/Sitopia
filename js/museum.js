@@ -4545,9 +4545,13 @@ function castBlockers() {
   return list;
 }
 
-function placeShapeShadows(sun) {
+// 观景台悬在厅门外，夜晚会把整块楼板投成压在广场/露台正中的巨大暗椭圆，
+// 既不合夜间安静的月光，也吞掉门外本来就弱的厅灯余光；按需求夜晚整栋不投它。
+// 院树和绿篱的月光影仍投；白天观景台照旧投影。
+function placeShapeShadows(sun, day) {
   if (!shapeMat || !built) return;
-  const polys = yardShadowPolys(built.yard, sun, castBlockers()).concat(deckShadowPolys(built.lobes, sun));
+  const deck = day && day.id === "night" ? [] : deckShadowPolys(built.lobes, sun);
+  const polys = yardShadowPolys(built.yard, sun, castBlockers()).concat(deck);
   const next = shapeShadowMesh(polys, shapeMat);
   if (shapeMesh) {
     scene.remove(shapeMesh);
@@ -4594,7 +4598,7 @@ function applyDay(day) {
   if (nightCeilPlateMat) nightCeilPlateMat.color.setHex(0x2c2c31);
   if (nightBeamMat) nightBeamMat.color.setHex(0x1c1c20);
   if (shapeMat) shapeMat.opacity = shapeShadowOpacity(day, sun);
-  placeShapeShadows(sun);
+  placeShapeShadows(sun, day);
   if (horizon && horizon.glow) horizon.glow.color.set(WINDOW_GLOW[day.id] || WINDOW_GLOW.noon);
   // 门口光斑是室外太阳投进来的。馆内改由天花灯照，地面不再铺这条亮带。
   writePatches({ streak: 0x000000, streakGain: 0 }, sun);
@@ -5153,6 +5157,8 @@ async function buildScene(data, arrange) {
   sunRoles.glass.lamps.value = 2;
   sunRoles.body.lamps.value = 2;
   sunRoles.ground.cast.value = 1;
+  // 只有地面吃厅门外的暖灯余光；墙面、壳体和天棚虽然共用这套光，但各自 role 不吃。
+  sunRoles.ground.spill = { value: 1 };
   const roofs = built.dress.filter((item) => item.kind === "roof");
   const roof = roofs.find((item) => item.shadowOnly) || roofs[0];
   const shell = built.shell;

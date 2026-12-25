@@ -713,7 +713,9 @@ export function allowSunIndexLoops(on) {
 function sunVariant(role) {
   const cast = role && role.cast && role.cast.value > 0.5 ? "c" : "";
   const lamp = role && role.lamps && role.lamps.value > 0.5 ? "l" : "";
-  return (sunIndexLoops ? "w" : "u") + cast + lamp;
+  // 地面材质才吃门外暖灯溢光。源码多一段自然要单独编、单独缓存，不能和同 role 的墙面混用。
+  const spill = role && role.spill && role.spill.value > 0.5 ? "s" : "";
+  return (sunIndexLoops ? "w" : "u") + cast + lamp + spill;
 }
 
 function lampSamples(acc) {
@@ -1005,6 +1007,8 @@ function galleryMainGLSL(mode) {
       // 夜里因此是淡月蓝灰而不是厅灯暖灰，白天吃 fillOpen/gainOpen 随太阳转亮。
       float skyNdl = max(dot(nrm, normalize(uSunDir)), 0.0);
       outgoingLight = diffuseColor.rgb * uSunTint * (uOutdoorFill + uOutdoorGain * skyNdl);
+      // 自然光之外只叠一层厅内暖灯从本层南门漫出来的余光；墙、栏杆和天空不吃。
+      outgoingLight += diffuseColor.rgb * gyDoorLampSpill(vSunW);
     }`;
   }
   if (mode === "ceiling") {
@@ -1029,10 +1033,31 @@ function galleryMainGLSL(mode) {
 // 各层门厅石地面的自然光加份：只在 patchSunShader 给程序石地面挂门口光时生效，其它材质仍按各自底材吃光。
 const DOOR_FLOOR_GAIN = 2.8;
 
+// 厅内暖灯从每层南门漏到门外朝上台面的余光：不是第二套太阳，不随日晷变色或熄灭，
+// 与厅内灯的常亮底子一致。门槛正中最亮，沿南向指数渐淡，向两侧随距离略微摊开。
+// 单位是线性能量，乘地面底色和灯色（0xfff4e4）。
+const DOOR_SPILL_REACH = 4.2;
+const DOOR_SPILL_SPREAD = 0.38;
+const DOOR_SPILL_TINT = [0.56, 0.36, 0.055];
+function doorLampSpillGLSL() {
+  return `// 门外暖灯溢光：dz 是离本层南门面（z=${SOUTH}）往广场方向的米数。
+vec3 gyDoorLampSpill(vec3 wp) {
+  float dz = wp.z - ${glslNum(SOUTH)};
+  float d = max(dz, 0.0);
+  float fade = exp(-d / ${glslNum(DOOR_SPILL_REACH)});
+  float halfW = ${glslNum(DOOR)} + d * ${glslNum(DOOR_SPILL_SPREAD)};
+  float side = 1.0 - smoothstep(halfW * 0.55, halfW, abs(wp.x));
+  float mouth = smoothstep(-0.02, 0.0, dz);
+  return uLampTint * vec3(${DOOR_SPILL_TINT.map(glslNum).join(", ")}) * (fade * side * mouth);
+}
+`;
+}
+
 // 顶点前缀里已经声明了 normal，这里不再声明。
 function patchSunShader(shader, shared, role, extra) {
   const useCast = !!(role && role.cast && role.cast.value > 0.5);
   const useLamps = !!(role && role.lamps && role.lamps.value > 0.5);
+  const useSpill = !!(role && role.spill && role.spill.value > 0.5);
   const gallery = (extra && extra.gallery) || "";
   shader.uniforms.uSunDir = role.dir || shared.dir;
   shader.uniforms.uSunTint = role.tint || shared.tint;
@@ -1305,7 +1330,9 @@ function patchSunShader(shader, shared, role, extra) {
       doorTake = mix(doorTake, outgoingLight, doorFloorK);
       doorGain = mix(1.0, ${glslNum(DOOR_FLOOR_GAIN)}, doorFloorK);` : ""}
       outgoingLight += uDoorTint * doorTake * doorEnergy * doorGain;
-    }`,
+    }${useSpill ? `
+    // 地面材质：朝上的朝外地面和台面吃一层厅灯溢光；立面、顶底和灯罩不吃。
+    if (nrm.y > 0.5) outgoingLight += diffuseColor.rgb * gyDoorLampSpill(vSunW);` : ""}`,
   );
   if (fragment === shader.fragmentShader) throw new Error("阳光片元着色器没有对上");
   // 幕布反光在暗厅里落到东西墙、天棚、地面上只有两三级的落差（实测：一个 pulse
@@ -1329,12 +1356,13 @@ function patchSunShader(shader, shared, role, extra) {
     );
     if (fragment.indexOf("bandHash") < 0) throw new Error("幕布反光的抖动没有挂上 colorspace_fragment");
   }
-  // 石纹函数只给普通地台那一个 program：别的材质连这段源码都不带，不增负担。
-  const galleryCode = gallery
-    ? "uniform float uGalleryTop;\n" + (gallery === "floor"
-      ? "uniform float uOutdoorFill;\nuniform float uOutdoorGain;\n" + galleryNoiseGLSL() + galleryStoneGLSL()
-      : "")
-    : "";
+  // 门外暖灯溢光函数只给吃溢光的地面材质（含普通石地台的室外分支）；石纹仍只给 floor 那一个 program。
+  const galleryCode = (useSpill || gallery === "floor" ? doorLampSpillGLSL() : "")
+    + (gallery
+      ? "uniform float uGalleryTop;\n" + (gallery === "floor"
+        ? "uniform float uOutdoorFill;\nuniform float uOutdoorGain;\n" + galleryNoiseGLSL() + galleryStoneGLSL()
+        : "")
+      : "");
   shader.fragmentShader = `uniform vec3 uSunDir;
 uniform vec3 uSunTint;
 uniform vec3 uDoorTint;
