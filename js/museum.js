@@ -294,6 +294,8 @@ let discMat = null;
 let shapeMat = null;
 let shapeMesh = null;
 let bodyRoom = null;
+// 人物的环境光状态：室外的影跟当天太阳强弱，厅里的场灯跟 house；avatar.js 直接读这份对象。
+const bodyLight = { outsideShadow: 0.48, house: 1, hall: null };
 let nightCeilMat = null;
 let nightCeilPlateMat = null;
 let nightBeamMat = null;
@@ -4604,7 +4606,10 @@ function applyDay(day) {
   if (horizon && horizon.glow) horizon.glow.color.set(WINDOW_GLOW[day.id] || WINDOW_GLOW.noon);
   // 门口光斑是室外太阳投进来的。馆内改由天花灯照，地面不再铺这条亮带。
   writePatches({ streak: 0x000000, streakGain: 0 }, sun);
-  if (bodyRoom) setBodyLight(sun, bodyRoom);
+  if (bodyRoom) {
+    bodyLight.outsideShadow = shapeShadowOpacity(day, sun);
+    setBodyLight(sun, bodyRoom, bodyLight);
+  }
 }
 
 function captureView() {
@@ -5133,6 +5138,8 @@ async function buildScene(data, arrange) {
     const box = built.art.lit;
     sunShared.artBox.value.set(box.minX, box.maxX, box.minZ, box.maxZ);
     sunShared.artY.value.set(box.minY, box.maxY);
+    // 人物脚边的软影跟着人进厅：进盒才换成厅内更轻的接触影，并随场灯暗下去。
+    bodyLight.hall = { minX: box.minX, maxX: box.maxX, minZ: box.minZ, maxZ: box.maxZ, minY: box.minY, maxY: box.maxY };
   }
   if (built.art && built.art.inner) {
     const face = built.art.inner;
@@ -5570,6 +5577,8 @@ async function buildScene(data, arrange) {
         hallDim.value = 0.05 + 0.95 * (1 - house);
         // 厅里那片地面比墙还暗：0xc5c8cc 本来就亮，压到 5% 也还是灰的，得压得更狠。
         hallFloorDim.value = 0.012 + 0.988 * (1 - house);
+        // 人物自己的影比墙面晚最多一帧，读到的是同一条场灯曲线（每帧由 artHallRig 调）。
+        bodyLight.house = Math.min(1, Math.max(0, house));
         // 幕布反光的份量不在这里跟着 play 收（恒定 `SCREEN_WASH`，见材质那一段）。
         // 反光本身已经乘了 play，这里再乘 (1-house) 会在半亮处鼓包：熄灯时东西侧墙
         // 先亮一下再暗，亮回时先亮一下再落回。只压底色，别压反光。
@@ -5812,7 +5821,9 @@ async function buildScene(data, arrange) {
   // 这身衣服和厅里的家具用法不一样：全馆的人物共用这一份材质，站在广场、别的厅里的
   // 人也穿着它。所以场灯只按厅的盒子压（`dimInside`），出了盒子一点不暗；幕布反光
   // 本来就在盒子里才算，给它和地面同一份份量，坐进厅里看片时身上也有一层。
-  attachSun(visitorMat, sunShared, sunRoles.body, { dim: hallDim, dimInside: true, screenK: screenWash });
+  // 人物专用 `avatar` 分支：按朝向和现场灯量做冷暖明暗的“体积”，进放映厅再轻压一档；
+  // 墙、地、家具和别的材质不走这段。`dimInside` 仍只管熄灯时厅里那部分。
+  attachSun(visitorMat, sunShared, sunRoles.body, { dim: hallDim, dimInside: true, screenK: screenWash, avatar: true });
   const visitorShadow = softShadowMaterial(0.5);
   selfVisitor = createVisitor(visitorMat, visitorShadow);
   selfVisitor.group.visible = false;

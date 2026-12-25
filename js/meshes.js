@@ -1059,6 +1059,7 @@ function patchSunShader(shader, shared, role, extra) {
   const useLamps = !!(role && role.lamps && role.lamps.value > 0.5);
   const useSpill = !!(role && role.spill && role.spill.value > 0.5);
   const gallery = (extra && extra.gallery) || "";
+  const avatar = !!(extra && extra.avatar);
   shader.uniforms.uSunDir = role.dir || shared.dir;
   shader.uniforms.uSunTint = role.tint || shared.tint;
   shader.uniforms.uDoorTint = shared.doorTint;
@@ -1228,6 +1229,18 @@ function patchSunShader(shader, shared, role, extra) {
       }
     }
     outgoingLight *= sunTint * shade;
+    ${avatar ? `{
+      // 人物比建筑更怕"一块平色"：天光/灯越是从上方来，头顶与肩面越亮，朝下和背光处收深；
+      // 室内再按现场灯量拉开明暗，暗角里不发光。只改人物专用 program，墙、地、家具一位不动。
+      float avUp = smoothstep(-0.9, 1.0, nrm.y);
+      float avForm = mix(0.77, 1.10, avUp);
+      if (useLamp) {
+        avForm *= mix(0.86, 1.05, smoothstep(0.0, 1.05, min(lamp, 1.2)));
+      } else {
+        avForm *= mix(0.92, 1.03, clamp((uFill + uGain) * 0.82, 0.0, 1.0));
+      }
+      outgoingLight *= avForm;
+    }` : ""}
     // 厅的盒子：熄灯压暗和幕布反光都要用它，算一次就够。
     bool inHall = vSunW.x > uArtBox.x && vSunW.x < uArtBox.y &&
       vSunW.z > uArtBox.z && vSunW.z < uArtBox.w &&
@@ -1235,6 +1248,12 @@ function patchSunShader(shader, shared, role, extra) {
     // 厅里的家具整块都在厅内，压暗压整件；人物那份材质全馆共用，传了 uDimInside
     // 的只在盒子里跟着暗，走到门厅、别的厅、广场一点不受影响。
     outgoingLight *= (uDimInside > 0.5 && !inHall) ? 1.0 : uHallDim;
+    ${avatar ? `{
+      // 放映厅的墙、顶把自然光挡在外面，人物进门还要再收一档；场灯熄到很暗以后这档自动让位，
+      // 免得在已经只剩 5% 的厅里把人再乘黑，幕布反光仍按原路单独落在脸上。
+      float avHallOff = smoothstep(0.06, 0.42, uHallDim);
+      if (inHall) outgoingLight *= mix(1.0, 0.72, avHallOff);
+    }` : ""}
     // 全馆共用一块地面。放映厅熄灯时，只压厅里这一片，厅外的走道照旧。
     if (uHallFloor < 0.999) {
       bool inHallFloor = vSunW.x > uArtBox.x && vSunW.x < uArtBox.y &&
@@ -1472,7 +1491,8 @@ export function attachSun(material, shared, role, extra) {
   // 新展厅光层按材质分工（墙/框/地/顶）编译，缓存键也必须分开；否则同 role 的
   // 相邻材质可能共用先编译的那个 program，后挂上的灯层会被顶掉。
   const gallery = (extra && extra.gallery) || "";
-  material.customProgramCacheKey = () => "museum-sun-24" + sunVariant(role) + (washed ? "-wash" : "") + (gallery ? "-gal-" + gallery : "");
+  const avatar = !!(extra && extra.avatar);
+  material.customProgramCacheKey = () => "museum-sun-24" + sunVariant(role) + (washed ? "-wash" : "") + (gallery ? "-gal-" + gallery : "") + (avatar ? "-avatar" : "");
 }
 
 // 画芯共用一张图集。frameUv 是格子偏移和缩放。

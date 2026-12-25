@@ -23,10 +23,18 @@ const BUBBLE_LIFE = 6000;
 
 let bodySun = { x: 0, y: 1, z: 0.4 };
 let bodyRoom = null;
+let bodyLook = null;
 
-export function setBodyLight(sun, room) {
+// 人的影子分三档：室外随太阳强弱、室内柔和的接触影、放映厅里再轻且跟场灯淡出。
+// opacity 是每个人自己那份材质上的，站在广场和站在厅里的两个人可以同时不一样。
+const SHADOW_ROOM = 0.32;
+const SHADOW_HALL = 0.26;
+const SHADOW_HALL_REST = 0.25;
+
+export function setBodyLight(sun, room, look) {
   bodySun = sun;
   bodyRoom = room;
+  bodyLook = look || null;
 }
 
 export function bodyShadowLocal(ox, oz, yaw) {
@@ -40,13 +48,20 @@ function inRoom(x, y, z) {
   return x > bodyRoom.minX && x < bodyRoom.maxX && z > bodyRoom.minZ && z < bodyRoom.maxZ && y < bodyRoom.maxY;
 }
 
+function inArtHall(x, y, z) {
+  const hall = bodyLook && bodyLook.hall;
+  if (!hall) return false;
+  return x > hall.minX && x < hall.maxX && z > hall.minZ && z < hall.maxZ && y > hall.minY && y < hall.maxY;
+}
+
 export function placeBodyShadow(visitor, x, y, z, yaw) {
   const shadow = visitor && visitor.shadow;
   if (!shadow) return;
   let ox = 0;
   let oz = 0;
   let spread = 1.2;
-  if (!inRoom(x, y, z)) {
+  const inside = inRoom(x, y, z);
+  if (!inside) {
     const lift = Math.max(bodySun.y, 0.18);
     const shift = Math.min(1.25, 0.62 / lift);
     ox = -bodySun.x * shift;
@@ -56,6 +71,16 @@ export function placeBodyShadow(visitor, x, y, z, yaw) {
   const local = bodyShadowLocal(ox, oz, yaw);
   shadow.position.set(local[0], 0.035, local[1]);
   shadow.scale.set(spread, spread, 1);
+  let opacity;
+  if (!inside) {
+    opacity = bodyLook && Number.isFinite(bodyLook.outsideShadow) ? bodyLook.outsideShadow : 0.48;
+  } else if (inArtHall(x, y, z)) {
+    const house = bodyLook && Number.isFinite(bodyLook.house) ? Math.min(1, Math.max(0, bodyLook.house)) : 1;
+    opacity = SHADOW_HALL * (SHADOW_HALL_REST + (1 - SHADOW_HALL_REST) * house);
+  } else {
+    opacity = SHADOW_ROOM;
+  }
+  if (shadow.material) shadow.material.opacity = opacity;
 }
 
 function sink() {
@@ -195,7 +220,8 @@ export function createVisitor(material, shadowMaterial) {
   group.add(body, armL, armR, legL, legR, nose);
   let shadow = null;
   if (shadowMaterial) {
-    shadow = new THREE.Mesh(SHADOW_GEO, shadowMaterial);
+    // 每人一份透明材质（贴图仍是同一张）：室外 / 室内 / 放映厅要各用各的影深。
+    shadow = new THREE.Mesh(SHADOW_GEO, shadowMaterial.clone());
     shadow.rotation.x = FLOOR_TILT;
     shadow.position.y = 0.035;
     group.add(shadow);
@@ -301,6 +327,7 @@ export function createCrowd(scene, material, shadowMaterial) {
       if (!row) return;
       dropBubble(row);
       scene.remove(row.visitor.group);
+      if (row.visitor.shadow) row.visitor.shadow.material.dispose();
       people.delete(id);
     },
     clear() {
