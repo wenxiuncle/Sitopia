@@ -5390,9 +5390,9 @@ async function buildScene(data, arrange) {
   // 厅外朝上的楼板面（各层观景台顶面、门口外半截门槛、外圈板沿）在 gallery="floor" 里
   // 改用室外 open 的 fill/gain 与当日 tint，只吃自然光；室内程序石、轿厢和室内灯照不受影响。
   const plateMat = lit(storyFloor, "room", {
-    polygonOffset: true,
-    polygonOffsetFactor: 0,
-    polygonOffsetUnits: -1,
+    // 楼板不再做负多边形偏移。那 1 个深度单位会把地面顶到墙皮前，
+    // 在北墙、东墙、西墙的墙根各压出一条比地面还亮的细白线（远看尤其明显）。
+    // 楼板和墙皮本来就是相交的整块几何，不靠偏移也分得开。
   }, {
     hallFloor: hallFloorDim,
     screenK: screenWash,
