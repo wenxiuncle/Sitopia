@@ -557,14 +557,15 @@ export function routeArtSeat(built, x0, z0, y0, x1, z1, y1) {
 
 const SOLE_SKIN = 0.012;
 
-function soleClears(x, z, sole, floors) {
-  const land = groundAt(x, z, sole, floors);
+function soleClears(x, z, sole, floors, walls) {
+  const land = groundAt(x, z, sole, floors, walls);
   if (land == null) return true;
   return land <= sole + SOLE_SKIN;
 }
 
 // 从高处跳下时，落点上的沙发和茶几也要挡住。起跳那一层的台面本身不挡，否则人过不了踏步沿。
-function blocksLanding(x, z, radius, walls, landY, takeoffY) {
+// 脚已经高过物体顶面时只是在它上方掠过，不该被它挡住；等脚落低到这个高度，才按侧面碰撞拦。
+function blocksLanding(x, z, radius, walls, landY, takeoffY, sole) {
   const y0 = landY;
   const y1 = landY + 1.75;
   for (let i = 0; i < walls.length; i++) {
@@ -572,6 +573,7 @@ function blocksLanding(x, z, radius, walls, landY, takeoffY) {
     const base = w.base || 0;
     const top = base + (w.h == null ? WALL_H : w.h);
     if (Math.abs(top - takeoffY) <= 0.03) continue;
+    if (top <= sole + 0.08) continue;
     if (base < landY - 0.2) continue;
     if (top <= y0 + 0.08 || base >= y1 - 0.02) continue;
     if (x > w.minX - radius && x < w.maxX + radius && z > w.minZ - radius && z < w.maxZ + radius) return true;
@@ -579,11 +581,30 @@ function blocksLanding(x, z, radius, walls, landY, takeoffY) {
   return false;
 }
 
-function deckBelow(x, z, sole, footY, floors) {
+// 物体顶面也托得住脚。脚边 1.25 米内最近的那一面才算，太高的屋顶不认。
+function wallTopAt(x, z, foot, walls) {
+  if (!walls) return null;
+  let best = null;
+  let bestD = 1.25;
+  for (let i = 0; i < walls.length; i++) {
+    const w = walls[i];
+    if (x < w.minX || x > w.maxX || z < w.minZ || z > w.maxZ) continue;
+    const base = w.base || 0;
+    const top = base + (w.h == null ? WALL_H : w.h);
+    const d = Math.abs(top - foot);
+    if (d < bestD) {
+      bestD = d;
+      best = top;
+    }
+  }
+  return best;
+}
+
+function deckBelow(x, z, sole, footY, floors, walls) {
   let best = null;
   const cap = Math.max(sole, footY || 0, 0);
   for (let probe = cap + 0.3; probe >= cap - 4.2; probe -= 1) {
-    const found = groundAt(x, z, probe, floors);
+    const found = groundAt(x, z, probe, floors, walls);
     if (found == null || found > sole + 0.05) continue;
     if (best == null || found > best) best = found;
   }
@@ -595,14 +616,15 @@ function slideAirAxis(x, z, delta, alongX, radius, walls, footY, sole, floors) {
   const pose = (t) => {
     const nx = alongX ? x + delta * t : x;
     const nz = alongX ? z : z + delta * t;
-    if (blocked(nx, nz, radius, walls, footY)) return null;
+    // 腾空后按当前的脚高判定。脚抬过矮物体顶沿就不再被那一盒挡住，落下时由 groundAt 接住。
+    if (blocked(nx, nz, radius, walls, sole)) return null;
     return { x: nx, z: nz };
   };
   const fits = (at) => {
-    if (!at || !soleClears(at.x, at.z, sole, floors)) return false;
-    const land = deckBelow(at.x, at.z, sole, footY, floors);
+    if (!at || !soleClears(at.x, at.z, sole, floors, walls)) return false;
+    const land = deckBelow(at.x, at.z, sole, footY, floors, walls);
     if (land == null) return true;
-    return !blocksLanding(at.x, at.z, radius, walls, land, footY);
+    return !blocksLanding(at.x, at.z, radius, walls, land, footY, sole);
   };
   if (delta === 0) return { x, z };
   const full = pose(1);
@@ -623,9 +645,10 @@ function slideAirAxis(x, z, delta, alongX, radius, walls, footY, sole, floors) {
 
 // 跳跃时落点只认脚底下的面。人若先走进更高的踏步，那一面会被丢掉，人就从楼梯井穿下去。
 // 预测的脚要是已经低于此刻踩着的面，仍按这个面来放行，免得落地那一帧在平地上被绊住。
+// 抬脚越过矮物体后可以踩上它的顶面；腾空时墙盒按抬起后的脚高判定，takeoffY 仍留给往下跳的落点检查。
 // 往低一层跳时，按落点高度再挡一次沙发。不然人会穿进椅背，落地后被卡住。
 export function moveAirborne(x, z, dx, dz, radius, walls, footY, sole, floors) {
-  const here = groundAt(x, z, Math.max(sole, 0), floors);
+  const here = groundAt(x, z, Math.max(sole, 0), floors, walls);
   const feet = here == null ? sole : Math.max(sole, here);
   const stepped = slideAirAxis(x, z, dx, true, radius, walls, footY, feet, floors);
   return slideAirAxis(stepped.x, stepped.z, dz, false, radius, walls, footY, feet, floors);
@@ -1244,7 +1267,20 @@ function onInterior(x, z) {
   return true;
 }
 
-export function groundAt(x, z, py, floors) {
+// walls 可选：传进来时，脚边实心矮物体的顶面也能站。不传就只认楼板、台阶、观影台和电梯。
+// 楼面和物体顶面一起按离脚最近的那面取；顶面不比楼面近就不抢楼面，正常走在楼板上不会莫名上桌。
+export function groundAt(x, z, py, floors, walls) {
+  const foot = py || 0;
+  const land = baseGroundAt(x, z, py, floors);
+  const top = wallTopAt(x, z, foot, walls);
+  if (top == null) return land;
+  if (land == null) return top;
+  // 楼梯、观影台坡道的结构侧壁顶面可能和原地面同高或更低，不能拿它盖住正在上升的坡面。
+  if (top <= land + 0.02) return land;
+  return Math.abs(top - foot) < Math.abs(land - foot) ? top : land;
+}
+
+function baseGroundAt(x, z, py, floors) {
   const count = floors || 1;
   const foot = py || 0;
   if (inShaft(x, z)) {

@@ -2436,7 +2436,7 @@ function floorDoorWanted(floor) {
 
 function feetOn() {
   if (lift && inLiftCar(px, pz) && Math.abs(py - lift.y) < 0.2) return lift.y;
-  const support = built ? groundAt(px, pz, py, built.floors) : null;
+  const support = built ? groundAt(px, pz, py, built.floors, built.walls) : null;
   if (support == null) return py <= 0.04 ? 0 : null;
   return support;
 }
@@ -2454,7 +2454,7 @@ function tryJump() {
 // 地面查询只认脚附近约一米的楼板。sample 高出落点就不算，免得把人吸到头顶那一层。
 function surfaceBelow(sample) {
   if (!built) return null;
-  let land = groundAt(px, pz, sample, built.floors);
+  let land = groundAt(px, pz, sample, built.floors, built.walls);
   if (lift && inLiftCar(px, pz)) {
     const cab = lift.y;
     if (land == null || (cab <= sample + 0.08 && cab >= land - 0.05)) land = cab;
@@ -2520,7 +2520,7 @@ function settleFeet(dt) {
     }
     return;
   }
-  const support = groundAt(px, pz, py, built.floors);
+  const support = groundAt(px, pz, py, built.floors, built.walls);
   if (support == null) {
     py -= 9 * dt;
     if (py < 0) py = 0;
@@ -2806,7 +2806,7 @@ function poseSelf(pulled) {
   selfVisitor.group.rotation.y = yaw;
   placeBodyShadow(selfVisitor, px, py, pz, yaw);
   if (airborne && selfVisitor.shadow) {
-    const ground = built ? groundAt(px, pz, takeoffY, built.floors) : null;
+    const ground = built ? groundAt(px, pz, takeoffY, built.floors, built.walls) : null;
     const feet = ground == null ? takeoffY : ground;
     selfVisitor.shadow.position.y = feet - py + SHADOW_CLEARANCE;
   }
@@ -2980,7 +2980,7 @@ function flyMove(dt) {
 
 function footSurface() {
   if (lift && inLiftCar(px, pz) && Math.abs(py - lift.y) < 1.3) return "indoor";
-  const support = groundAt(px, pz, py, built.floors);
+  const support = groundAt(px, pz, py, built.floors, built.walls);
   if (support == null) return "air";
   const slab = Math.round(support / STORY) * STORY;
   if (Math.abs(support - slab) > 0.12) return "stair";
@@ -4658,7 +4658,7 @@ function applySavedPose() {
   if (!saved) return false;
   if (saved.y < -0.5 || saved.y > built.floors * STORY + 0.5) return false;
   // 和 settleFeet 一样拿脚底去问楼板：差出一掌宽就是楼层变了或站在半空。
-  const support = groundAt(saved.x, saved.z, saved.y, built.floors);
+  const support = groundAt(saved.x, saved.z, saved.y, built.floors, built.walls);
   if (support == null || Math.abs(support - saved.y) > 0.45) return false;
   if (blocked(saved.x, saved.z, PLAYER_RADIUS, built.walls, support)) return false;
   px = saved.x;
