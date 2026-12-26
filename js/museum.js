@@ -5217,7 +5217,8 @@ async function buildScene(data, arrange) {
   const screenWash = { value: SCREEN_WASH };
   // 东西侧墙和天棚吃的是同一盏灯的另外两小份（着色器里分别按 ±x 法线、朝下法线认面）。
   // 墙 0.6、天棚 0.24，是照"比地面明显小一截、靠幕布那头还能看出点梯度"量出来的：
-  // 靠幕布这头墙约比地面暗三分之二，门厅那头只剩一成多；天棚靠幕布这头跟墙差不多，往里退得更快。
+  // 靠幕布这头墙约比地面暗三分之二，门厅那头只剩一成多；天棚从同一排再起亮，
+  // 峰值跟墙相近，往里退得更快。
   const SCREEN_WALL = 0.6;
   const SCREEN_LID = 0.24;
   // 四只音箱只吃半份：它们离幕布那道边才七米，又是四只大平箱，满份时朝厅心那一面
@@ -5281,9 +5282,11 @@ async function buildScene(data, arrange) {
   });
 
   const stone = wallMesh(built.stone, stoneMat);
+  // 角柱只留常数项往镜头偏一点，斜率必须为 0：负斜率在掠射角和远处会把角柱外皮
+  // 从放映厅墙缝里推出来，暗场时北墙与侧墙交角上就是一条白线。
   const cornerMat = lit(0xe5e0d6, "open", {
     polygonOffset: true,
-    polygonOffsetFactor: -1,
+    polygonOffsetFactor: 0,
     polygonOffsetUnits: -1,
   });
   const cornerMesh = wallMesh(built.corners, cornerMat);

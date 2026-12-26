@@ -1303,12 +1303,13 @@ function patchSunShader(shader, shared, role, extra) {
         float wallGap = uArtSeam.z > 100.0 ? 1.0 : smoothstep(0.06, 3.6, vSunW.z - uArtSeam.z);
         float wallK = wallGap * uScreenSide * step(0.6, abs(nrm.x)) * (0.35 + 0.65 * max(dot(nrm, nearN), 0.0)) / (1.0 + 0.25 * nearD);
         // 天棚只认朝下的法线。它受的本来就是擦着幕布上沿漏过去的那点光，按距离平方
-        // 收，幕布头上有一小片、往厅里几米就退干净；贴着幕布那条缝先压一压，
-        // 不然两片几何相交的地方会亮成一根白线。
-        float lidK = uScreenLid * max(-nrm.y, 0.0) * smoothstep(0.0, 1.5, nearD) / (1.0 + 0.02 * nearD2);
+        // 收，往厅里几米就退干净。沿北墙的退让跟东西侧墙共用 wallGap：天棚反光从北墙
+        // 退到跟侧墙同一排再渐亮，不再贴着幕布上沿先亮；nearD 那条只管压住两片几何
+        // 相交处的白线。
+        float lidK = wallGap * uScreenLid * max(-nrm.y, 0.0) * smoothstep(0.0, 1.5, nearD) / (1.0 + 0.02 * nearD2);
         // 跟脚灯墙根同一个道理：这层光离幕布那堵墙（厅的北墙）还留一小段再起来。
-        // 东西侧墙、天棚、地面四个面共用这一条——贴北墙 6 厘米到半米先暗下去，
-        // 往厅里走才渐亮，所以四面墙根都有一条不着光的边，不再一路糊到墙角。
+        // 地面、幕布等还靠 screenGap 贴北墙 6 厘米到半米先暗下去；东西侧墙与天棚
+        // 另由 wallGap 退开 3.6 米（外面仍同乘 screenGap），远看才跟北墙的暗接得上。
         // 北墙内侧面就是 uArtSeam.z；没有放映厅时它是哨兵值，那就不收边（保持原样）。
         float screenGap = uArtSeam.z > 100.0 ? 1.0 : smoothstep(0.06, 0.5, vSunW.z - uArtSeam.z);
         outgoingLight += uScreenGlow * (0.35 + 2.2 * diffuseColor.rgb) *
