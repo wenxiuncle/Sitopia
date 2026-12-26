@@ -992,9 +992,15 @@ function galleryMainGLSL(mode) {
     // 其余朝上的厅外楼板面（观景台、外门槛、外圈板沿）只吃当前时辰的自然光。
     const cabDeep = LIFT.carW - 0.08;
     return `
-    bool gyIndoors = abs(vSunW.x) < ${glslNum(INNER)} && vSunW.z > ${glslNum(NORTH)} && vSunW.z < ${glslNum(SOUTH)};
     bool gyInCab = vSunW.x > ${glslNum(LIFT.xInner + 0.05)} && vSunW.x < ${glslNum(LIFT.xDoor - 0.13)}
       && abs(vSunW.z - ${glslNum(LIFT.cz)}) < ${glslNum(cabDeep / 2 + 0.02)};
+    // 室内判定须盖住外墙脚下的楼板：楼板伸进外墙皮，墙脚抗锯齿采到的那部分
+    // 朝上板面仍属室内楼板；误判成室外会丢掉室内灯照、换自然日光，在墙脚合成亮线。
+    // xWest/xEast/zNorth/wallZ 与 layout.js floorOuterPoly 同步；观景台与轮廓外的门槛舌仍是室外。
+    // 正面南门洞（|x|<DOOR、z≥SOUTH）的外半截门槛是敞露的室外台面，不随墙脚圈进室内。
+    bool gyIndoors = vSunW.x > ${glslNum(-INNER - 0.02)} && vSunW.x < ${glslNum(INNER + 0.32)}
+      && vSunW.z > ${glslNum(NORTH - 0.02)} && vSunW.z < ${glslNum(SOUTH + 0.32)}
+      && !(vSunW.z >= ${glslNum(SOUTH)} && abs(vSunW.x) < ${glslNum(DOOR)});
     // 程序石只铺普通展层（放映厅在 uGalleryTop 之上，仍走原地面）；厅外朝上的板面不限层高，
     // 最高一层观景台也在 uGalleryTop 之上，所以外面那一支不能套进这个层高范围。
     bool gyGalleryY = vSunW.y < uGalleryTop - 0.25;
