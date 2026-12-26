@@ -1318,16 +1318,17 @@ function patchSunShader(shader, shared, role, extra) {
     }
     }` : ""}
     // 入口自然光：每一层的南侧厅门都照一楼的规矩，从玻璃门内向北沿距离自然淡出。
-    // 所有受光材质共用这一份，按各自固有色吃光；灯照、石砖、墙框、家具和机器人
-    // 不改原算法，光只在厅门那一层的高度内，不漏到相邻层或室外；同一层的厅内不再设人为北界。
+    // 这份加色只铺在朝上的受光面（地面、台面及人物朝上的面），按各自固有色吃光；
+    // 天棚、顶板等朝下的面，以及墙、门框、柱子、帘布等竖面都不接这份加色，
+    // 保持它们自己原有的灯位明暗，不在背门或侧向的面上凭空叠出光斑。
+    // 用几何原始法线 vSunN 判断，别用灯照里为天棚边缘临时改过的 nrm；0.5..0.9 渐隐，
+    // 曲面物件到竖面之间不留一条硬分界，水平朝上的面（法线 y=1）照旧吃满。
+    // 灯照、石砖、墙框、家具和机器人不改原算法，光只在厅门那一层的高度内，不漏到相邻层或室外；同一层的厅内不再设人为北界。
     // 按楼层把世界高度换回门口高度：第一层是原值，上面各层用同一个 0..WALL_H 范围。
     float doorRow = floor((vSunW.y + 0.04) / uStory);
     float doorY = vSunW.y - doorRow * uStory;
-    // 南墙内衬与东墙内衬是贯通楼梯井的连续墙，原本已有跨层灯位；它们和门同面/在光锥边缘，
-    // 不叠这份按层计高的门口光，免得南墙门头上方鼓出一团亮斑、楼梯井墙在层高被截亮。
-    bool doorWallPlane = abs(nrm.y) < 0.45 &&
-      (abs(vSunW.z - ${glslNum(STAIR_LIGHT.cornerZ)}) < 0.2 || abs(vSunW.x - ${glslNum(STAIR_LIGHT.cornerX)}) < 0.2);
-    if (uDoorLevel > 0.0005 && !doorWallPlane && doorRow >= 0.0 && doorRow < uDoorFloors &&
+    float doorUpFace = smoothstep(0.5, 0.9, normalize(vSunN).y);
+    if (uDoorLevel > 0.0005 && doorUpFace > 0.0005 && doorRow >= 0.0 && doorRow < uDoorFloors &&
         doorY > -0.04 && doorY < ${glslNum(WALL_H + 0.08)} &&
         abs(vSunW.x) < ${glslNum(INNER + 0.03)} && vSunW.z < ${glslNum(SOUTH + 0.005)}) {
       // 门口暖/冷色来自当前时辰的太阳色，强弱来自 doorGain。
@@ -1350,7 +1351,7 @@ function patchSunShader(shader, shared, role, extra) {
       // doorWide 的宽底光只负责把厅两侧的家具、柱脚和墙边也压上一层很淡的自然光。
       float doorSoft = 0.06 + 0.045 * clamp(doorWrap, 0.0, 1.0);
       float doorLocal = doorSide * (0.14 + 0.24 * doorFront);
-      float doorEnergy = doorDepth * uDoorLevel * (doorWide * doorSoft + doorLocal);
+      float doorEnergy = doorDepth * uDoorLevel * (doorWide * doorSoft + doorLocal) * doorUpFace;
       vec3 doorTake = diffuseColor.rgb;
       float doorGain = 1.0;
       ${gallery === "floor" ? `
