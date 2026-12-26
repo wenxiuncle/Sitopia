@@ -1295,7 +1295,13 @@ function patchSunShader(shader, shared, role, extra) {
         vec3 nearN = nearDir / nearD;
         // 侧墙只认法线朝 ±x 的面：幕布自己那堵墙和门墙是 ±z，不吃这一份。分母里的
         // 0.25 是把 1/d 收快一点，好让"近的那头亮、往门厅走越来越淡"看得出来。
-        float wallK = uScreenSide * step(0.6, abs(nrm.x)) * (0.35 + 0.65 * max(dot(nrm, nearN), 0.0)) / (1.0 + 0.25 * nearD);
+        // 侧墙横着接到北墙，不能跟地面/天棚共用下面那条 0.5 米的 screenGap：远看
+        // 那半米不足两三个像素，幕布反光会在东西墙紧贴北角处顶到最亮，再撞上全黑的
+        // 北墙，从顶到底看成两条漏光。侧墙自己从北墙退开 3.6 米再起亮，墙角先并进
+        // 北墙的暗里，往厅里才慢慢亮起来；原来的 1/d 渐淡照旧。地面/天棚和没有放映厅
+        // 的情况都不变。
+        float wallGap = uArtSeam.z > 100.0 ? 1.0 : smoothstep(0.06, 3.6, vSunW.z - uArtSeam.z);
+        float wallK = wallGap * uScreenSide * step(0.6, abs(nrm.x)) * (0.35 + 0.65 * max(dot(nrm, nearN), 0.0)) / (1.0 + 0.25 * nearD);
         // 天棚只认朝下的法线。它受的本来就是擦着幕布上沿漏过去的那点光，按距离平方
         // 收，幕布头上有一小片、往厅里几米就退干净；贴着幕布那条缝先压一压，
         // 不然两片几何相交的地方会亮成一根白线。
