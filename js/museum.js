@@ -2498,36 +2498,38 @@ function settleFeet(dt) {
     return;
   }
   if (!inCar) liftPassenger = false;
-  if (airborne) {
-    const next = fallStep(vy, py, dt);
-    vy = next.vy;
-    const prev = py;
-    py = next.py;
-    let land = surfaceBelow(prev);
-    if (land == null) land = surfaceBelow(py);
-    if (land == null && takeoffY != null) land = surfaceBelow(takeoffY);
-    if (land != null && vy <= 0 && prev >= land - 0.02 && py <= land) {
-      py = land;
-      vy = 0;
-      airborne = false;
+  if (!airborne) {
+    const support = groundAt(px, pz, py, built.floors, built.walls);
+    // 小落差沿台阶、坡道贴地；走出台沿或家具边沿则转入自由落体。
+    if (support != null && py <= support + 0.35) {
+      py = support;
       return;
     }
-    if (holdStair(prev)) return;
-    if (py <= 0) {
-      py = 0;
-      vy = 0;
-      airborne = false;
-    }
+    // 脚下已没有能跟的面：竖直速度从 0 开始，由与跳跃相同的重力逐帧加速，
+    // 不再用固定 9 m/s 追着下层落点下降。takeoffY 留给腾空滑动识别起脚平台。
+    airborne = true;
+    takeoffY = py;
+    vy = 0;
+  }
+  const next = fallStep(vy, py, dt);
+  vy = next.vy;
+  const prev = py;
+  py = next.py;
+  let land = surfaceBelow(prev);
+  if (land == null) land = surfaceBelow(py);
+  if (land == null && takeoffY != null) land = surfaceBelow(takeoffY);
+  if (land != null && vy <= 0 && prev >= land - 0.02 && py <= land) {
+    py = land;
+    vy = 0;
+    airborne = false;
     return;
   }
-  const support = groundAt(px, pz, py, built.floors, built.walls);
-  if (support == null) {
-    py -= 9 * dt;
-    if (py < 0) py = 0;
-    return;
+  if (holdStair(prev)) return;
+  if (py <= 0) {
+    py = 0;
+    vy = 0;
+    airborne = false;
   }
-  if (py > support + 0.35) py = Math.max(support, py - 9 * dt);
-  else py = support;
 }
 
 function closeLiftPad() {
