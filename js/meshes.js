@@ -46,7 +46,7 @@ import {
   shadowHull,
   softenCastSun,
 } from "./day.js";
-import { CEIL_TILT, DOOR, DOOR_H, FLOOR_TILT, FRAME, FRAME_MARGIN, FRAME_WALL_GAP, HALL_A, HALL_B, INNER, LIFT, LOBBY_DAY_Z, NORTH, PLAZA, PLAZA_CROSS_Z, PLAZA_PATH, SOUTH, STAIR_LAMP_H, STAIR_LAMP_R, STAIR_LIGHT, STORY, WALL_H, doorBoxes, liftLeaves } from "./layout.js";
+import { CEIL_TILT, DOOR, DOOR_H, FLOOR_TILT, FRAME, FRAME_MARGIN, FRAME_WALL_GAP, HALL_A, HALL_B, INNER, LIFT, NORTH, PLAZA, PLAZA_CROSS_Z, PLAZA_PATH, SOUTH, STAIR_LAMP_H, STAIR_LAMP_R, STAIR_LIGHT, STORY, WALL_H, doorBoxes, liftLeaves } from "./layout.js";
 
 const dummy = new THREE.Object3D();
 
@@ -1033,6 +1033,13 @@ function galleryMainGLSL(mode) {
 // 各层门厅石地面的自然光加份：只在 patchSunShader 给程序石地面挂门口光时生效，其它材质仍按各自底材吃光。
 const DOOR_FLOOR_GAIN = 2.8;
 
+// 入口自然光向厅内自然淡出的距离曲线：从南门内面向北到肩部沿用原有的距门渐弱曲线，
+// 过了肩部不再截断，改接平方反比的拖尾继续向深处渐淡，只在无穷远趋近于零，没有固定消失位置。
+// 肩部仍是原曲线的 10.4875 m（南门内面到第一道墙与柱列中点），现在只定衰减曲线的形状，不是照射边界。
+const DOOR_DAY_SHOULDER = 10.4875;
+// 肩部之后每远 Δ 米，能量乘 1/(1 + Δ²/30)，与 doorNear 同一个柔和尺度；在肩部值与斜率都连续。
+const DOOR_DAY_TAIL = 30;
+
 // 厅灯从每层南门漏到门外朝上台面的余光：不是第二套太阳，不改自然光底色或其它材质。
 // 几何固定为门槛最亮、沿南向指数渐淡、向两侧随距离摊开；颜色和档位由 day.js 的
 // doorSpillTint / doorSpill 按时辰写入：清晨到午后关闭，黄昏原暖色减半，夜晚全量并取冷暖之间的柔暖香槟米灰。
@@ -1310,9 +1317,9 @@ function patchSunShader(shader, shared, role, extra) {
       ${galleryMainGLSL(gallery)}
     }
     }` : ""}
-    // 入口自然光：每一层的南侧厅门都照一楼的规矩，从玻璃门内向北铺到该层第一道墙与柱列的中点。
+    // 入口自然光：每一层的南侧厅门都照一楼的规矩，从玻璃门内向北沿距离自然淡出。
     // 所有受光材质共用这一份，按各自固有色吃光；灯照、石砖、墙框、家具和机器人
-    // 不改原算法，光只在厅门那一层的高度内，不漏到相邻层、更深展厅或室外。
+    // 不改原算法，光只在厅门那一层的高度内，不漏到相邻层或室外；同一层的厅内不再设人为北界。
     // 按楼层把世界高度换回门口高度：第一层是原值，上面各层用同一个 0..WALL_H 范围。
     float doorRow = floor((vSunW.y + 0.04) / uStory);
     float doorY = vSunW.y - doorRow * uStory;
@@ -1322,12 +1329,14 @@ function patchSunShader(shader, shared, role, extra) {
       (abs(vSunW.z - ${glslNum(STAIR_LIGHT.cornerZ)}) < 0.2 || abs(vSunW.x - ${glslNum(STAIR_LIGHT.cornerX)}) < 0.2);
     if (uDoorLevel > 0.0005 && !doorWallPlane && doorRow >= 0.0 && doorRow < uDoorFloors &&
         doorY > -0.04 && doorY < ${glslNum(WALL_H + 0.08)} &&
-        abs(vSunW.x) < ${glslNum(INNER + 0.03)} && vSunW.z > ${glslNum(LOBBY_DAY_Z)} && vSunW.z < ${glslNum(SOUTH + 0.005)}) {
-      // 在 LOBBY_DAY_Z 处淡到零；门口暖/冷色来自当前时辰的太阳色，强弱来自 doorGain。
-      float doorNorth = smoothstep(${glslNum(LOBBY_DAY_Z)}, ${glslNum(LOBBY_DAY_Z + 1.45)}, vSunW.z);
-      float doorReach = clamp((vSunW.z - ${glslNum(LOBBY_DAY_Z)}) / ${glslNum(SOUTH - LOBBY_DAY_Z)}, 0.0, 1.0);
-      float doorDepth = mix(0.24, 1.0, pow(doorReach, 1.45));
+        abs(vSunW.x) < ${glslNum(INNER + 0.03)} && vSunW.z < ${glslNum(SOUTH + 0.005)}) {
+      // 门口暖/冷色来自当前时辰的太阳色，强弱来自 doorGain。
+      // 深度先按原曲线在门下渐弱；到肩部后接平方反比的长尾继续渐淡，能量趋零，不在旧北界处截断。
       float doorRun = max(${glslNum(SOUTH)} - vSunW.z, 0.0);
+      float doorReach = max(1.0 - doorRun / ${glslNum(DOOR_DAY_SHOULDER)}, 0.0);
+      float doorDepth = mix(0.24, 1.0, pow(doorReach, 1.45));
+      float doorTail = max(doorRun - ${glslNum(DOOR_DAY_SHOULDER)}, 0.0);
+      doorDepth /= 1.0 + doorTail * doorTail / ${glslNum(DOOR_DAY_TAIL)};
       float doorHalf = ${glslNum(DOOR)} + 0.74 * doorRun;
       float doorSide = 1.0 - smoothstep(doorHalf * 0.80, doorHalf * 1.35, abs(vSunW.x));
       float doorWide = mix(0.42, 1.0, 1.0 - smoothstep(${glslNum(DOOR)}, ${glslNum(INNER * 0.78)}, abs(vSunW.x)));
@@ -1341,7 +1350,7 @@ function patchSunShader(shader, shared, role, extra) {
       // doorWide 的宽底光只负责把厅两侧的家具、柱脚和墙边也压上一层很淡的自然光。
       float doorSoft = 0.06 + 0.045 * clamp(doorWrap, 0.0, 1.0);
       float doorLocal = doorSide * (0.14 + 0.24 * doorFront);
-      float doorEnergy = doorNorth * doorDepth * uDoorLevel * (doorWide * doorSoft + doorLocal);
+      float doorEnergy = doorDepth * uDoorLevel * (doorWide * doorSoft + doorLocal);
       vec3 doorTake = diffuseColor.rgb;
       float doorGain = 1.0;
       ${gallery === "floor" ? `

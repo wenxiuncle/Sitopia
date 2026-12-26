@@ -73,8 +73,7 @@ const COL_OUT = 8.95;
 const COL_Z0 = -3.55;
 const COL_Z1 = -2.8;
 const COL_EXT = 8.04;
-// 门口自然光只铺到第一道墙朝门厅的墙面与柱列中心线的中点，不越过这个北界。
-export const LOBBY_DAY_Z = (HALL_A + WALL_T / 2 + (COL_Z0 + COL_Z1) / 2) / 2;
+// 门口自然光照到哪里由衰减曲线决定，没有固定的北界；原先以第一道墙与柱列中点为界的北界已取消。
 // 南北从南墙内侧面到进门后第一道墙朝门厅的那一面。人走不到墙外面。
 export const RECEPTION = {
   minX: -COL_IN,
