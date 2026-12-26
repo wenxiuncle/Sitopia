@@ -32,9 +32,7 @@ export const LAMP_SPOT = 1;
 export const LAMP_LED = 0.8;
 export const LAMP_SCONCE = 0.6;
 export const LAMP_FOOT = 0.4;
-// 脚灯本体继续亮；它不再往地面投影。以前在贴墙 0.16 米内给 0.72 的直射，
-// 远处的掠射角把这圈亮池压成一两像素高的白线，像墙根漏光（第191轮）。
-export const LAMP_FOOT_DIRECT = 0;
+export const LAMP_FOOT_DIRECT = 0.72;
 export const LAMP_FOOT_FAR = 2.35;
 export const LAMP_FOOT_NEAR = 0.16;
 export const LAMP_ART_FILL = 0.12;
