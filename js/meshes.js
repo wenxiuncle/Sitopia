@@ -2,7 +2,6 @@ import * as THREE from "../vendor/three.module.min.js";
 import { treeGeometry, treeKind, treePose, treeShadowParts } from "./plaza-trees.js";
 import { buildBenchGeometry } from "./plaza-bench.js";
 import { buildPlazaFlowerGeometry } from "./plaza-flowers.js";
-import { buildPlant } from "./indoor-plants.js";
 import {
   LAMP_AMBI,
   LAMP_AMBI_FAR,
@@ -49,7 +48,7 @@ import {
   shadowHull,
   softenCastSun,
 } from "./day.js";
-import { CEIL_TILT, DOOR, DOOR_H, FLOOR_TILT, FRAME, FRAME_MARGIN, FRAME_WALL_GAP, HALL_A, HALL_B, INNER, LIFT, NORTH, PLANT_POT_RADIUS, PLAZA, PLAZA_CROSS_Z, PLAZA_FLOWER, PLAZA_PATH, SOUTH, STAIR_LAMP_H, STAIR_LAMP_R, STAIR_LIGHT, STORY, WALL_H, doorBoxes, liftLeaves } from "./layout.js";
+import { CEIL_TILT, DOOR, DOOR_H, FLOOR_TILT, FRAME, FRAME_MARGIN, FRAME_WALL_GAP, HALL_A, HALL_B, INNER, LIFT, NORTH, PLAZA, PLAZA_CROSS_Z, PLAZA_FLOWER, PLAZA_PATH, SOUTH, STAIR_LAMP_H, STAIR_LAMP_R, STAIR_LIGHT, STORY, WALL_H, doorBoxes, liftLeaves } from "./layout.js";
 
 const dummy = new THREE.Object3D();
 
@@ -204,50 +203,47 @@ export function cellUv(col, row, cols, rows) {
   return [u, v, su, sv];
 }
 
-// 四款馆内盆栽共用一份顶点色材质，每款只建一次几何、一个 InstancedMesh。
-// 旧款锥/球叶团和花盆不再绘制；每个点位的品种、朝向、尺度由 layout.js 固定随机给出。
-const PLANT_IDS = ["olive", "fiddle", "monstera", "snake"];
-const plantGeometryCache = [];
-
-function indoorPlantGeometry(kind) {
-  const id = PLANT_IDS[kind];
-  if (!id) return null;
-  if (!plantGeometryCache[kind]) {
-    const built = buildPlant(id);
-    plantGeometryCache[kind] = built.geometry;
-  }
-  return plantGeometryCache[kind];
+function plantSlot(list, index) {
+  const mesh = list[index];
+  if (!mesh) return null;
+  return mesh;
 }
 
-export function plantMeshes(plants, material) {
+export function plantMeshes(plants, potMat, leafMat) {
   if (!plants.length) return { pots: null, leaves: [] };
-  const buckets = [[], [], [], []];
-  for (let i = 0; i < plants.length; i++) {
-    const kind = plants[i].kind;
-    if (buckets[kind]) buckets[kind].push(plants[i]);
-  }
+  const pots = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.2, 0.28, 6), potMat, plants.length);
+  const shapes = [
+    new THREE.ConeGeometry(0.34, 0.62, 6),
+    new THREE.SphereGeometry(0.34, 7, 5),
+    new THREE.ConeGeometry(0.52, 0.28, 7),
+  ];
+  const counts = [0, 0, 0];
+  for (let i = 0; i < plants.length; i++) counts[plants[i].kind || 0] += 1;
   const leaves = [];
-  dummy.rotation.order = "YXZ";
-  for (let k = 0; k < buckets.length; k++) {
-    const group = buckets[k];
-    if (!group.length) {
-      leaves.push(null);
-      continue;
-    }
-    const mesh = new THREE.InstancedMesh(indoorPlantGeometry(k), material, group.length);
-    mesh.name = "indoor-plant-" + PLANT_IDS[k];
-    for (let i = 0; i < group.length; i++) {
-      const p = group[i];
-      dummy.rotation.set(0, p.yaw || 0, 0);
-      dummy.scale.setScalar(p.s);
-      dummy.position.set(p.x, p.y || 0, p.z);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-    }
-    leaves.push(commit(mesh));
+  for (let k = 0; k < 3; k++) {
+    leaves.push(counts[k] ? new THREE.InstancedMesh(shapes[k], leafMat, counts[k]) : null);
   }
-  dummy.rotation.order = "XYZ";
-  return { pots: null, leaves };
+  const cursor = [0, 0, 0];
+  for (let i = 0; i < plants.length; i++) {
+    const p = plants[i];
+    const kind = p.kind || 0;
+    const y = p.y || 0;
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(p.s, p.s, p.s);
+    dummy.position.set(p.x, y + 0.14 * p.s, p.z);
+    dummy.updateMatrix();
+    pots.setMatrixAt(i, dummy.matrix);
+    const leaf = plantSlot(leaves, kind);
+    const slot = cursor[kind]++;
+    if (kind === 1) dummy.scale.set(p.s * 1.35, p.s * 0.85, p.s * 1.35);
+    if (kind === 2) dummy.scale.set(p.s * 1.15, p.s * 0.9, p.s * 1.15);
+    dummy.position.set(p.x, y + (kind === 1 ? 0.5 : kind === 2 ? 0.42 : 0.59) * p.s, p.z);
+    dummy.updateMatrix();
+    leaf.setMatrixAt(slot, dummy.matrix);
+  }
+  commit(pots);
+  for (let k = 0; k < leaves.length; k++) if (leaves[k]) commit(leaves[k]);
+  return { pots, leaves };
 }
 
 const SPOT_R = 1.85;
@@ -1596,13 +1592,9 @@ export function placePlantShadows(mesh, plants, spread) {
   const k = spread || 1;
   for (let i = 0; i < plants.length; i++) {
     const plant = plants[i];
-    // 四款花器落地口径不同（橄榄宽口、琴叶榕木桶收底、龟背竹＆虎尾兰鼓腹），
-    // 接地阴贴着各自盆底，不沿用旧锥形盆的统一半径。
-    const radius = PLANT_POT_RADIUS[plant.kind] || 0.36;
-    const r = plant.s * k * radius / 0.36;
     dummy.rotation.order = "XYZ";
     dummy.rotation.set(FLOOR_TILT, 0, 0);
-    dummy.scale.set(r, r, 1);
+    dummy.scale.set(plant.s * k, plant.s * k, 1);
     dummy.position.set(plant.x, (plant.y || 0) + 0.058, plant.z);
     dummy.updateMatrix();
     mesh.setMatrixAt(i, dummy.matrix);

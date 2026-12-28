@@ -1552,45 +1552,13 @@ function addTopClose(blocks, dress, handrails, floor) {
   pushAlignedPosts(dress, xRail, z0, xRail, z1, y, postTop, true);
 }
 
-// 馆内盆栽每层拿到的是一份打乱顺序的四株配置：油橄榄 / 琴叶榕 / 龟背竹 / 虎尾兰。
-// 每层洗一次牌，层内不重样，层与层之间再随机；用固定种子，刷新页面也不会换株。
-// kind 从旧的三款几何改成四款模型编号（0–3），s / yaw 只在该模型自己的尺度上微调。
-const PLANT_BASE_SCALE = [0.93, 0.95, 0.94, 1.0];
-export const PLANT_POT_RADIUS = [0.4, 0.305, 0.425, 0.315];
-
-function plantNoise(floor, slot, salt) {
-  let h = (Math.imul((floor + 1) | 0, 0x9e3779b1) + Math.imul((slot + 1) | 0, 0x85ebca6b) + salt) >>> 0;
-  h ^= h >>> 16;
-  h = Math.imul(h, 0x7feb352d);
-  h ^= h >>> 15;
-  h = Math.imul(h, 0x846ca68b);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
-}
-
-function plantOrder(floor) {
-  const order = [0, 1, 2, 3];
-  const seed = (Math.imul((floor + 1) | 0, 0x9e3779b1) ^ 0x5bd1e995) >>> 0;
-  for (let i = order.length - 1; i > 0; i--) {
-    const j = Math.floor(plantNoise(floor, i, seed) * (i + 1));
-    [order[i], order[j]] = [order[j], order[i]];
-  }
-  return order;
-}
-
-function plantPose(floor, slot, kind) {
-  const s = PLANT_BASE_SCALE[kind] * (0.96 + plantNoise(floor, slot, 0x51ed270b) * 0.09);
-  const yaw = plantNoise(floor, slot, 0x7f4a7c15) * Math.PI * 2;
-  return { s, yaw };
-}
-
 function addTurnPlant(plants, floor) {
-  const kind = plantOrder(floor)[3];
+  const kind = (floor * 5 + 1) % 3;
   plants.push({
     x: LAND_X0 - 0.95,
     z: LAND_Z0 - 0.95,
     y: floor * STORY,
-    ...plantPose(floor, 3, kind),
+    s: 0.96 + ((floor * 3) % 4) * 0.08,
     kind,
     floor,
   });
@@ -1783,23 +1751,20 @@ function addPlants(plants, floors, artFloor) {
     { x: 6.4, z: -13.6 },
     { x: -2.8, z: -19.4 },
   ];
+  const scales = [1.28, 1.02, 1.42];
   for (let floor = 0; floor < floors; floor++) {
     const ox = (floor % 3) * 0.65;
     const oz = (floor % 4) * 0.32;
-    const order = plantOrder(floor);
-    let slot = 0;
     for (let i = 0; i < spots.length; i++) {
       const z = spots[i].z - oz;
       // 艺术厅门帘以北不摆植物。门厅那一棵 z 仍在门帘南侧。
       if (floor === artFloor && z < HALL_A) continue;
-      const kind = order[slot];
-      const pose = plantPose(floor, slot, kind);
-      slot++;
+      const kind = (i + floor) % 3;
       plants.push({
         x: spots[i].x + ox,
         z,
         y: floor * STORY,
-        ...pose,
+        s: scales[kind] * (0.94 + (floor % 3) * 0.04),
         kind,
         floor,
       });
