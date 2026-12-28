@@ -5350,7 +5350,7 @@ async function buildScene(data, arrange) {
     built.yard,
     lit(0xffffff, "open", { vertexColors: true }),
     lit(0x4f7c52, "open"),
-    lit(0xa68462, "open"),
+    lit(0xffffff, "open", { vertexColors: true }),
   );
   if (yard) hold(yard);
   const stepMat = lit(0xd9d0c4, "room");

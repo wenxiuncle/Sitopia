@@ -1,5 +1,6 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { treeGeometry, treeKind, treePose, treeShadowParts } from "./plaza-trees.js";
+import { buildBenchGeometry } from "./plaza-bench.js";
 import {
   LAMP_AMBI,
   LAMP_AMBI_FAR,
@@ -3163,7 +3164,8 @@ function paintBoxes(list, material) {
   return commit(mesh);
 }
 
-// 广场树形与落影包络都在 plaza-trees.js；网格和地面落影共用同一份形体参数。
+// 广场树形与落影包络都在 plaza-trees.js；长椅本体在 plaza-bench.js。
+// 下面三块方盒只给长椅地面落影做包络，沿用原来的软影范围，不再当可见网格。
 const YARD_HEDGE_H = 0.4;
 const BENCH_SEAT = { y: 0.44, lx: 0, lz: 0.02, hx: 1.28, hy: 0.035, hz: 0.23 };
 const BENCH_BACK = { y: 0.66, lx: 0, lz: -0.2, hx: 1.28, hy: 0.21, hz: 0.03 };
@@ -3458,40 +3460,18 @@ export function yardMeshes(items, treeMat, hedgeMat, benchMat) {
     root.add(commit(mesh));
   }
   if (benches.length) {
-    const seat = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(BENCH_SEAT.hx * 2, BENCH_SEAT.hy * 2, BENCH_SEAT.hz * 2),
-      benchMat,
-      benches.length,
-    );
-    const back = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(BENCH_BACK.hx * 2, BENCH_BACK.hy * 2, BENCH_BACK.hz * 2),
-      benchMat,
-      benches.length,
-    );
-    const leg = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(BENCH_LEG.hx * 2, BENCH_LEG.hy * 2, BENCH_LEG.hz * 2),
-      benchMat,
-      benches.length * 2,
-    );
+    // 整把归栖长椅（铸铁侧架、卷涡扶手、柚木色座背板条与黄铜细部）共用一份几何、一次绘制。
+    const mesh = new THREE.InstancedMesh(buildBenchGeometry(), benchMat, benches.length);
     for (let i = 0; i < benches.length; i++) {
       const b = benches[i];
-      const yaw = b.yaw || 0;
-      const c = Math.cos(yaw);
-      const s = Math.sin(yaw);
-      const put = (mesh, index, part, lx) => {
-        dummy.rotation.set(0, yaw, 0);
-        dummy.scale.set(1, 1, 1);
-        const xOff = lx == null ? part.lx : lx;
-        dummy.position.set(b.x + xOff * c + part.lz * s, part.y, b.z - xOff * s + part.lz * c);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(index, dummy.matrix);
-      };
-      put(seat, i, BENCH_SEAT);
-      put(back, i, BENCH_BACK);
-      put(leg, i * 2, BENCH_LEG, -BENCH_LEG.lx);
-      put(leg, i * 2 + 1, BENCH_LEG, BENCH_LEG.lx);
+      dummy.rotation.set(0, b.yaw || 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.position.set(b.x, 0, b.z);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
     }
-    root.add(commit(seat), commit(back), commit(leg));
+    mesh.name = "plaza-bench";
+    root.add(commit(mesh));
   }
   return root;
 }
