@@ -839,7 +839,7 @@ function sunFlat(sun) {
   return { sy, ux: sun.x / horiz, uz: sun.z / horiz, horiz };
 }
 
-// 树冠、花坛、长椅和远处楼体：沿太阳把体积投到地面。影子和主楼同一方向，低太阳拉得更长。
+// 树冠、矮篱、长椅和远处楼体：沿太阳把体积投到地面。影子和主楼同一方向，低太阳拉得更长。
 function projectCastShadow(item, sun) {
   const flat = sunFlat(sun);
   const rim = 1 / CAST_EDGE;
@@ -877,7 +877,7 @@ export function dropShadowPose(item, sun) {
   if (!sun) {
     return { x: item.x, z: item.z, y: item.y, yaw: item.yaw || 0, across: item.rx, along: item.rz };
   }
-  if (item.kind === "tree" || item.kind === "flowerbed" || item.kind === "bench" || item.kind === "hall") {
+  if (item.kind === "tree" || item.kind === "hedge" || item.kind === "bench" || item.kind === "hall") {
     return projectCastShadow(item, sun);
   }
   const lift = Math.max(sun.y, 0.18);
