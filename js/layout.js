@@ -1604,8 +1604,8 @@ function addDeck(blocks, floor) {
   }
 }
 
-function placeTree(blocks, yard, x, z) {
-  yard.push({ kind: "tree", x, z });
+function placeTree(blocks, yard, x, z, species = "plane") {
+  yard.push({ kind: "tree", x, z, species });
   blocks.push({ minX: x - 0.22, maxX: x + 0.22, minZ: z - 0.22, maxZ: z + 0.22, h: 2.1 });
 }
 
@@ -1633,7 +1633,8 @@ function addPlazaDress(blocks, yard) {
   const south = 40.2;
   for (let i = 0; i < xs.length; i++) {
     const x = xs[i];
-    placeTree(blocks, yard, x, north);
+    // 入口两侧各一棵造型松，其余广场树全部换成悬铃木。
+    placeTree(blocks, yard, x, north, Math.abs(x) === 10 ? "pine" : "plane");
     placeHedge(blocks, yard, x, north - 1.65, 2.4, 0.7);
     placeTree(blocks, yard, x, south);
     placeHedge(blocks, yard, x, south + 1.65, 2.4, 0.7);

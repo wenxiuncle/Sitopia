@@ -5348,8 +5348,7 @@ async function buildScene(data, arrange) {
   await bootMark(0.5);
   const yard = yardMeshes(
     built.yard,
-    lit(0x6b5142, "open"),
-    lit(0x3f6a45, "open"),
+    lit(0xffffff, "open", { vertexColors: true }),
     lit(0x4f7c52, "open"),
     lit(0xa68462, "open"),
   );

@@ -1,4 +1,5 @@
 import * as THREE from "../vendor/three.module.min.js";
+import { treeGeometry, treeKind, treePose, treeShadowParts } from "./plaza-trees.js";
 import {
   LAMP_AMBI,
   LAMP_AMBI_FAR,
@@ -37,7 +38,6 @@ import {
   SHADOW_OUT,
   castBox,
   castCylinder,
-  castEllipsoid,
   dropShadowPose,
   floorLamps,
   lightBlocked,
@@ -3163,16 +3163,7 @@ function paintBoxes(list, material) {
   return commit(mesh);
 }
 
-// 广场树、篱、长椅的尺寸。网格和地面落影共用，影子才跟模型是同一个形体。
-const YARD_TRUNK_Y = 1.34;
-const YARD_TRUNK_H = 2.65;
-const YARD_TRUNK_TOP = 0.12;
-const YARD_TRUNK_BOTTOM = 0.18;
-const YARD_CROWN_Y = 3.15;
-const YARD_CROWN_R = 1.22;
-const YARD_CROWN_SX = 1.12;
-const YARD_CROWN_SY = 0.82;
-const YARD_CROWN_SZ = 1.12;
+// 广场树形与落影包络都在 plaza-trees.js；网格和地面落影共用同一份形体参数。
 const YARD_HEDGE_H = 0.4;
 const BENCH_SEAT = { y: 0.44, lx: 0, lz: 0.02, hx: 1.28, hy: 0.035, hz: 0.23 };
 const BENCH_BACK = { y: 0.66, lx: 0, lz: -0.2, hx: 1.28, hy: 0.21, hz: 0.03 };
@@ -3191,7 +3182,10 @@ function benchPoly(x, z, yaw, part, sun, blockers, blockSun) {
 }
 
 function yardTop(item) {
-  if (item.kind === "tree") return YARD_CROWN_Y;
+  if (item.kind === "tree") {
+    const kind = treeKind(item);
+    return treeShadowParts(kind).probeY * treePose(kind, item.x, item.z).sy;
+  }
   if (item.kind === "hedge") return YARD_HEDGE_H;
   return BENCH_BACK.y + BENCH_BACK.hy;
 }
@@ -3237,34 +3231,75 @@ function liftCastSun(sun, y) {
   return { x: (sun.x / horiz) * flat, y, z: (sun.z / horiz) * flat };
 }
 
+// 叶团按实例的朝向/缩放变换后，朝太阳取轮廓一圈，再投到地面。
+// 松的云片和悬铃木的宽伞冠都不再是一个球壳。
+function castTreeLobe(item, pose, part, castSun, blockers, sun) {
+  const c = Math.cos(pose.yaw);
+  const s = Math.sin(pose.yaw);
+  const ax = part.rx * pose.sx;
+  const ay = part.ry * pose.sy;
+  const az = part.rz * pose.sz;
+  const wy = part.y * pose.sy;
+  // 世界太阳方向变到椭球本地标架（含实例缩放），再取轮廓的基。
+  let nx = ax * (c * castSun.x - s * castSun.z);
+  let ny = ay * castSun.y;
+  let nz = az * (s * castSun.x + c * castSun.z);
+  const nl = Math.hypot(nx, ny, nz) || 1;
+  nx /= nl; ny /= nl; nz /= nl;
+  let hx = 0, hy = 1, hz = 0;
+  if (Math.abs(ny) > 0.85) { hx = 1; hy = 0; }
+  let e1x = ny * hz - nz * hy;
+  let e1y = nz * hx - nx * hz;
+  let e1z = nx * hy - ny * hx;
+  const e1l = Math.hypot(e1x, e1y, e1z) || 1;
+  e1x /= e1l; e1y /= e1l; e1z /= e1l;
+  const e2x = ny * e1z - nz * e1y;
+  const e2y = nz * e1x - nx * e1z;
+  const e2z = nx * e1y - ny * e1x;
+  const pts = [];
+  const steps = 14;
+  const cx = item.x + c * part.x + s * part.z;
+  const cz = item.z - s * part.x + c * part.z;
+  for (let i = 0; i < steps; i++) {
+    const t = (i / steps) * Math.PI * 2;
+    const ct = Math.cos(t), st = Math.sin(t);
+    const ox = ax * (e1x * ct + e2x * st);
+    const oy = ay * (e1y * ct + e2y * st);
+    const oz = az * (e1z * ct + e2z * st);
+    const p = projectShadowXZ(cx + c * ox + s * oz, wy + oy, cz - s * ox + c * oz, castSun, blockers, sun);
+    if (p) pts.push(p);
+  }
+  return shadowHull(pts);
+}
+
 function yardItemPoly(item, castSun, blockers, sun) {
   if (item.kind === "tree") {
-    return unionHull([
-      castEllipsoid(
-        item.x,
-        YARD_CROWN_Y,
-        item.z,
-        YARD_CROWN_R * YARD_CROWN_SX,
-        YARD_CROWN_R * YARD_CROWN_SY,
-        YARD_CROWN_R * YARD_CROWN_SZ,
-        castSun,
-        18,
-        blockers,
-        sun,
-      ),
+    const kind = treeKind(item);
+    const pose = treePose(kind, item.x, item.z);
+    const parts = treeShadowParts(kind);
+    const cast = [];
+    for (let i = 0; i < parts.lobes.length; i++) {
+      pushPoly(cast, castTreeLobe(item, pose, parts.lobes[i], castSun, blockers, sun));
+    }
+    const c = Math.cos(pose.yaw);
+    const s = Math.sin(pose.yaw);
+    const tr = parts.trunk;
+    pushPoly(
+      cast,
       castCylinder(
-        item.x,
-        item.z,
-        YARD_TRUNK_Y - YARD_TRUNK_H / 2,
-        YARD_TRUNK_Y + YARD_TRUNK_H / 2,
-        YARD_TRUNK_BOTTOM,
-        YARD_TRUNK_TOP,
+        item.x + c * tr.x + s * tr.z,
+        item.z - s * tr.x + c * tr.z,
+        tr.y0 * pose.sy,
+        tr.y1 * pose.sy,
+        tr.r0 * pose.sx,
+        tr.r1 * pose.sx,
         castSun,
         6,
         blockers,
         sun,
       ),
-    ]);
+    );
+    return unionHull(cast);
   }
   if (item.kind === "hedge") {
     return castBox(
@@ -3381,38 +3416,34 @@ export function deckShadowPolys(lobes, sun) {
   return polys;
 }
 
-export function yardMeshes(items, trunkMat, leafMat, hedgeMat, benchMat) {
+export function yardMeshes(items, treeMat, hedgeMat, benchMat) {
   if (!items || !items.length) return null;
-  const trees = [];
+  const trees = { plane: [], pine: [] };
   const hedges = [];
   const benches = [];
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
-    if (item.kind === "tree") trees.push(item);
+    if (item.kind === "tree") trees[treeKind(item)].push(item);
     else if (item.kind === "hedge") hedges.push(item);
     else benches.push(item);
   }
   const root = new THREE.Group();
-  if (trees.length) {
-    const trunk = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(YARD_TRUNK_TOP, YARD_TRUNK_BOTTOM, YARD_TRUNK_H, 6),
-      trunkMat,
-      trees.length,
-    );
-    const crown = new THREE.InstancedMesh(new THREE.SphereGeometry(YARD_CROWN_R, 7, 5), leafMat, trees.length);
-    for (let i = 0; i < trees.length; i++) {
-      const t = trees[i];
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.position.set(t.x, YARD_TRUNK_Y, t.z);
+  // 每个品种一份合并几何、一个 InstancedMesh、一份顶点色材质；不逐棵建网格。
+  for (const species of ["plane", "pine"]) {
+    const list = trees[species];
+    if (!list.length) continue;
+    const mesh = new THREE.InstancedMesh(treeGeometry(species), treeMat, list.length);
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
+      const pose = treePose(species, t.x, t.z);
+      dummy.rotation.set(0, pose.yaw, 0);
+      dummy.scale.set(pose.sx, pose.sy, pose.sz);
+      dummy.position.set(t.x, 0, t.z);
       dummy.updateMatrix();
-      trunk.setMatrixAt(i, dummy.matrix);
-      dummy.scale.set(YARD_CROWN_SX, YARD_CROWN_SY, YARD_CROWN_SZ);
-      dummy.position.set(t.x, YARD_CROWN_Y, t.z);
-      dummy.updateMatrix();
-      crown.setMatrixAt(i, dummy.matrix);
+      mesh.setMatrixAt(i, dummy.matrix);
     }
-    root.add(commit(trunk), commit(crown));
+    mesh.name = "plaza-tree-" + species;
+    root.add(commit(mesh));
   }
   if (hedges.length) {
     const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), hedgeMat, hedges.length);
