@@ -26,6 +26,8 @@ const PLAZA_PATH_Z0 = 5.2;
 const PLAZA_PATH_Z1 = PLAZA.maxZ - 2.4;
 export const PLAZA_CROSS_Z = (PLAZA_PATH_Z0 + PLAZA_PATH_Z1) / 2;
 export const PLAZA_PATH = { z0: PLAZA_PATH_Z0, z1: PLAZA_PATH_Z1 };
+// 广场花坛（典藏花坛·野境版）的占地：几何在 plaza-flowers.js，这里只给摆放/碰撞/落影用。
+export const PLAZA_FLOWER = { w: 3.08, d: 1.32, h: 1.14 };
 
 const ROWS = 3;
 const PITCH_X = 2.2;
@@ -1609,9 +1611,13 @@ function placeTree(blocks, yard, x, z, species = "plane") {
   blocks.push({ minX: x - 0.22, maxX: x + 0.22, minZ: z - 0.22, maxZ: z + 0.22, h: 2.1 });
 }
 
-function placeHedge(blocks, yard, x, z, w, d) {
-  yard.push({ kind: "hedge", x, z, w, d });
-  blocks.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, h: 0.42 });
+function placeFlowerBed(blocks, yard, x, z, yaw) {
+  yard.push({ kind: "flowerbed", x, z, yaw });
+  const c = Math.abs(Math.cos(yaw));
+  const s = Math.abs(Math.sin(yaw));
+  const hw = (PLAZA_FLOWER.w * c + PLAZA_FLOWER.d * s) / 2;
+  const hd = (PLAZA_FLOWER.w * s + PLAZA_FLOWER.d * c) / 2;
+  blocks.push({ minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd, h: PLAZA_FLOWER.h });
 }
 
 function placeBench(blocks, yard, x, z, yaw) {
@@ -1623,7 +1629,7 @@ function placeBench(blocks, yard, x, z, yaw) {
   blocks.push({ minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd, h: 0.55 });
 }
 
-// 广场四周一圈：树在外，矮篱靠路边。长椅只留六张，朝向圆心。正中留出通往大门的空档。
+// 广场四周一圈：树在外，花坛靠路边、正面朝圈外。长椅留十二张，朝向圆心。正中留出通往大门的空档。
 function addPlazaDress(blocks, yard) {
   const xs = [-34, -26, -18, -10, 10, 18, 26, 34];
   const zs = [14, 22, 30, 38];
@@ -1635,16 +1641,16 @@ function addPlazaDress(blocks, yard) {
     const x = xs[i];
     // 入口两侧各一棵造型松，其余广场树全部换成悬铃木。
     placeTree(blocks, yard, x, north, Math.abs(x) === 10 ? "pine" : "plane");
-    placeHedge(blocks, yard, x, north - 1.65, 2.4, 0.7);
+    placeFlowerBed(blocks, yard, x, north - 1.65, 0);
     placeTree(blocks, yard, x, south);
-    placeHedge(blocks, yard, x, south + 1.65, 2.4, 0.7);
+    placeFlowerBed(blocks, yard, x, south + 1.65, Math.PI);
   }
   for (let i = 0; i < zs.length; i++) {
     const z = zs[i];
     placeTree(blocks, yard, west, z);
-    placeHedge(blocks, yard, west - 1.65, z, 0.7, 2.4);
+    placeFlowerBed(blocks, yard, west - 1.65, z, Math.PI / 2);
     placeTree(blocks, yard, east, z);
-    placeHedge(blocks, yard, east + 1.65, z, 0.7, 2.4);
+    placeFlowerBed(blocks, yard, east + 1.65, z, -Math.PI / 2);
   }
   // 北排八棵树，正中空档留给大门。六张椅子坐在其余树档里，朝广场，比树干稍靠前。
   // 南排相同的六个树档再放六张，同样朝向广场圆心。

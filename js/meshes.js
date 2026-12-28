@@ -1,6 +1,7 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { treeGeometry, treeKind, treePose, treeShadowParts } from "./plaza-trees.js";
 import { buildBenchGeometry } from "./plaza-bench.js";
+import { buildPlazaFlowerGeometry } from "./plaza-flowers.js";
 import {
   LAMP_AMBI,
   LAMP_AMBI_FAR,
@@ -47,7 +48,7 @@ import {
   shadowHull,
   softenCastSun,
 } from "./day.js";
-import { CEIL_TILT, DOOR, DOOR_H, FLOOR_TILT, FRAME, FRAME_MARGIN, FRAME_WALL_GAP, HALL_A, HALL_B, INNER, LIFT, NORTH, PLAZA, PLAZA_CROSS_Z, PLAZA_PATH, SOUTH, STAIR_LAMP_H, STAIR_LAMP_R, STAIR_LIGHT, STORY, WALL_H, doorBoxes, liftLeaves } from "./layout.js";
+import { CEIL_TILT, DOOR, DOOR_H, FLOOR_TILT, FRAME, FRAME_MARGIN, FRAME_WALL_GAP, HALL_A, HALL_B, INNER, LIFT, NORTH, PLAZA, PLAZA_CROSS_Z, PLAZA_FLOWER, PLAZA_PATH, SOUTH, STAIR_LAMP_H, STAIR_LAMP_R, STAIR_LIGHT, STORY, WALL_H, doorBoxes, liftLeaves } from "./layout.js";
 
 const dummy = new THREE.Object3D();
 
@@ -1782,7 +1783,7 @@ export function shapeShadowMesh(polys, material) {
   const pos = new Float32Array(tris * 9);
   const col = new Float32Array(tris * 12);
   let v = 0;
-  // 贴着广场路面。再高会切进树干、椅腿和矮篱。圆盘在 0.016，这里只高出几毫米。
+  // 贴着广场路面。再高会切进树干、椅腿和花坛。圆盘在 0.016，这里只高出几毫米。
   const y = 0.02;
   const push = (x, z, a) => {
     pos[v * 3] = x;
@@ -3164,9 +3165,9 @@ function paintBoxes(list, material) {
   return commit(mesh);
 }
 
-// 广场树形与落影包络都在 plaza-trees.js；长椅本体在 plaza-bench.js。
+// 广场树形与落影包络都在 plaza-trees.js；长椅本体在 plaza-bench.js；花坛几何在 plaza-flowers.js。
 // 下面三块方盒只给长椅地面落影做包络，沿用原来的软影范围，不再当可见网格。
-const YARD_HEDGE_H = 0.4;
+// 花坛的占地与高度在 layout.js 的 PLAZA_FLOWER（「典藏花坛·野境版」）。
 const BENCH_SEAT = { y: 0.44, lx: 0, lz: 0.02, hx: 1.28, hy: 0.035, hz: 0.23 };
 const BENCH_BACK = { y: 0.66, lx: 0, lz: -0.2, hx: 1.28, hy: 0.21, hz: 0.03 };
 const BENCH_LEG = { y: 0.21, lx: 1.12, lz: 0.02, hx: 0.04, hy: 0.21, hz: 0.23 };
@@ -3188,7 +3189,7 @@ function yardTop(item) {
     const kind = treeKind(item);
     return treeShadowParts(kind).probeY * treePose(kind, item.x, item.z).sy;
   }
-  if (item.kind === "hedge") return YARD_HEDGE_H;
+  if (item.kind === "flowerbed") return PLAZA_FLOWER.h;
   return BENCH_BACK.y + BENCH_BACK.hy;
 }
 
@@ -3303,15 +3304,16 @@ function yardItemPoly(item, castSun, blockers, sun) {
     );
     return unionHull(cast);
   }
-  if (item.kind === "hedge") {
+  if (item.kind === "flowerbed") {
+    // 花坛含叶团、花茎后高约 1.14 米；落影用同占地的方盒包络，和真实几何的凸包轮廓接近。
     return castBox(
       item.x,
-      YARD_HEDGE_H / 2,
+      PLAZA_FLOWER.h / 2,
       item.z,
-      item.w / 2,
-      YARD_HEDGE_H / 2,
-      item.d / 2,
-      0,
+      PLAZA_FLOWER.w / 2,
+      PLAZA_FLOWER.h / 2,
+      PLAZA_FLOWER.d / 2,
+      item.yaw || 0,
       castSun,
       blockers,
       sun,
@@ -3329,7 +3331,7 @@ function yardItemPoly(item, castSun, blockers, sun) {
   return null;
 }
 
-// 树冠、树干、矮篱、长椅各自按网格投到地面。长椅带朝向，不跟太阳转成一条椭圆。
+// 树冠、树干、花坛、长椅各自按网格投到地面。长椅带朝向，不跟太阳转成一条椭圆；花坛随自身朝向投影。
 // 黄昏把仰角托住，影子仍朝太阳的反方向，只是不再铺成一整条。被楼挡住的不再投影。
 // 影子若扫进正门前的空地，再把仰角抬高，收到物体旁边，不在门口叠成几块。
 export function yardShadowPolys(items, sun, blockers) {
@@ -3418,15 +3420,15 @@ export function deckShadowPolys(lobes, sun) {
   return polys;
 }
 
-export function yardMeshes(items, treeMat, hedgeMat, benchMat) {
+export function yardMeshes(items, treeMat, flowerMat, benchMat) {
   if (!items || !items.length) return null;
   const trees = { plane: [], pine: [] };
-  const hedges = [];
+  const flowers = [];
   const benches = [];
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
     if (item.kind === "tree") trees[treeKind(item)].push(item);
-    else if (item.kind === "hedge") hedges.push(item);
+    else if (item.kind === "flowerbed") flowers.push(item);
     else benches.push(item);
   }
   const root = new THREE.Group();
@@ -3447,16 +3449,19 @@ export function yardMeshes(items, treeMat, hedgeMat, benchMat) {
     mesh.name = "plaza-tree-" + species;
     root.add(commit(mesh));
   }
-  if (hedges.length) {
-    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), hedgeMat, hedges.length);
-    for (let i = 0; i < hedges.length; i++) {
-      const h = hedges[i];
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(h.w, YARD_HEDGE_H, h.d);
-      dummy.position.set(h.x, YARD_HEDGE_H / 2, h.z);
+  if (flowers.length) {
+    // 花坛（典藏花坛·野境版）：赤陶砖坛 + 芳菲野境植被共用一份顶点色几何、一个 InstancedMesh。
+    // 每处朝向由 layout 给出（北排朝北、南排朝南、东西列朝外），花材正面为局部 -Z。
+    const mesh = new THREE.InstancedMesh(buildPlazaFlowerGeometry(), flowerMat, flowers.length);
+    for (let i = 0; i < flowers.length; i++) {
+      const f = flowers[i];
+      dummy.rotation.set(0, f.yaw || 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.position.set(f.x, 0, f.z);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
     }
+    mesh.name = "plaza-flowerbed";
     root.add(commit(mesh));
   }
   if (benches.length) {

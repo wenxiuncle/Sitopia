@@ -4551,7 +4551,7 @@ function castBlockers() {
 
 // 观景台悬在厅门外，夜晚会把整块楼板投成压在广场/露台正中的巨大暗椭圆，
 // 既不合夜间安静的月光，也吞掉门外本来就弱的厅灯余光；按需求夜晚整栋不投它。
-// 院树和绿篱的月光影仍投；白天观景台照旧投影。
+// 院树和花坛的月光影仍投；白天观景台照旧投影。
 function placeShapeShadows(sun, day) {
   if (!shapeMat || !built) return;
   const deck = day && day.id === "night" ? [] : deckShadowPolys(built.lobes, sun);
@@ -5346,10 +5346,11 @@ async function buildScene(data, arrange) {
   fillCityShadows(horizon.blocks);
   hold(horizon.root);
   await bootMark(0.5);
+  // 树、花坛（典藏花坛·野境版）、长椅都用预烘顶点色的白色 open 材质；花坛几何自带全部明暗。
   const yard = yardMeshes(
     built.yard,
     lit(0xffffff, "open", { vertexColors: true }),
-    lit(0x4f7c52, "open"),
+    lit(0xffffff, "open", { vertexColors: true }),
     lit(0xffffff, "open", { vertexColors: true }),
   );
   if (yard) hold(yard);
