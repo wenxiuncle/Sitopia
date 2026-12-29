@@ -3418,7 +3418,7 @@ export function deckShadowPolys(lobes, sun) {
   return polys;
 }
 
-export function yardMeshes(items, treeMat, hedgeMat, benchMat) {
+export function yardMeshes(items, treeMat, hedgeMat, benchMat, detail = "high") {
   if (!items || !items.length) return null;
   const trees = { plane: [], pine: [] };
   const hedges = [];
@@ -3430,11 +3430,12 @@ export function yardMeshes(items, treeMat, hedgeMat, benchMat) {
     else benches.push(item);
   }
   const root = new THREE.Group();
-  // 每个品种一份合并几何、一个 InstancedMesh、一份顶点色材质；不逐棵建网格。
+  // 每个品种一份当前档位的合并几何、一个 InstancedMesh、一份顶点色材质；不逐棵建网格。
   for (const species of ["plane", "pine"]) {
     const list = trees[species];
     if (!list.length) continue;
-    const mesh = new THREE.InstancedMesh(treeGeometry(species), treeMat, list.length);
+    const geometry = treeGeometry(species, detail);
+    const mesh = new THREE.InstancedMesh(geometry, treeMat, list.length);
     for (let i = 0; i < list.length; i++) {
       const t = list[i];
       const pose = treePose(species, t.x, t.z);
@@ -3444,7 +3445,7 @@ export function yardMeshes(items, treeMat, hedgeMat, benchMat) {
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
     }
-    mesh.name = "plaza-tree-" + species;
+    mesh.name = geometry.name;
     root.add(commit(mesh));
   }
   if (hedges.length) {

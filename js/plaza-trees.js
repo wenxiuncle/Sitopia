@@ -1,6 +1,7 @@
 // 广场树形：悬铃木（宽伞冠）与造型松（S 弯干 + 五层云片）。
-// 每个品种只建一份合并低面几何 + 顶点色；广场上按品种各用一个 InstancedMesh 复用。
-// 逐面明暗烘进顶点色，材质仍是 MeshBasicMaterial，不贴图、不加逐棵材质、不做逐帧计算。
+// 高档保留原几何；中/低档只减少叶团壳的面数和低档树干/枝的边数，叶团布局、树形和落影不变。
+// 每个品种、每个档位只建一份合并几何 + 顶点色；广场上按品种各用一个 InstancedMesh 复用。
+// 逐面明暗烘进顶点色，法线仍交给 patchSunShader 吃太阳光；材质是挂阳光补丁的 MeshBasicMaterial，不贴图、不逐棵建材质、不做逐帧计算。
 import * as THREE from "../vendor/three.module.min.js";
 
 const TAU = Math.PI * 2;
@@ -94,15 +95,23 @@ class Acc {
   }
 }
 
-const ICO_SRC = new THREE.IcosahedronGeometry(1, 1);
-const ICO_POS = ICO_SRC.getAttribute("position");
+// 叶团的可选壳：高档 80 面二十面球；中档 36 面圆球；低档 20 面二十面体。
+// 三档沿用同一套变形、叶团数量和位置；只换壳不会动树冠轮廓或落影包络。
+const LEAF_SOURCES = {
+  high: new THREE.IcosahedronGeometry(1, 1).getAttribute("position"),
+  mid: new THREE.SphereGeometry(1, 6, 4).toNonIndexed().getAttribute("position"),
+  low: new THREE.IcosahedronGeometry(1, 0).getAttribute("position"),
+};
+function normalizeDetail(detail) {
+  return detail === "mid" || detail === "low" ? detail : "high";
+}
 
-function icoVertex(index, out) {
-  out.fromBufferAttribute(ICO_POS, index);
+function leafVertex(source, index, out) {
+  out.fromBufferAttribute(source, index);
   return out;
 }
 
-// 一团 80 面的低面叶团：扰动半径后拉成椭圆，面法线决定明暗、逐面轻微散色。
+// 一团低面叶团：扰动半径后拉成椭圆，面法线决定明暗、逐面轻微散色。
 function addLobe(acc, o) {
   const { x, y, z, rx, ry, rz, palette, seed } = o;
   const amp = o.amp == null ? 0.10 : o.amp;
@@ -113,7 +122,8 @@ function addLobe(acc, o) {
   const quat = new THREE.Quaternion().setFromEuler(rot);
   const inside = new THREE.Vector3(x, y, z);
   const lobeShift = 1 + (hash(seed * 3.37 + 1.1) - 0.5) * (o.lobeVary == null ? 0.08 : o.lobeVary);
-  const triCount = ICO_POS.count / 3;
+  const source = LEAF_SOURCES[o.detail] || LEAF_SOURCES.high;
+  const triCount = source.count / 3;
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   const deform = (v) => {
     const len = Math.hypot(v.x, v.y, v.z) || 1;
@@ -125,9 +135,9 @@ function addLobe(acc, o) {
     v.x += x; v.y += y; v.z += z;
   };
   for (let f = 0; f < triCount; f++) {
-    icoVertex(f * 3, a); deform(a);
-    icoVertex(f * 3 + 1, b); deform(b);
-    icoVertex(f * 3 + 2, c); deform(c);
+    leafVertex(source, f * 3, a); deform(a);
+    leafVertex(source, f * 3 + 1, b); deform(b);
+    leafVertex(source, f * 3 + 2, c); deform(c);
     const faceSeed = seed * 131.7 + f * 5.13;
     const faceVar = 1 + (hash(faceSeed) - 0.5) * variation;
     acc.addFace(inside, a, b, c, (n, fc) => {
@@ -266,29 +276,38 @@ const PINE_PADS = [
   { x: 0.10, y: 5.42, z: 0.02, w: 1.62, d: 1.15, t: 0.36, seed: 29.1 },
 ];
 
+// 中档与高档同干、同枝；低档只收窄圆管的边数（干 5 边，悬铃木枝 4 边，松枝 3 边），不删枝、不删叶团。
+const TUBE_SIDES = {
+  high: { trunk: 8, limb: 6, branch: 6 },
+  mid: { trunk: 8, limb: 6, branch: 6 },
+  low: { trunk: 5, limb: 4, branch: 3 },
+};
+
 // 悬铃木：宽伞形树冠，斑驳浅干，三叉主枝撑开。
-function buildPlane() {
+function buildPlane(detail) {
   const acc = new Acc();
-  addTube(acc, PLANE_TRUNK, 8, P.planeBark, { seed: 5.3, ambient: 0.2, variation: 0.07, twist: 0.12 });
+  const sides = TUBE_SIDES[detail];
+  addTube(acc, PLANE_TRUNK, sides.trunk, P.planeBark, { seed: 5.3, ambient: 0.2, variation: 0.07, twist: 0.12 });
   for (const limb of PLANE_LIMBS) {
-    addTube(acc, limb.pts.map(([x, y, z, r]) => ({ x, y, z, r })), 6, P.planeBark, { seed: limb.seed, ambient: 0.2, variation: 0.08 });
+    addTube(acc, limb.pts.map(([x, y, z, r]) => ({ x, y, z, r })), sides.limb, P.planeBark, { seed: limb.seed, ambient: 0.2, variation: 0.08 });
   }
-  for (const l of PLANE_LOBES) addLobe(acc, { ...l, palette: P.planeLeaf, amp: 0.115, ambient: 0.22, variation: 0.11 });
+  for (const l of PLANE_LOBES) addLobe(acc, { ...l, detail, palette: P.planeLeaf, amp: 0.115, ambient: 0.22, variation: 0.11 });
   return acc.geometry();
 }
 
 // 造型松：S 弯深色干，五层横向云片，露出枝骨。
-function buildPine() {
+function buildPine(detail) {
   const acc = new Acc();
-  addTube(acc, PINE_TRUNK, 8, P.pineBark, { seed: 6.8, ambient: 0.24, variation: 0.13, twist: 0.15 });
+  const sides = TUBE_SIDES[detail];
+  addTube(acc, PINE_TRUNK, sides.trunk, P.pineBark, { seed: 6.8, ambient: 0.24, variation: 0.13, twist: 0.15 });
   for (const b of PINE_BRANCHES) {
-    addTube(acc, b.pts.map(([x, y, z, r]) => ({ x, y, z, r })), 6, P.pineBark, { seed: b.seed, ambient: 0.24, variation: 0.12 });
+    addTube(acc, b.pts.map(([x, y, z, r]) => ({ x, y, z, r })), sides.branch, P.pineBark, { seed: b.seed, ambient: 0.24, variation: 0.12 });
   }
   for (const pad of PINE_PADS) {
     const { x, y, z, w, d, t, seed } = pad;
-    addLobe(acc, { x, y, z, rx: w * 0.38, ry: t, rz: d * 0.48, palette: P.pineLeaf, seed, amp: 0.12, ambient: 0.21, variation: 0.11, gradient: 0.07, lobeVary: 0.10 });
-    addLobe(acc, { x: x - w * 0.25, y: y - t * 0.10, z: z + d * 0.14, rx: w * 0.27, ry: t * 0.80, rz: d * 0.29, palette: P.pineLeaf, seed: seed + 3.7, amp: 0.13, ambient: 0.21, variation: 0.11, gradient: 0.07, lobeVary: 0.10 });
-    addLobe(acc, { x: x + w * 0.26, y: y - t * 0.05, z: z - d * 0.13, rx: w * 0.28, ry: t * 0.84, rz: d * 0.30, palette: P.pineLeaf, seed: seed + 7.3, amp: 0.13, ambient: 0.21, variation: 0.11, gradient: 0.07, lobeVary: 0.10 });
+    addLobe(acc, { x, y, z, rx: w * 0.38, ry: t, rz: d * 0.48, detail, palette: P.pineLeaf, seed, amp: 0.12, ambient: 0.21, variation: 0.11, gradient: 0.07, lobeVary: 0.10 });
+    addLobe(acc, { x: x - w * 0.25, y: y - t * 0.10, z: z + d * 0.14, rx: w * 0.27, ry: t * 0.80, rz: d * 0.29, detail, palette: P.pineLeaf, seed: seed + 3.7, amp: 0.13, ambient: 0.21, variation: 0.11, gradient: 0.07, lobeVary: 0.10 });
+    addLobe(acc, { x: x + w * 0.26, y: y - t * 0.05, z: z - d * 0.13, rx: w * 0.28, ry: t * 0.84, rz: d * 0.30, detail, palette: P.pineLeaf, seed: seed + 7.3, amp: 0.13, ambient: 0.21, variation: 0.11, gradient: 0.07, lobeVary: 0.10 });
   }
   return acc.geometry();
 }
@@ -300,14 +319,19 @@ export function treeKind(item) {
   return item && item.species === "pine" ? "pine" : "plane";
 }
 
-export function treeGeometry(species) {
+// detail 传画质档位；未知值回落到高档，原有调用不传时仍得到原几何。
+export function treeGeometry(species, detail = "high") {
   const id = BUILDERS[species] ? species : "plane";
-  if (!GEOMETRY[id]) {
-    const g = BUILDERS[id]();
-    g.name = "plaza-tree-" + id;
-    GEOMETRY[id] = g;
+  const level = normalizeDetail(detail);
+  const key = id + ":" + level;
+  if (!GEOMETRY[key]) {
+    const g = BUILDERS[id](level);
+    g.name = "plaza-tree-" + id + (level === "high" ? "" : "-" + level);
+    g.userData.treeSpecies = id;
+    g.userData.treeDetail = level;
+    GEOMETRY[key] = g;
   }
-  return GEOMETRY[id];
+  return GEOMETRY[key];
 }
 
 // 逐棵的朝向与体量：同品种共用一份几何，也不排成一排克隆。
