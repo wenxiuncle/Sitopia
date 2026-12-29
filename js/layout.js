@@ -1609,13 +1609,13 @@ function placeTree(blocks, yard, x, z, species = "plane") {
   blocks.push({ minX: x - 0.22, maxX: x + 0.22, minZ: z - 0.22, maxZ: z + 0.22, h: 2.1 });
 }
 
-// 原矮篱槽位改放整盆花坛：正脸朝广场内侧，碰撞按新花坛的实际外沿和花高。
+// 原矮篱槽位改放整盆花坛：所有花坛相对原朝向原地旋转 180°，原来朝向广场的一面转朝广场外侧；碰撞按花坛实际外沿和花高（矩形对称，不随旋转变化）。
 const FLOWERBED_HALF = { long: 1.5375, short: 0.6575, h: 1.2329 };
 function placeHedge(blocks, yard, x, z, w, d) {
   const alongX = w >= d;
   const centerX = (PLAZA.minX + PLAZA.maxX) / 2;
   const centerZ = (PLAZA.minZ + PLAZA.maxZ) / 2;
-  const yaw = alongX ? (z < centerZ ? Math.PI : 0) : x < centerX ? -Math.PI / 2 : Math.PI / 2;
+  const yaw = alongX ? (z < centerZ ? 0 : Math.PI) : x < centerX ? Math.PI / 2 : -Math.PI / 2;
   yard.push({ kind: "hedge", x, z, yaw });
   const hx = alongX ? FLOWERBED_HALF.long : FLOWERBED_HALF.short;
   const hz = alongX ? FLOWERBED_HALF.short : FLOWERBED_HALF.long;
