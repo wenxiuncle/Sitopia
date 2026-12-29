@@ -5349,7 +5349,7 @@ async function buildScene(data, arrange) {
   const yard = yardMeshes(
     built.yard,
     lit(0xffffff, "open", { vertexColors: true }),
-    lit(0x4f7c52, "open"),
+    lit(0xffffff, "open", { vertexColors: true }),
     lit(0xffffff, "open", { vertexColors: true }),
     quality.resolved,
   );

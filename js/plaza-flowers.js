@@ -1,28 +1,20 @@
-// 广场花丛 · 典藏花坛 × 芳菲野境（生产几何）
-// 硬质：赤陶砖皮 + 暖石压顶；植被：全植被花境（与设计稿 04 同一套几何，确定性生成）。
-// 局部坐标：x 沿花坛长边，z 朝外，y 向上，地面 y=0。各实例由 meshes.js 的 yardMeshes 摆放。
+// 广场花坛 · 精简大花版（设计定稿 / 生产用几何，尚未接入运行时代码）
+// 目标：每座花坛（硬质 + 植被）总三角面 ≤ 2000，花头更大、更醒目，低多边形块面语言。
+// 局部坐标：x 沿长边，z 朝外（+z 为镜头正面），y 向上，地面 y=0，单位：米。
 import * as THREE from "../vendor/three.module.min.js";
 
+export const TRIANGLE_BUDGET = 2000;
+
 const TAU = Math.PI * 2;
-const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 const LIGHT = new THREE.Vector3(-0.34, 0.84, 0.42).normalize();
-const UP = new THREE.Vector3(0, 1, 0);
 const COL = new THREE.Color();
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const Y = V(0, 1, 0);
 
 function frac(n) { return n - Math.floor(n); }
 function hash(n) { return frac(Math.sin(n * 127.1 + 311.7) * 43758.5453); }
 function clamp01(n) { return n < 0 ? 0 : n > 1 ? 1 : n; }
 function lerp(a, b, t) { return a + (b - a) * t; }
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return function () {
-    a |= 0; a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 function diffuse(n) { return Math.max(0, n.dot(LIGHT)); }
 
 function makePalette(o) {
@@ -39,69 +31,90 @@ function tone(pal, t, mul, out) {
   else { a = pal.light; b = pal.glow; k = clamp01((t - 0.86) / 0.14); }
   return out.copy(a).lerp(b, k).multiplyScalar(mul);
 }
+function rgb(pal, t, mul = 1) {
+  tone(pal, t, mul, COL);
+  return { r: COL.r, g: COL.g, b: COL.b };
+}
 
 /* ───────────────────────── 调色板 ───────────────────────── */
 const PAL = {
   // 叶团
-  deep: makePalette({ shadow: "#1f4034", mid: "#33604b", light: "#4c8058", glow: "#7ba66c" }),
-  forest: makePalette({ shadow: "#264a3a", mid: "#3d6c4d", light: "#5a8c5b", glow: "#8ab274" }),
-  sage: makePalette({ shadow: "#3b5c4d", mid: "#5c846b", light: "#86a98a", glow: "#b7cfac" }),
-  olive: makePalette({ shadow: "#3f5630", mid: "#627e3f", light: "#8da14e", glow: "#c5ca78" }),
+  deep: makePalette({ shadow: "#285044", mid: "#3f7460", light: "#5f9a76", glow: "#92c18d" }),
+  forest: makePalette({ shadow: "#2f5a41", mid: "#4b8557", light: "#71a867", glow: "#a8d08d" }),
+  sage: makePalette({ shadow: "#4b6f5b", mid: "#73a07f", light: "#9dbf9f", glow: "#cfe1bd" }),
+  olive: makePalette({ shadow: "#52673c", mid: "#7a9a4f", light: "#a6b965", glow: "#d7dd94" }),
+  moss: makePalette({ shadow: "#3a6141", mid: "#5d8a50", light: "#86ae66", glow: "#bad68d" }),
   silver: makePalette({ shadow: "#627c6d", mid: "#8ea594", light: "#b9cbb9", glow: "#e6edda" }),
-  moss: makePalette({ shadow: "#2c4a32", mid: "#486b40", light: "#6c9050", glow: "#9fbd78" }),
-  // 花
-  coral: makePalette({ shadow: "#a33c53", mid: "#dd5f74", light: "#f58d94", glow: "#ffc7bc" }),
-  rose: makePalette({ shadow: "#a8455c", mid: "#e26d80", light: "#f79aa3", glow: "#ffd2c8" }),
-  apricot: makePalette({ shadow: "#b3592f", mid: "#e88742", light: "#f7b269", glow: "#ffd9a6" }),
-  peach: makePalette({ shadow: "#b86a5d", mid: "#eb957c", light: "#f8bba0", glow: "#ffe0cb" }),
-  cream: makePalette({ shadow: "#c29c6c", mid: "#edd0a0", light: "#fbe6c2", glow: "#fff8e2" }),
-  blush: makePalette({ shadow: "#bf7480", mid: "#ee9aa5", light: "#fac1c1", glow: "#ffe3da" }),
-  ivory: makePalette({ shadow: "#b8ae92", mid: "#e7dcc0", light: "#f8f0dc", glow: "#fffff2" }),
-  lavender: makePalette({ shadow: "#4b468f", mid: "#7a6fc2", light: "#a79be0", glow: "#d9cff8" }),
-  violet: makePalette({ shadow: "#523b80", mid: "#7d5cb0", light: "#ab8bcb", glow: "#dcc2ea" }),
-  blue: makePalette({ shadow: "#3f528f", mid: "#657fc0", light: "#93aee2", glow: "#c6d8f8" }),
-  white: makePalette({ shadow: "#aaa692", mid: "#e2ddc8", light: "#f7f3e3", glow: "#ffffff" }),
-  gold: makePalette({ shadow: "#93601c", mid: "#cf942c", light: "#efbe4c", glow: "#ffe596" }),
-  // 茎叶
   leaf: makePalette({ shadow: "#2a4c36", mid: "#446f47", light: "#638f56", glow: "#95b87d" }),
-  roseLeaf: makePalette({ shadow: "#244433", mid: "#3b6645", light: "#588652", glow: "#86ae70" }),
-  calyx: makePalette({ shadow: "#27482f", mid: "#416b3c", light: "#658d4c", glow: "#98b66c" }),
-  stem: makePalette({ shadow: "#35452a", mid: "#52653a", light: "#77864a", glow: "#a6a765" }),
-  // 观赏草
-  grassGold: makePalette({ shadow: "#5f6430", mid: "#8b8c3e", light: "#bdb35e", glow: "#efdfa0" }),
-  grassBlue: makePalette({ shadow: "#3c5d57", mid: "#5f8173", light: "#93ad8f", glow: "#cfd8b6" }),
-  plume: makePalette({ shadow: "#a67f4f", mid: "#d4ad78", light: "#efd2a2", glow: "#fff1d3" }),
+  leafBright: makePalette({ shadow: "#2f5b3c", mid: "#4f8a50", light: "#7cae62", glow: "#b8d68a" }),
+  leafLime: makePalette({ shadow: "#3f5a30", mid: "#6c893d", light: "#95af50", glow: "#cbd985" }),
+  // 花：暖色
+  coral: makePalette({ shadow: "#a33652", mid: "#df5c76", light: "#f78b9a", glow: "#ffd0c8" }),
+  rose: makePalette({ shadow: "#a53c62", mid: "#e2678b", light: "#f79cb8", glow: "#ffd6e2" }),
+  blush: makePalette({ shadow: "#b95f78", mid: "#ec8ba4", light: "#fac1c9", glow: "#ffe6df" }),
+  fuchsia: makePalette({ shadow: "#8e1f5a", mid: "#d63384", light: "#f25ca2", glow: "#ffd1e8" }),
+  apricot: makePalette({ shadow: "#b3592f", mid: "#e88742", light: "#f7b269", glow: "#ffd9a6" }),
+  tangerine: makePalette({ shadow: "#b2431f", mid: "#e96b2c", light: "#ff9a4d", glow: "#ffe0a3" }),
+  peach: makePalette({ shadow: "#bc6a5d", mid: "#ee957c", light: "#f9bba0", glow: "#ffe3cd" }),
+  sun: makePalette({ shadow: "#b26c12", mid: "#e99d18", light: "#ffc93f", glow: "#fff3a6" }),
+  honey: makePalette({ shadow: "#c78a1e", mid: "#f2b632", light: "#ffd966", glow: "#fff4b8" }),
+  cream: makePalette({ shadow: "#c29c6c", mid: "#edd0a0", light: "#fbe6c2", glow: "#fff8e2" }),
+  ivory: makePalette({ shadow: "#c2b699", mid: "#eadfc5", light: "#fbf3e0", glow: "#fffef5" }),
+  // 花：冷色
+  lavender: makePalette({ shadow: "#4b468f", mid: "#7a6fc2", light: "#a79be0", glow: "#d9cff8" }),
+  lilac: makePalette({ shadow: "#604da8", mid: "#957ddb", light: "#c2aef0", glow: "#f0e6ff" }),
+  violet: makePalette({ shadow: "#4b337f", mid: "#7452b4", light: "#a585d8", glow: "#dcc4f0" }),
+  blue: makePalette({ shadow: "#3b4d99", mid: "#5c74cf", light: "#90a9f1", glow: "#d6e3ff" }),
+  // 花心 / 金属
+  gold: makePalette({ shadow: "#8f5a13", mid: "#d29222", light: "#f3c044", glow: "#ffeaa3" }),
+  amber: makePalette({ shadow: "#8a4b12", mid: "#c9791c", light: "#f0a83a", glow: "#ffe08a" }),
+  brass: makePalette({ shadow: "#73501f", mid: "#ad7b31", light: "#d9a94e", glow: "#ffe29a" }),
+  brassLight: makePalette({ shadow: "#9a7335", mid: "#d3a654", light: "#f4d07d", glow: "#fff3bd" }),
+  brassDark: makePalette({ shadow: "#533919", mid: "#805b28", light: "#a77d3c", glow: "#cfa55a" }),
+  // 茎
+  stem: makePalette({ shadow: "#2b4728", mid: "#426632", light: "#60883f", glow: "#8eac5d" }),
   // 硬质
   stoneLight: makePalette({ shadow: "#9b9080", mid: "#c9bda8", light: "#e4d9c2", glow: "#f6eedb" }),
   stoneWarm: makePalette({ shadow: "#8d7f6c", mid: "#b9aa92", light: "#d6c8ae", glow: "#ece0c9" }),
-  stoneDark: makePalette({ shadow: "#6f6556", mid: "#998b76", light: "#b9aa90", glow: "#d3c5aa" }),
+  stoneDark: makePalette({ shadow: "#62584b", mid: "#8a7b68", light: "#ab9a83", glow: "#c9b79e" }),
   terracotta: makePalette({ shadow: "#86412f", mid: "#b45f45", light: "#d17d60", glow: "#e89e80" }),
-  terracottaWarm: makePalette({ shadow: "#8f4633", mid: "#be674c", light: "#d98768", glow: "#efa88b" }),
-  terracottaDeep: makePalette({ shadow: "#7a3a2c", mid: "#a9563f", light: "#c87358", glow: "#e09275" }),
-  mortar: makePalette({ shadow: "#5d4439", mid: "#7f6151", light: "#9d7c68", glow: "#b9977f" }),
+  terracottaWarm: makePalette({ shadow: "#934632", mid: "#c2664b", light: "#dd8667", glow: "#f0aa8b" }),
+  terracottaDeep: makePalette({ shadow: "#753628", mid: "#a2503b", light: "#c46d54", glow: "#dc8e73" }),
   soil: makePalette({ shadow: "#1d1714", mid: "#342920", light: "#4d3b2c", glow: "#6a523d" }),
-  iron: makePalette({ shadow: "#1b2e28", mid: "#2c473c", light: "#3d5d4f", glow: "#5a7c6c" }),
-  ironDark: makePalette({ shadow: "#15241f", mid: "#233a31", light: "#314e42", glow: "#48685a" }),
-  brass: makePalette({ shadow: "#7c5a2e", mid: "#b1864c", light: "#d3aa6a", glow: "#f0d497" }),
-  brassBright: makePalette({ shadow: "#9a753c", mid: "#cfa35c", light: "#ecc680", glow: "#ffeab0" }),
-  brassDark: makePalette({ shadow: "#5f4424", mid: "#8c6839", light: "#ac8855", glow: "#caa873" }),
-  woodDark: makePalette({ shadow: "#3a2a20", mid: "#5a4130", light: "#7c5a40", glow: "#a07a57" }),
 };
 
 /* ───────────────────────── 三角面收集器 ───────────────────────── */
-class Acc {
-  constructor() { this.pos = []; this.col = []; this._a = V(); this._b = V(); this._c = V(); this._n = V(); this._q = V(); this._d = V(); }
-  addFace(inside, a, b, c, colorFn) {
-    const A = this._a.copy(a), B = this._b.copy(b), C = this._c.copy(c);
-    const N = this._n.crossVectors(this._q.subVectors(B, A), this._d.subVectors(C, A));
-    if (N.lengthSq() < 1e-14) return;
-    const ctr = new THREE.Vector3().addVectors(A, B).add(C).multiplyScalar(1 / 3);
-    if (N.dot(this._d.subVectors(ctr, inside)) < 0) { const tmp = B.clone(); B.copy(C); C.copy(tmp); N.negate(); }
-    if (N.lengthSq() < 1e-14) return;
-    N.normalize();
-    const col = colorFn(N, ctr);
-    this.pos.push(A.x, A.y, A.z, B.x, B.y, B.z, C.x, C.y, C.z);
-    this.col.push(col.r, col.g, col.b, col.r, col.g, col.b, col.r, col.g, col.b);
+class Builder {
+  constructor() { this.pos = []; this.col = []; this.cat = "other"; this.counts = {}; }
+  begin(cat) { this.cat = cat; }
+  _count() { this.counts[this.cat] = (this.counts[this.cat] || 0) + 1; }
+  _push(a, b, c, ca, cb, cc) {
+    this.pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+    this.col.push(ca.r, ca.g, ca.b, cb.r, cb.g, cb.b, cc.r, cc.g, cc.b);
+    this._count();
+  }
+  tri(a, b, c, color, hint, doubleSided = false) {
+    const ab = new THREE.Vector3().subVectors(b, a);
+    const ac = new THREE.Vector3().subVectors(c, a);
+    const n = new THREE.Vector3().crossVectors(ab, ac);
+    if (n.lengthSq() < 1e-14) return;
+    let cb = null, cc = null;
+    if (Array.isArray(color)) cb = color[1], cc = color[2];
+    if (hint && n.dot(hint) < 0) {
+      const t = b; b = c; c = t;
+      if (cb) { const q = cb; cb = cc; cc = q; }
+      n.negate();
+    }
+    n.normalize();
+    let ca = color, cB = cb || color, cC = cc || color;
+    if (typeof color === "function") { ca = color(n); cB = cC = ca; }
+    else if (Array.isArray(color)) { ca = color[0]; cB = cb; cC = cc; }
+    this._push(a, b, c, ca, cB, cC);
+    if (doubleSided) this._push(a, c, b, ca, cC, cB);
+  }
+  quad(a, b, c, d, color, hint) {
+    this.tri(a, b, c, color, hint);
+    this.tri(a, c, d, color, hint);
   }
   geometry() {
     const g = new THREE.BufferGeometry();
@@ -114,691 +127,495 @@ class Acc {
   }
 }
 
-/* ───────────────────────── 低面几何原语 ───────────────────────── */
-const ICO_SRC = { 0: new THREE.IcosahedronGeometry(1, 0), 1: new THREE.IcosahedronGeometry(1, 1) };
-const ICO_POS = { 0: ICO_SRC[0].getAttribute("position"), 1: ICO_SRC[1].getAttribute("position") };
-
-// 不规则叶团（与广场树同一套扰动/明暗写法）
-function addLobe(acc, o) {
-  const { x, y, z, rx, ry, rz, palette } = o;
-  const amp = o.amp == null ? 0.14 : o.amp;
-  const ambient = o.ambient == null ? 0.30 : o.ambient;
-  const variation = o.variation == null ? 0.10 : o.variation;
-  const gradient = o.gradient == null ? 0.06 : o.gradient;
-  const seed = o.seed == null ? 1 : o.seed;
-  const detail = o.detail == null ? 1 : o.detail;
-  const pos = ICO_POS[detail];
-  const rot = new THREE.Euler(o.rotX || 0, o.rotY == null ? seed * 0.77 : o.rotY, o.rotZ || 0, "YXZ");
-  const quat = new THREE.Quaternion().setFromEuler(rot);
-  const inside = V(x, y, z);
-  const lobeShift = 1 + (hash(seed * 3.37 + 1.1) - 0.5) * (o.lobeVary == null ? 0.06 : o.lobeVary);
-  const triCount = pos.count / 3;
-  const a = V(), b = V(), c = V();
-  const deform = (v) => {
-    const len = Math.hypot(v.x, v.y, v.z) || 1;
-    const nx = v.x / len, ny = v.y / len, nz = v.z / len;
-    const w1 = Math.sin(nx * 4.7 + seed * 0.93) * Math.sin(ny * 5.1 + seed * 0.41) * Math.sin(nz * 4.3 + seed * 0.67);
-    const w2 = Math.sin(ny * 2.4 + seed * 1.21) * 0.35;
-    const k = 1 + amp * (w1 + w2);
-    v.set(nx * k * rx, ny * k * ry, nz * k * rz).applyQuaternion(quat);
-    v.x += x; v.y += y; v.z += z;
-  };
-  for (let f = 0; f < triCount; f++) {
-    deform(a.fromBufferAttribute(pos, f * 3));
-    deform(b.fromBufferAttribute(pos, f * 3 + 1));
-    deform(c.fromBufferAttribute(pos, f * 3 + 2));
-    const faceSeed = seed * 131.7 + f * 5.13;
-    const faceVar = 1 + (hash(faceSeed) - 0.5) * variation;
-    acc.addFace(inside, a, b, c, (n, fc) => {
-      const t = ambient + (1 - ambient) * Math.pow(diffuse(n), 0.86);
-      tone(palette, t, lobeShift * faceVar, COL);
-      if (gradient) COL.multiplyScalar(1 + ((fc.y - y) / ry) * gradient);
-      return COL;
-    });
-  }
+/* ───────────────────────── 硬质：精简花坛 ───────────────────────── */
+function ring(y, w, d, c) {
+  const hw = w / 2, hd = d / 2, cc = Math.min(c, hw * 0.9, hd * 0.9);
+  return [[hw - cc, -hd], [hw, -hd + cc], [hw, hd - cc], [hw - cc, hd], [-hw + cc, hd], [-hw, hd - cc], [-hw, -hd + cc], [-hw + cc, -hd]]
+    .map(([x, z]) => V(x, y, z));
 }
-
-// 任意仿射变换下的规则 ico 球（花瓣、花心、叶片、黄铜珠通用）
-function addIco(acc, o) {
-  const { M, palette } = o;
-  const detail = o.detail == null ? 0 : o.detail;
-  const ambient = o.ambient == null ? 0.38 : o.ambient;
-  const variation = o.variation == null ? 0.08 : o.variation;
-  const seed = o.seed == null ? 1 : o.seed;
-  const mul = o.mul == null ? 1 : o.mul;
-  const pos = ICO_POS[detail];
-  const inside = new THREE.Vector3().setFromMatrixPosition(M);
-  const triCount = pos.count / 3;
-  const raw = [V(), V(), V()];
-  const src = new THREE.Vector3();
-  for (let f = 0; f < triCount; f++) {
-    for (let k = 0; k < 3; k++) raw[k].fromBufferAttribute(pos, f * 3 + k).applyMatrix4(M);
-    const faceVar = 1 + (hash(seed * 117.3 + f * 4.71) - 0.5) * variation;
-    acc.addFace(inside, raw[0], raw[1], raw[2], (n) => {
-      const t = ambient + (1 - ambient) * Math.pow(diffuse(n), o.pow || 0.86);
-      tone(palette, t, faceVar * mul, COL);
-      if (o.gradient) {
-        const gy = ((0.33 * (raw[0].y + raw[1].y + raw[2].y)) - inside.y) / (o.gradR || 1);
-        COL.multiplyScalar(1 + clamp01(gy + 0.5) * o.gradient);
-      }
-      return COL;
-    });
-  }
+function flat(pal, ambient, mul = 1, power = 0.9, variation = 0.035, seed = 1) {
+  const fac = 1 + (hash(seed * 7.3) - 0.5) * variation;
+  return (n) => rgb(pal, ambient + (1 - ambient) * Math.pow(diffuse(n), power), mul * fac);
 }
-
-// 椭球快捷方式：pos / quat / 半径
-function ellipsoidM(pos, quat, sx, sy, sz) {
-  return new THREE.Matrix4().compose(pos, quat, V(sx, sy, sz));
-}
-function quatEuler(rx, ry, rz) { return new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, "YXZ")); }
-function addBall(acc, x, y, z, rx, ry, rz, palette, opts = {}) {
-  const q = opts.quat || quatEuler(opts.rotX || 0, opts.rotY || 0, opts.rotZ || 0);
-  addIco(acc, { M: ellipsoidM(V(x, y, z), q, rx, ry, rz), palette, ...opts });
-}
-
-// 带外凸渐变的方块体（暗线/土面/简单硬质小件）
-function addBox(acc, o) {
-  const cx = o.x || 0, cy = o.y, cz = o.z || 0, sx = o.sx, sy = o.sy, sz = o.sz;
-  const hx = sx / 2, hy = sy / 2, hz = sz / 2;
-  const p = [
-    V(cx - hx, cy - hy, cz - hz), V(cx + hx, cy - hy, cz - hz), V(cx + hx, cy - hy, cz + hz), V(cx - hx, cy - hy, cz + hz),
-    V(cx - hx, cy + hy, cz - hz), V(cx + hx, cy + hy, cz - hz), V(cx + hx, cy + hy, cz + hz), V(cx - hx, cy + hy, cz + hz),
-  ];
-  const faces = [[4, 5, 6, 7], [0, 3, 2, 1], [0, 1, 5, 4], [2, 3, 7, 6], [1, 2, 6, 5], [3, 0, 4, 7]];
-  const inside = V(cx, cy, cz);
-  const ambient = o.ambient == null ? 0.52 : o.ambient;
-  const variation = o.variation == null ? 0.05 : o.variation;
-  const seed = o.seed || 1;
-  faces.forEach((f, fi) => {
-    const col = (n) => tone(o.palette, ambient + (1 - ambient) * Math.pow(diffuse(n), o.pow || 0.9), (1 + (hash(seed * 7.1 + fi * 3.3) - 0.5) * variation) * (o.mul || 1), COL);
-    acc.addFace(inside, p[f[0]], p[f[1]], p[f[2]], col);
-    acc.addFace(inside, p[f[0]], p[f[2]], p[f[3]], col);
-  });
-}
-
-// 倒角八边截面的石作棱柱：上下两个八边形环 + 侧面 + 顶盖（可做台座、压顶、书石线脚）
-function addChamferPrism(acc, o) {
-  const { x = 0, z = 0, y0, y1, w0, d0, c0, w1 = w0, d1 = d0, c1 = c0, palette } = o;
-  const ambient = o.ambient == null ? 0.56 : o.ambient;
+function loftBand(b, lo, hi, pal, o = {}) {
+  const ambient = o.ambient == null ? 0.5 : o.ambient;
   const variation = o.variation == null ? 0.035 : o.variation;
-  const seed = o.seed || 1;
-  const mul = o.mul || 1;
-  const ringAt = (w, d, c, y) => {
-    const hw = w / 2, hd = d / 2, cc = Math.min(c, hw * 0.9, hd * 0.9);
-    return [[hw - cc, -hd], [hw, -hd + cc], [hw, hd - cc], [hw - cc, hd], [-hw + cc, hd], [-hw, hd - cc], [-hw, -hd + cc], [-hw + cc, -hd]].map(([px, pz]) => V(x + px, y, z + pz));
-  };
-  const r0 = ringAt(w0, d0, c0, y0), r1 = ringAt(w1, d1, c1, y1);
-  const mid = V(x, (y0 + y1) / 2, z);
-  const capInside = V(x, y1 - Math.max(0.06, (y1 - y0) * 0.6), z);
-  const faceCol = (fi, isTop) => (n) => {
-    const varFac = 1 + (hash(seed * 10.3 + fi * 3.71) - 0.5) * variation;
-    const base = ambient + (1 - ambient) * Math.pow(Math.max(0, diffuse(n)), o.pow || 0.9);
-    return tone(palette, isTop ? Math.max(base, o.topAmbient == null ? 0.8 : o.topAmbient) : base, varFac * mul, COL);
-  };
+  const power = o.pow == null ? 0.9 : o.pow;
+  const mul = o.mul || 1, seed = o.seed || 1;
+  const inward = !!o.inward;
   for (let i = 0; i < 8; i++) {
     const j = (i + 1) % 8;
-    const colFn = faceCol(i, false);
-    acc.addFace(mid, r0[i], r0[j], r1[j], colFn);
-    acc.addFace(mid, r0[i], r1[j], r1[i], colFn);
-  }
-  if (o.top !== false) {
-    const tc = faceCol(100, true);
-    for (let i = 1; i < 7; i++) acc.addFace(capInside, r1[0], r1[i], r1[i + 1], tc);
-  }
-  if (o.bottom) {
-    const bc = faceCol(200, false);
-    const inside = V(x, y0 + 0.05, z);
-    for (let i = 1; i < 7; i++) acc.addFace(inside, r0[0], r0[i], r0[i + 1], bc);
+    const mx = (lo[i].x + lo[j].x + hi[i].x + hi[j].x) / 4;
+    const mz = (lo[i].z + lo[j].z + hi[i].z + hi[j].z) / 4;
+    const hint = V(inward ? -mx : mx, 0, inward ? -mz : mz);
+    const fac = 1 + (hash(seed * 10.3 + i * 3.71) - 0.5) * variation;
+    b.quad(lo[i], lo[j], hi[j], hi[i], (n) => rgb(pal, ambient + (1 - ambient) * Math.pow(diffuse(n), power), mul * fac), hint);
   }
 }
-
-// 变截面方杆（斜腿 / 箍条）：截面始终水平
-function addBar(acc, p0, p1, w0, d0, w1, d1, palette, opts = {}) {
-  const corners = (p, w, d) => [V(p.x - w / 2, p.y, p.z - d / 2), V(p.x + w / 2, p.y, p.z - d / 2), V(p.x + w / 2, p.y, p.z + d / 2), V(p.x - w / 2, p.y, p.z + d / 2)];
-  const a = corners(p0, w0, d0), b = corners(p1, w1, d1);
-  const inside = V((p0.x + p1.x) / 2, (p0.y + p1.y) / 2, (p0.z + p1.z) / 2);
-  const ambient = opts.ambient == null ? 0.52 : opts.ambient;
-  const variation = opts.variation == null ? 0.06 : opts.variation;
-  const seed = opts.seed || 1, mul = opts.mul || 1;
-  for (let i = 0; i < 4; i++) {
-    const j = (i + 1) % 4;
-    const colFn = ((idx) => (n) => tone(palette, ambient + (1 - ambient) * Math.pow(diffuse(n), 0.9), mul * (1 + (hash(seed * 13.1 + idx * 2.9) - 0.5) * variation), COL))(i);
-    acc.addFace(inside, a[i], a[j], b[j], colFn);
-    acc.addFace(inside, a[i], b[j], b[i], colFn);
-  }
-  // 顶盖
-  const capCol = (n) => tone(palette, Math.max(0.8, ambient + (1 - ambient) * diffuse(n)), mul, COL);
-  acc.addFace(V(p1.x, p1.y - 0.05, p1.z), b[0], b[1], b[2], capCol);
-  acc.addFace(V(p1.x, p1.y - 0.05, p1.z), b[0], b[2], b[3], capCol);
-}
-
-// 多段折线圆管（藤茎、细茎、草叶）
-function addTube(acc, pts, sides, palette, opts = {}) {
-  const n = pts.length;
-  const centers = pts.map((p) => V(p.x, p.y, p.z));
-  const tangents = [];
-  for (let i = 0; i < n; i++) tangents.push(new THREE.Vector3().subVectors(centers[Math.min(n - 1, i + 1)], centers[Math.max(0, i - 1)]).normalize());
-  const ref0 = opts.ref || (tangents.some((t) => Math.abs(t.z) > 0.78) ? V(1, 0, 0) : V(0, 0, 1));
-  const rings = [];
-  for (let i = 0; i < n; i++) {
-    const t = tangents[i];
-    const b = new THREE.Vector3().crossVectors(t, ref0).normalize();
-    const nn = new THREE.Vector3().crossVectors(b, t).normalize();
-    const ring = [];
-    for (let j = 0; j < sides; j++) {
-      const ang = (j / sides) * TAU + (opts.twist || 0) * i;
-      ring.push(centers[i].clone().addScaledVector(b, Math.cos(ang) * pts[i].r).addScaledVector(nn, Math.sin(ang) * pts[i].r));
-    }
-    rings.push(ring);
-  }
-  const ambient = opts.ambient == null ? 0.36 : opts.ambient;
-  const variation = opts.variation == null ? 0.10 : opts.variation;
-  const seed = opts.seed || 3.17;
-  for (let i = 0; i < n - 1; i++) {
-    const inside = new THREE.Vector3().addVectors(centers[i], centers[i + 1]).multiplyScalar(0.5);
-    const t0 = i / (n - 1), t1 = (i + 1) / (n - 1);
-    for (let j = 0; j < sides; j++) {
-      const j2 = (j + 1) % sides;
-      const a = rings[i][j], b = rings[i][j2], c = rings[i + 1][j2], d = rings[i + 1][j];
-      const phaseA = (opts.lengthTone ? lerp(t0, t1, 0.33) : 0.5);
-      const phaseB = (opts.lengthTone ? lerp(t0, t1, 0.66) : 0.5);
-      const colA = ((idx, phase) => (nrm) => {
-        const varF = 1 + (hash(seed + idx * 9.7 + j * 3.3) - 0.5) * variation;
-        let t = ambient + (1 - ambient) * Math.pow(diffuse(nrm), 0.86);
-        if (opts.lengthTone) t = lerp(t, opts.lengthTone[0] + (opts.lengthTone[1] - opts.lengthTone[0]) * phase, opts.lengthTone[2] || 0.65);
-        return tone(palette, t, varF * (opts.mul || 1), COL);
-      })(i * 2, phaseA);
-      const colB = ((idx, phase) => (nrm) => {
-        const varF = 1 + (hash(seed + idx * 9.7 + j * 4.1 + 1.3) - 0.5) * variation;
-        let t = ambient + (1 - ambient) * Math.pow(diffuse(nrm), 0.86);
-        if (opts.lengthTone) t = lerp(t, opts.lengthTone[0] + (opts.lengthTone[1] - opts.lengthTone[0]) * phase, opts.lengthTone[2] || 0.65);
-        return tone(palette, t, varF * (opts.mul || 1), COL);
-      })(i * 2 + 1, phaseB);
-      acc.addFace(inside, a, b, d, colA);
-      acc.addFace(inside, b, c, d, colB);
-    }
+function fanTop(b, pts, center, colorAt) {
+  const hint = V(0, 1, 0);
+  for (let i = 0; i < pts.length; i++) {
+    const j = (i + 1) % pts.length;
+    b.tri(center, pts[i], pts[j], colorAt(i), hint);
   }
 }
-
-/* ───────────────────────── 花 · 叶 · 穗 · 草 ───────────────────────── */
-const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m1 = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _v = new THREE.Vector3();
-
-// 重瓣花（玫瑰 / 洋牡丹 / 花毛茛）：外瓣 + 内瓣 + 花心 + 花萼
-function addBlossom(acc, o) {
-  const { x, y, z, R, palette } = o;
-  const seed = o.seed == null ? 1 : o.seed;
-  const center = V(x, y, z);
-  if (o.normal) _q.setFromUnitVectors(UP, _v.copy(o.normal).normalize());
-  else _q.copy(o.q || quatEuler(o.rotX || 0, o.rotY == null ? seed * 1.9 : o.rotY, o.rotZ || 0));
-  const Q = _q.clone();
-  const outerN = o.outer || (seed % 2 < 1 ? 5 : 6);
-  const midN = o.mid || (outerN === 6 ? 5 : 4);
-  const ambient = o.ambient == null ? 0.34 : o.ambient;
-  const tiltLift = o.lift == null ? 1 : o.lift;
-  // 花萼
-  if (o.calyx !== false) {
-    _q2.copy(Q);
-    const cpos = V(0, -R * 0.14, 0).applyQuaternion(Q).add(center);
-    addIco(acc, { M: ellipsoidM(cpos, _q2, R * 0.46, R * 0.34, R * 0.46), palette: PAL.calyx, ambient: 0.28, variation: 0.08, seed: seed + 2.2, mul: 0.92 });
-  }
-  const layer = (count, dist, rx, ry, rz, tilt, pal, phase, mul, lift) => {
-    for (let i = 0; i < count; i++) {
-      const a = phase + (i / count) * TAU + (hash(seed * 2.1 + i * 1.7 + count) - 0.5) * 0.20;
-      const local = V(Math.cos(a) * dist, lift, Math.sin(a) * dist).applyQuaternion(Q).add(center);
-      // M = T(worldPos) · R(Q) · R_y(-a) · R_z(tilt) · S(rx, ry, rz)
-      const M = new THREE.Matrix4().makeTranslation(local.x, local.y, local.z)
-        .multiply(new THREE.Matrix4().makeRotationFromQuaternion(Q))
-        .multiply(new THREE.Matrix4().makeRotationY(-a))
-        .multiply(new THREE.Matrix4().makeRotationZ(tilt + (hash(seed + i * 5.3) - 0.5) * 0.10))
-        .multiply(new THREE.Matrix4().makeScale(rx, ry, rz));
-      addIco(acc, { M, palette: pal, ambient, variation: 0.085, seed: seed * 3.3 + i * 7.1 + count, mul: mul * (0.96 + 0.08 * hash(seed + i * 11.3)), gradient: 0.04, gradR: R * 0.6 });
-    }
-  };
-  // 外瓣：几乎平展，微微上翘
-  layer(outerN, R * 0.62, R * 0.58, R * 0.24, R * 0.46, 0.30 * tiltLift, o.outerPal || palette, seed * 0.6, 0.94, R * 0.05);
-  // 内瓣：更直立、颜色更亮，形成杯状花心
-  layer(midN, R * 0.32, R * 0.43, R * 0.25, R * 0.38, 0.80 * tiltLift, o.midPal || palette, seed * 0.6 + 0.6, 1.04, R * 0.16);
-  // 花心
-  const corePos = V(0, R * 0.19, 0).applyQuaternion(Q).add(center);
-  addIco(acc, { M: ellipsoidM(corePos, Q, R * 0.27, R * 0.22, R * 0.27), palette: o.centerPal || palette, ambient: ambient + 0.06, variation: 0.08, seed: seed + 8.1, mul: 1.09 });
-}
-
-// 雏菊 / 白瓣黄心
-function addDaisy(acc, o) {
-  const { x, y, z, R, palette } = o;
-  const seed = o.seed == null ? 1 : o.seed;
-  const center = V(x, y, z);
-  if (o.normal) _q.setFromUnitVectors(UP, _v.copy(o.normal).normalize());
-  else _q.copy(o.q || quatEuler(o.tiltX || 0, o.rotY == null ? seed * 2.3 : o.rotY, o.tiltZ || 0));
-  const Q = _q.clone();
-  const n = o.petals || 10;
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * TAU + seed * 0.37;
-    const local = V(Math.cos(a) * R * 0.63, R * 0.06, Math.sin(a) * R * 0.63).applyQuaternion(Q).add(center);
-    const M = new THREE.Matrix4().makeTranslation(local.x, local.y, local.z).multiply(new THREE.Matrix4().makeRotationFromQuaternion(Q))
-      .multiply(new THREE.Matrix4().makeRotationY(-a)).multiply(new THREE.Matrix4().makeRotationZ(0.10 + seed * 0.02))
-      .multiply(new THREE.Matrix4().makeScale(R * 0.60, R * 0.085, R * 0.20));
-    addIco(acc, { M, palette, ambient: 0.40, variation: 0.05, seed: seed + i * 3.17, mul: 0.98 + 0.04 * hash(seed + i) });
-  }
-  const core = V(0, R * 0.07, 0).applyQuaternion(Q).add(center);
-  addIco(acc, { M: ellipsoidM(core, Q, R * 0.34, R * 0.20, R * 0.34), palette: o.centerPal || PAL.gold, ambient: 0.42, variation: 0.07, seed: seed + 5.5 });
-}
-
-// 穗状花（薰衣草 / 鼠尾草 / 香槟色穗花）：细茎 + 串珠花穗
-function addSpike(acc, o) {
-  const { x, y, z, h, palette } = o;
-  const seed = o.seed == null ? 1 : o.seed;
-  const leanX = o.leanX || 0, leanZ = o.leanZ || 0;
-  const r = o.r || 0.03;
-  const beads = o.beads || 7;
-  const stemH = h;
-  const top = V(x + leanX, y + stemH, z + leanZ);
-  const pts = [];
-  const sn = 5;
-  for (let i = 0; i <= sn; i++) {
-    const t = i / sn;
-    pts.push({ x: x + leanX * t * t, y: y + stemH * t, z: z + leanZ * t * t, r: lerp(o.stemR || 0.008, 0.0045, t) });
-  }
-  addTube(acc, pts, 4, PAL.leaf, { ambient: 0.3, seed: seed + 1.1, variation: 0.08, lengthTone: [0.42, 0.72, 0.55], mul: 0.95 });
-  const tStart = o.tStart == null ? 0.52 : o.tStart;
-  for (let k = 0; k < beads; k++) {
-    const u = (k + 0.5) / beads; // 0..1 along flowered part
-    const t = lerp(tStart, 1.0, u);
-    const bx = x + leanX * t * t + (o.spread || 0) * (hash(seed + k * 3.3) - 0.5) * 2 * u;
-    const bz = z + leanZ * t * t + (o.spread || 0) * (hash(seed + k * 5.1 + 2) - 0.5) * 2 * u;
-    const by = y + stemH * t;
-    const profile = o.profile || 0.78 + 0.24 * Math.sin(Math.PI * u) - 0.22 * u;
-    const rr = r * profile * (0.86 + 0.24 * hash(seed + k * 1.7));
-    addBall(acc, bx, by, bz, rr * 0.95, rr * 1.28, rr * 0.95, palette, { detail: o.detail == null ? 0 : o.detail, ambient: 0.36, variation: 0.12, seed: seed + k * 2.71, rotY: seed + k, mul: 0.95 + 0.1 * u });
-  }
-}
-
-// 一朵玫瑰的叶片轮：3–4 片小叶，贴在指定朝向
-function addLeafCluster(acc, o) {
-  const { x, y, z, palette } = o;
-  const seed = o.seed == null ? 1 : o.seed;
-  const size = o.size || 1;
-  const normal = (o.normal ? _v.copy(o.normal) : _v.copy(UP)).normalize();
-  _q.setFromUnitVectors(V(0, 0, 1), normal);
-  const count = o.count || 3;
-  const phase = o.phase == null ? seed * 0.9 : o.phase;
-  for (let i = 0; i < count; i++) {
-    const a = phase + (i - (count - 1) / 2) * (o.fan || 0.82);
-    // 小叶：长轴沿径向，薄轴沿 normal
-    const len = (0.085 + 0.03 * hash(seed + i * 2.9)) * size;
-    const wid = len * (0.42 + 0.1 * hash(seed + i * 4.3));
-    const local = V(Math.sin(a) * len * 0.86, Math.cos(a) * len * 0.86, 0.012);
-    local.applyQuaternion(_q);
-    const M = new THREE.Matrix4().makeTranslation(x + local.x, y + local.y, z + local.z)
-      .multiply(new THREE.Matrix4().makeRotationFromQuaternion(_q))
-      .multiply(new THREE.Matrix4().makeRotationZ(-a))
-      .multiply(new THREE.Matrix4().makeScale(len * 0.62, wid, 0.022 * size));
-    addIco(acc, { M, palette, ambient: 0.34, variation: 0.13, seed: seed * 2.3 + i * 6.1, mul: 0.92 + 0.16 * hash(seed + i * 3.9), gradient: 0.10, gradR: len });
-  }
-}
-
-// 观赏草丛：弧形细叶 + 绒穗
-function addGrassTuft(acc, o) {
-  const { x, y, z, h, palette } = o;
-  const seed = o.seed == null ? 1 : o.seed;
-  const rng = mulberry32(Math.floor(seed * 7919) + 17);
-  const blades = o.blades || 9;
-  const bend = o.bend == null ? 0.22 : o.bend;
-  const az0 = o.az0 == null ? rng() * TAU : o.az0;
-  const plumeEvery = o.plumeEvery || 3;
-  const tips = [];
-  for (let b = 0; b < blades; b++) {
-    const az = az0 + (b / blades) * TAU + (rng() - 0.5) * 0.6;
-    const len = h * (0.70 + 0.42 * rng());
-    const bendAmt = bend * (0.62 + 0.75 * rng());
-    const inward = o.splay == null ? 0.045 : o.splay;
-    const ox = x + Math.cos(az) * inward * rng(), oz = z + Math.sin(az) * inward * rng();
-    const pts = [];
-    const steps = 5;
-    const rRand = 0.8 + 0.45 * rng();
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const yy = y + len * Math.sin(t * Math.PI * 0.58) / Math.sin(Math.PI * 0.58);
-      const hd = bendAmt * Math.pow(t, 2.0);
-      const r = lerp((o.r || 0.0125) * rRand, 0.0022, Math.pow(t, 0.8));
-      pts.push({ x: ox + Math.cos(az) * hd, y: yy, z: oz + Math.sin(az) * hd, r });
-    }
-    addTube(acc, pts, 3, palette, { ambient: 0.26, variation: 0.10, seed: seed + b * 4.1, lengthTone: [0.30, 0.94, 0.78], mul: 0.94 + 0.12 * rng() });
-    if (b % plumeEvery === 0 || (o.plumes === "all")) {
-      const tip = pts[steps], prev = pts[steps - 1];
-      const dir = V(tip.x - prev.x, tip.y - prev.y, tip.z - prev.z).normalize();
-      const pq = new THREE.Quaternion().setFromUnitVectors(UP, dir);
-      const pr = (o.plumeR || 0.02) * (0.8 + 0.5 * rng());
-      const pc = V(tip.x + dir.x * pr * 2.1, tip.y + dir.y * pr * 2.1, tip.z + dir.z * pr * 2.1);
-      addIco(acc, { M: ellipsoidM(pc, pq, pr, pr * 4.0, pr), palette: o.plumePalette || PAL.plume, ambient: 0.42, variation: 0.09, seed: seed + b * 9.1 + 4, gradient: 0.12, gradR: pr * 4 });
-      tips.push([pc.x, pc.y, pc.z]);
-    }
-  }
-}
-
-/* ───────────────────────── 硬质小件 ───────────────────────── */
-// 黄铜圆形花徽（朝 +z 或 -z）
-function addMedallion(acc, o) {
-  const { x, y, z, r } = o;
-  const dir = o.dir || 1;
-  const seg = 18, depth = 0.024;
-  const zBack = z, zFront = z + dir * depth;
-  const zRimFront = z + dir * (depth - 0.006);
-  const rIn = r * 0.87;
-  const ring = (rad, zz) => Array.from({ length: seg }, (_, i) => { const a = (i / seg) * TAU; return V(x + Math.cos(a) * rad, y + Math.sin(a) * rad, zz); });
-  const back = ring(r, zBack), rim = ring(r, zRimFront), front = ring(rIn, zFront), inner = ring(rIn, zFront - dir * 0.004);
-  const inside = V(x, y, z + dir * depth * 0.35);
-  const pal = o.palette || PAL.brass;
-  const colSide = (n) => tone(pal, 0.38 + 0.32 * Math.pow(diffuse(n), 0.8), 0.92, COL);
-  const colRim = (n) => tone(pal, 0.55 + 0.4 * Math.pow(Math.abs(n.z), 0.7), 1.04, COL);
-  for (let i = 0; i < seg; i++) {
-    const j = (i + 1) % seg;
-    acc.addFace(inside, back[i], back[j], rim[j], colSide);
-    acc.addFace(inside, back[i], rim[j], rim[i], colSide);
-    acc.addFace(inside, rim[i], rim[j], front[j], colRim);
-    acc.addFace(inside, rim[i], front[j], front[i], colRim);
-    // 内凹一点点的面底色（略暗，让浮起的花更亮）
-    acc.addFace(V(x, y, zRimFront), front[i], front[j], V(x, y, zFront - dir * 0.02), (n) => tone(pal, 0.58 + 0.2 * Math.abs(n.z), 0.84, COL));
-  }
-  // 浮雕：六瓣小花 + 花心
-  const faceZ = zFront - dir * 0.012;
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * TAU + 0.3;
-    const px = x + Math.cos(a) * r * 0.36, py = y + Math.sin(a) * r * 0.36;
-    const M = new THREE.Matrix4().makeTranslation(px, py, faceZ + dir * 0.006)
-      .multiply(new THREE.Matrix4().makeRotationZ(a)).multiply(new THREE.Matrix4().makeScale(r * 0.33, r * 0.17, 0.010));
-    addIco(acc, { M, palette: PAL.brassBright, ambient: 0.62, variation: 0.06, seed: 31 + i * 3.7, pow: 0.8, mul: 1.02 });
-  }
-  addBall(acc, x, y, faceZ + dir * 0.007, r * 0.17, r * 0.17, 0.012, PAL.brassBright, { detail: 1, ambient: 0.62, variation: 0.05, seed: 77.3, pow: 0.8 });
-}
-/* ═══════════════════════ 方案一 · 芳菲野境（全植被花丛） ═══════════════════════ */
-// 方案一「芳菲野境」的全部植被；单独成函数，便于整体移植进方案二的花坛里
-function addMeadowPlanting(acc) {
-  // 全植被花境：不设任何硬质或裸土底座，叶团直接席地而起、相互叠压
-
-  // 2) 细密的叶团地貌：六排小体量叶团，由后向前逐排压低、由绿转银
-  const rngM = mulberry32(77123);
-  // 机位在广场南侧（z 小的一侧看过来）：z 大为远侧、z 小为近侧。
-  // 所以远侧（z 正）做高、近侧（z 负）压低，形成前低后高的花境层次。
-  const rows = [
-    { z: 0.36, n: 6, x0: -0.98, x1: 0.98, ry: [0.150, 0.190], rx: [0.150, 0.190], rz: [0.13, 0.16], pal: ["deep", "forest", "moss", "olive", "sage"] },
-    { z: 0.24, n: 8, x0: -1.22, x1: 1.22, ry: [0.130, 0.170], rx: [0.150, 0.200], rz: [0.14, 0.17], pal: ["forest", "moss", "sage", "deep", "olive"] },
-    { z: 0.11, n: 9, x0: -1.36, x1: 1.36, ry: [0.108, 0.148], rx: [0.155, 0.205], rz: [0.145, 0.17], pal: ["sage", "olive", "deep", "moss", "forest", "silver"] },
-    { z: -0.03, n: 9, x0: -1.36, x1: 1.36, ry: [0.088, 0.122], rx: [0.150, 0.200], rz: [0.135, 0.16], pal: ["olive", "sage", "silver", "moss", "forest"] },
-    { z: -0.17, n: 8, x0: -1.24, x1: 1.24, ry: [0.070, 0.098], rx: [0.145, 0.190], rz: [0.125, 0.15], pal: ["silver", "sage", "olive", "moss"] },
-    { z: -0.30, n: 7, x0: -1.10, x1: 1.10, ry: [0.048, 0.070], rx: [0.135, 0.180], rz: [0.105, 0.13], pal: ["silver", "sage", "silver", "olive"] },
+function addPlanter(b) {
+  b.begin("硬质·石基座");
+  const baseRings = [
+    ring(0.000, 3.00, 1.24, 0.10),
+    ring(0.055, 3.075, 1.315, 0.12),
+    ring(0.095, 3.015, 1.255, 0.105),
   ];
-  const cush = [];
-  for (const row of rows) {
-    for (let i = 0; i < row.n; i++) {
-      const t = row.n === 1 ? 0.5 : i / (row.n - 1);
-      const x = lerp(row.x0, row.x1, t) + (rngM() - 0.5) * 0.07;
-      const z = row.z + (rngM() - 0.5) * 0.06;
-      const rx = lerp(row.rx[0], row.rx[1], rngM());
-      const ry = lerp(row.ry[0], row.ry[1], rngM());
-      const rz = lerp(row.rz[0], row.rz[1], rngM());
-      const cy = 0.052 + ry * 0.66;
-      const palName = row.pal[Math.floor(rngM() * row.pal.length)];
-      const pal = PAL[palName];
-      addLobe(acc, { x, y: cy, z, rx, ry, rz, palette: pal, seed: 100 + cush.length * 7.31, amp: 0.13, ambient: palName === "silver" ? 0.34 : 0.27, variation: 0.10, gradient: 0.07, rotY: rngM() * TAU });
-      cush.push({ x, y: cy, z, rx, ry, rz });
-    }
-  }
-  const surf = (x, z) => {
-    let top = 0.08;
-    for (const c of cush) {
-      const dx = (x - c.x) / (c.rx * 0.96), dz = (z - c.z) / (c.rz * 0.96);
-      const q = dx * dx + dz * dz;
-      if (q < 1) top = Math.max(top, c.y + c.ry * Math.sqrt(1 - q) * 0.94);
-    }
-    return top;
-  };
+  loftBand(b, baseRings[0], baseRings[1], PAL.stoneDark, { ambient: 0.45, seed: 3.1, variation: 0.045 });
+  loftBand(b, baseRings[1], baseRings[2], PAL.stoneDark, { ambient: 0.5, seed: 4.2, variation: 0.04 });
+  fanTop(b, baseRings[2], V(0, 0.095, 0), () => rgb(PAL.stoneWarm, 0.8, 1.0));
 
-  // 3) 在叶团上抽出的小叶簇：每团一两撮，让叶缘不是光滑的多面体
-  const rngL = mulberry32(4201);
-  cush.forEach((c, ci) => {
-    const sprays = 1 + (ci % 3 === 0 ? 1 : 0);
-    for (let k = 0; k < sprays; k++) {
-      const a = rngL() * TAU;
-      const hx = Math.cos(a) * c.rx * 0.52, hz = Math.sin(a) * c.rz * 0.52;
-      const px = c.x + hx, pz = c.z + hz;
-      const py = c.y + c.ry * Math.sqrt(Math.max(0.15, 1 - (hx / c.rx) ** 2 - (hz / c.rz) ** 2)) * 0.9;
-      const nrm = V(hx / c.rx * 0.9, 0.9, hz / c.rz * 0.9).normalize();
-      addLeafCluster(acc, { x: px, y: py, z: pz, palette: ci % 4 === 0 ? PAL.moss : ci % 4 === 1 ? PAL.sage : ci % 4 === 2 ? PAL.olive : PAL.forest, normal: nrm, size: 1.25 + 0.5 * rngL(), seed: 900 + ci * 4.3 + k * 2.1, count: 4, fan: 0.9, phase: rngL() * TAU });
-    }
-  });
-
-  // 4) 花：用拒绝采样在椭圆花床内铺开，花头略高于叶面
-  const rng = mulberry32(20261228);
-  const placed = [];
-  const scatter = (count, xmin, xmax, zmin, zmax, minD) => {
-    const out = [];
-    let guard = 0;
-    while (out.length < count && guard++ < 9000) {
-      const x = lerp(xmin, xmax, rng()), z = lerp(zmin, zmax, rng());
-      if ((x / 1.43) ** 2 + ((z - 0.03) / 0.53) ** 2 > 1) continue;
-      if (placed.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < minD * minD)) continue;
-      placed.push({ x, z });
-      out.push({ x, z });
-    }
-    return out;
-  };
-
-  // —— 左侧暖色：珊瑚玫瑰 ——
-  scatter(12, -1.31, -0.30, -0.32, 0.39, 0.138).forEach((p, i) => {
-    const R = 0.066 + 0.022 * rng();
-    const pal = i % 3 === 2 ? PAL.rose : PAL.coral;
-    const px = p.x + (rng() - 0.5) * 0.05, pz = p.z + (rng() - 0.5) * 0.05;
-    const py = surf(px, pz) + R * 0.58 + 0.005 * i;
-    addStemBlade(acc, px, surf(px, pz) - 0.04, pz, px, py - R * 0.2, pz, 0.006);
-    addBlossom(acc, { x: px, y: py, z: pz, R, palette: pal, seed: 11.3 + i * 3.9, rotX: 0.06 + 0.2 * rng() * (rng() < 0.5 ? -1 : 1), rotZ: (rng() - 0.5) * 0.3, outer: i % 2 ? 6 : 5 });
-  });
-  // —— 杏色 / 蜜桃色小花，穿插在暖区与中段 ——
-  scatter(7, -1.28, -0.18, -0.30, 0.36, 0.16).forEach((p, i) => {
-    const R = 0.050 + 0.014 * rng();
-    const px = p.x + (rng() - 0.5) * 0.04, pz = p.z + (rng() - 0.5) * 0.04;
-    const py = surf(px, pz) + R * 0.62;
-    addStemBlade(acc, px, surf(px, pz) - 0.04, pz, px, py - R * 0.2, pz, 0.005);
-    addBlossom(acc, { x: px, y: py, z: pz, R, palette: i % 2 ? PAL.apricot : PAL.peach, seed: 23.7 + i * 4.3, rotX: (rng() - 0.5) * 0.4, rotZ: (rng() - 0.5) * 0.3, outer: i % 2 ? 5 : 6 });
-  });
-  // —— 中段：腮粉 / 香槟奶油大花 ——
-  scatter(13, -0.46, 0.66, -0.31, 0.40, 0.145).forEach((p, i) => {
-    const R = 0.062 + 0.022 * rng();
-    const pal = i % 3 === 0 ? PAL.blush : i % 3 === 1 ? PAL.cream : PAL.peach;
-    const px = p.x + (rng() - 0.5) * 0.06, pz = p.z + (rng() - 0.5) * 0.06;
-    const py = surf(px, pz) + R * 0.56;
-    addStemBlade(acc, px, surf(px, pz) - 0.04, pz, px, py - R * 0.2, pz, 0.0065);
-    addBlossom(acc, { x: px, y: py, z: pz, R, palette: pal, midPal: pal === PAL.cream ? PAL.ivory : pal, seed: 37.9 + i * 5.3, rotX: (rng() - 0.5) * 0.4, rotZ: (rng() - 0.5) * 0.3, outer: i % 2 ? 6 : 5 });
-  });
-  // 香槟 / 腮粉穗花：后排再起一层竖向节奏
-  const blushSpikes = [[-0.48, -0.29, 0.44], [-0.33, -0.33, 0.52], [-0.16, -0.28, 0.43], [0.02, -0.34, 0.53], [0.18, -0.29, 0.45], [0.36, -0.33, 0.50], [-0.70, -0.34, 0.40], [0.52, -0.30, 0.42]];
-  blushSpikes.forEach(([x, z, h], i) => {
-    const r = 0.032 + 0.007 * hash(i + 4.2);
-    addSpike(acc, { x, y: surf(x, z) - 0.07, z, h: h + 0.07, r, palette: i % 3 === 1 ? PAL.blush : PAL.cream, seed: 41.2 + i * 3.7, leanX: (hash(i * 2.1) - 0.5) * 0.10, leanZ: 0.03 + 0.04 * hash(i + 9.1), beads: 9, tStart: 0.42, spread: 0.006, stemR: 0.0085 });
-  });
-
-  // —— 右侧冷色：薰衣草紫 / 蓝紫 / 紫罗兰穗花成片 ——
-  const lavSpots = [];
-  let guard = 0;
-  while (lavSpots.length < 26 && guard++ < 4000) {
-    const x = lerp(0.24, 1.38, rng()), z = lerp(-0.38, 0.42, rng());
-    if ((x / 1.43) ** 2 + ((z - 0.03) / 0.53) ** 2 > 0.97) continue;
-    if (lavSpots.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < 0.060 ** 2)) continue;
-    lavSpots.push({ x, z });
-  }
-  // 左侧点几支冷色，避免暖区单调
-  [[-1.30, -0.24], [-1.12, -0.34], [-0.94, -0.34], [-0.76, -0.36], [-0.60, 0.30], [-0.22, -0.36], [0.10, -0.36]].forEach(([x, z]) => lavSpots.push({ x, z }));
-  // 右前缘补几支矮穗，压住冷区前端的绿色留白
-  [[0.60, -0.40, 0.27], [0.87, -0.38, 0.25], [1.09, -0.32, 0.27], [1.22, -0.22, 0.29], [0.47, -0.39, 0.24], [0.75, -0.32, 0.23], [1.02, -0.14, 0.28]].forEach(([x, z, hh]) => lavSpots.push({ x, z, hh }));
-  lavSpots.forEach((p, i) => {
-    const baseY = surf(p.x, p.z);
-    const h = p.hh || (0.19 + 0.15 * hash(i * 3.1 + 2.7) + (p.z < -0.12 ? 0.05 : 0));
-    const pal = i % 5 === 0 ? PAL.violet : i % 5 === 1 ? PAL.lavender : i % 5 === 2 ? PAL.blue : i % 5 === 3 ? PAL.lavender : PAL.violet;
-    const r = 0.029 + 0.010 * hash(i + 8.3);
-    addSpike(acc, { x: p.x, y: baseY - 0.07, z: p.z, h: h + 0.07, r, palette: pal, seed: 51.7 + i * 2.9, leanX: (hash(i + 1.7) - 0.5) * 0.13, leanZ: (hash(i + 6.1) - 0.35) * 0.11, beads: 7 + (i % 2), tStart: 0.46, spread: 0.008, stemR: 0.0075 });
-  });
-
-  // —— 白雏菊：从右侧铺向中段前缘 ——
-  const daisySpots = scatter(24, -0.22, 1.36, -0.42, 0.12, 0.075);
-  [[-0.96, -0.36], [-0.62, -0.38], [-0.34, -0.36], [-1.22, -0.28], [0.62, -0.40], [0.22, -0.42], [0.50, -0.40], [0.84, -0.37], [1.12, -0.30], [1.32, -0.18], [0.74, -0.16], [1.22, 0.02]].forEach(([x, z]) => daisySpots.push({ x, z }));
-  daisySpots.forEach((p, i) => {
-    const R = 0.055 + 0.016 * hash(i * 2.3 + 5.7);
-    const px = p.x + (hash(i + 1.1) - 0.5) * 0.03, pz = p.z + (hash(i + 2.7) - 0.5) * 0.03;
-    const py = surf(px, pz) + R * 0.46 + 0.012 * (i % 3);
-    addStemBlade(acc, px, surf(px, pz) - 0.03, pz, px, py, pz, 0.0045);
-    const pal = i % 5 === 0 ? PAL.ivory : PAL.white;
-    addDaisy(acc, { x: px, y: py, z: pz, R, palette: pal, seed: 61.2 + i * 4.7, tiltX: 0.10 + 0.34 * hash(i + 3.9), tiltZ: (hash(i + 6.3) - 0.5) * 0.45, petals: i % 3 === 0 ? 9 : 11 });
-  });
-
-  // —— 花苞：细小圆珠，错落在花头之间 ——
-  for (let i = 0; i < 12; i++) {
-    const x = lerp(-1.26, 1.30, rng()), z = lerp(-0.28, 0.38, rng());
-    if ((x / 1.40) ** 2 + ((z - 0.03) / 0.50) ** 2 > 1) continue;
-    const R = 0.024 + 0.011 * rng();
-    const pal = x < -0.4 ? (i % 2 ? PAL.coral : PAL.rose) : x < 0.32 ? (i % 2 ? PAL.blush : PAL.cream) : (i % 2 ? PAL.lavender : PAL.violet);
-    const by = surf(x, z) + 0.06 + 0.17 * rng();
-    addStemBlade(acc, x, surf(x, z) - 0.04, z, x + (rng() - 0.5) * 0.04, by, z + (rng() - 0.5) * 0.04, 0.0045);
-    addBall(acc, x, by + R * 0.45, z, R * 0.82, R * 1.1, R * 0.82, pal, { ambient: 0.36, variation: 0.10, seed: 71.3 + i * 2.1, rotZ: (rng() - 0.5) * 0.4 });
-    addBall(acc, x, by + R * 0.05, z, R * 0.78, R * 0.52, R * 0.78, PAL.calyx, { ambient: 0.30, variation: 0.08, seed: 73.1 + i * 1.9 });
-  }
-
-  // —— 满天星：细碎白花成簇浮在叶面与花头之间 ——
-  const clusters = [[-1.05, 0.03, 6], [-0.66, 0.12, 6], [-0.30, 0.10, 7], [0.02, 0.16, 6], [0.32, 0.08, 7], [0.62, 0.20, 6], [0.90, 0.05, 6], [1.16, 0.20, 6], [1.26, -0.08, 5], [-0.90, 0.30, 5], [0.44, 0.36, 6], [-0.14, 0.32, 5]];
-  clusters.forEach(([cx, cz, n], ci) => {
-    const baseY = surf(cx, cz) - 0.05;
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * TAU + ci * 1.3;
-      const rr = 0.07 + 0.09 * hash(ci * 3.7 + i * 1.9);
-      const tx = cx + Math.cos(a) * rr, tz = cz + Math.sin(a) * rr * 0.72;
-      const ty = baseY + 0.13 + 0.17 * hash(ci * 5.1 + i * 2.3);
-      addStemBlade(acc, cx, baseY, cz, tx, ty, tz, 0.0040);
-      addBall(acc, tx, ty, tz, 0.018 + 0.007 * hash(i + ci * 2.2), 0.016, 0.018 + 0.007 * hash(i + ci), i % 4 === 0 ? PAL.cream : i % 4 === 1 ? PAL.blush : PAL.white, { ambient: 0.42, variation: 0.06, seed: ci * 3.9 + i * 1.3 });
-    }
-  });
-
-  // —— 观赏草：四丛金叶抽穗 + 前端一小丛蓝绿细草 ——
-  const tufts = [
-    [-1.28, -0.20, 0.48, PAL.grassGold, 8.1, 11],
-    [-0.66, -0.30, 0.54, PAL.grassGold, 15.4, 11],
-    [0.20, -0.32, 0.54, PAL.grassGold, 22.6, 11],
-    [1.18, -0.24, 0.48, PAL.grassGold, 29.7, 11],
+  b.begin("硬质·赤陶砖皮");
+  const bodyR = [
+    ring(0.095, 2.86, 1.05, 0.035),
+    ring(0.170, 2.93, 1.11, 0.045),
+    ring(0.250, 2.93, 1.11, 0.045),
+    ring(0.335, 2.92, 1.10, 0.045),
+    ring(0.432, 2.86, 1.05, 0.035),
   ];
-  tufts.forEach(([x, z, h, pal, seed, blades], i) => {
-    addGrassTuft(acc, { x, y: Math.max(0.06, surf(x, z) - 0.12), z, h, bend: 0.25, palette: pal, seed, blades, az0: i * 0.8, splay: 0.05, r: 0.015, plumeEvery: 2, plumePalette: i === 1 ? PAL.blush : PAL.plume, plumeR: 0.017 });
-  });
-  addGrassTuft(acc, { x: 1.31, y: Math.max(0.055, surf(1.31, 0.12) - 0.08), z: 0.12, h: 0.34, bend: 0.18, palette: PAL.grassBlue, seed: 35.2, blades: 9, az0: 2.1, splay: 0.035, r: 0.011, plumeEvery: 3, plumePalette: PAL.cream, plumeR: 0.012 });
-  addGrassTuft(acc, { x: -1.31, y: Math.max(0.055, surf(-1.31, 0.14) - 0.08), z: 0.14, h: 0.30, bend: 0.16, palette: PAL.grassBlue, seed: 37.6, blades: 8, az0: 0.6, splay: 0.03, r: 0.010, plumeEvery: 4, plumePalette: PAL.cream, plumeR: 0.011 });
+  const bodyP = [PAL.terracottaDeep, PAL.terracotta, PAL.terracottaWarm, PAL.terracotta];
+  const bodyA = [0.40, 0.45, 0.46, 0.43];
+  for (let k = 0; k < 4; k++) loftBand(b, bodyR[k], bodyR[k + 1], bodyP[k], { ambient: bodyA[k], seed: 11.2 + k * 3.7, variation: 0.055, pow: 0.9 });
 
-  // —— 前缘点花：沿花床前沿手点一排中大型花头，让近景也有花可看 ——
-  [[-1.18, -0.27, PAL.coral, 0.080, 810.3], [-0.96, -0.36, PAL.rose, 0.074, 812.7], [-0.72, -0.37, PAL.coral, 0.078, 815.1], [-0.50, -0.38, PAL.blush, 0.076, 817.6], [-0.28, -0.36, PAL.peach, 0.072, 820.2], [0.36, -0.38, PAL.cream, 0.078, 823.4], [0.62, -0.38, PAL.blush, 0.074, 826.1], [0.90, -0.37, PAL.cream, 0.078, 829.5], [1.16, -0.31, PAL.peach, 0.070, 832.3], [1.30, -0.20, PAL.apricot, 0.064, 835.7]].forEach(([x, z, pal, R, seed], i) => {
-    const s = surf(x, z), py = s + R * 0.60;
-    addStemBlade(acc, x, s - 0.04, z, x, py - R * 0.2, z, 0.0065);
-    addBlossom(acc, { x, y: py, z, R, palette: pal, midPal: pal === PAL.cream ? PAL.ivory : pal, seed, rotX: (hash(seed) - 0.5) * 0.36, rotZ: (hash(seed + 3.7) - 0.5) * 0.3, outer: i % 2 ? 6 : 5 });
-  });
-}
-
-// 细软花茎，不作叶团明暗，只要一根线
-function addStemBlade(acc, x0, y0, z0, x1, y1, z1, r = 0.0055) {
-  const pts = [];
-  for (let i = 0; i <= 3; i++) {
-    const t = i / 3;
-    pts.push({ x: lerp(x0, x1, t), y: lerp(y0, y1, t), z: lerp(z0, z1, t), r: lerp(r, r * 0.55, t) });
-  }
-  addTube(acc, pts, 3, PAL.leaf, { ambient: 0.28, variation: 0.06, seed: 91.3, lengthTone: [0.34, 0.62, 0.4] });
-}
-
-/* ═══════════════ 组合案 · 典藏花坛 × 芳菲野境（保留方案二花坛硬质，坛内植被整套换成方案一） ═══════════════ */
-function buildParterreMeadow() {
-  const acc = new Acc();
-  // 1) 石基座
-  addChamferPrism(acc, { y0: 0.0, y1: 0.075, w0: 3.08, d0: 1.32, c0: 0.11, w1: 3.04, d1: 1.28, c1: 0.10, palette: PAL.stoneDark, ambient: 0.48, seed: 3.1, top: false });
-  addChamferPrism(acc, { y0: 0.075, y1: 0.105, w0: 3.04, d0: 1.28, c0: 0.10, w1: 3.02, d1: 1.26, c1: 0.095, palette: PAL.stoneWarm, ambient: 0.52, seed: 5.4, variation: 0.03 });
-  // 2) 赤陶砖皮：四道卧砌，砖缝略深内收
-  const bodyY0 = 0.105, nCourse = 4, totalBody = 0.296;
-  addChamferPrism(acc, { y0: bodyY0, y1: bodyY0 + totalBody, w0: 2.80, d0: 1.04, c0: 0.03, w1: 2.80, d1: 1.04, c1: 0.03, palette: PAL.mortar, ambient: 0.36, seed: 17.6, variation: 0.06, top: false });
-  for (let k = 0; k < nCourse; k++) {
-    const y0 = bodyY0 + k * (totalBody / nCourse) + 0.0045;
-    const y1 = bodyY0 + (k + 1) * (totalBody / nCourse) - 0.0045;
-    const pal = [PAL.terracotta, PAL.terracottaWarm, PAL.terracotta, PAL.terracottaDeep][k];
-    addChamferPrism(acc, { y0, y1, w0: 2.86, d0: 1.10, c0: 0.035, w1: 2.87, d1: 1.11, c1: 0.038, palette: pal, ambient: 0.46, seed: 11.2 + k * 3.7, variation: 0.07, top: false, pow: 0.88 });
-  }
-  // 3) 四角暖石壁柱 + 柱头
+  b.begin("硬质·四角壁柱");
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    addChamferPrism(acc, { x: sx * 1.405, z: sz * 0.525, y0: bodyY0, y1: 0.405, w0: 0.15, d0: 0.15, c0: 0.022, w1: 0.15, d1: 0.15, c1: 0.022, palette: PAL.stoneWarm, ambient: 0.52, seed: 23.1 + sx * 2 + sz, variation: 0.035, top: false });
-    addChamferPrism(acc, { x: sx * 1.405, z: sz * 0.525, y0: 0.385, y1: 0.422, w0: 0.175, d0: 0.175, c0: 0.025, w1: 0.165, d1: 0.165, c1: 0.025, palette: PAL.stoneLight, ambient: 0.55, seed: 25.3 + sx + sz * 3, variation: 0.035, top: true });
+    const px = sx * 1.405, pz = sz * 0.53;
+    const shaftLo = ring(0.10, 0.148, 0.148, 0.028).map((p) => V(p.x + px, p.y, p.z + pz));
+    const shaftHi = ring(0.384, 0.152, 0.152, 0.028).map((p) => V(p.x + px, p.y, p.z + pz));
+    loftBand(b, shaftLo, shaftHi, PAL.stoneWarm, { ambient: 0.51, seed: 23.1 + sx * 2 + sz, variation: 0.035 });
+    const capLo = ring(0.372, 0.158, 0.158, 0.03).map((p) => V(p.x + px, p.y, p.z + pz));
+    const capHi = ring(0.424, 0.186, 0.186, 0.035).map((p) => V(p.x + px, p.y, p.z + pz));
+    loftBand(b, capLo, capHi, PAL.stoneLight, { ambient: 0.54, seed: 25.3 + sx + sz * 3, variation: 0.035 });
+    // 柱头压顶小盖（下半被压顶阴影遮住）
+    const cp = ring(0.424, 0.186, 0.186, 0.035).map((p) => V(p.x + px, p.y, p.z + pz));
+    fanTop(b, cp, V(px, 0.424, pz), () => rgb(PAL.stoneLight, 0.8, 1.0));
   }
-  // 4) 暖石线脚与压顶
-  addChamferPrism(acc, { y0: 0.398, y1: 0.428, w0: 2.93, d0: 1.17, c0: 0.07, w1: 2.96, d1: 1.20, c1: 0.075, palette: PAL.stoneWarm, ambient: 0.53, seed: 31.7, variation: 0.035 });
-  addChamferPrism(acc, { y0: 0.428, y1: 0.512, w0: 3.00, d0: 1.24, c0: 0.08, w1: 3.00, d1: 1.24, c1: 0.08, palette: PAL.stoneLight, ambient: 0.56, seed: 33.2, variation: 0.04, topAmbient: 0.82 });
-  addChamferPrism(acc, { y0: 0.428, y1: 0.442, w0: 2.985, d0: 1.225, c0: 0.08, w1: 3.005, d1: 1.245, c1: 0.08, palette: PAL.stoneWarm, ambient: 0.50, seed: 35.1, variation: 0.03, top: false });
-  addChamferPrism(acc, { y0: 0.512, y1: 0.535, w0: 3.00, d0: 1.24, c0: 0.08, w1: 2.955, d1: 1.195, c1: 0.085, palette: PAL.stoneLight, ambient: 0.58, seed: 37.4, variation: 0.035, topAmbient: 0.86 });
-  // 5) 种植土（保留原花坛的松软土床；去掉原来的起伏土丘，表面保持平整以免在野境叶缘下露出暗色凸台）
-  addChamferPrism(acc, { y0: 0.50, y1: 0.565, w0: 2.74, d0: 0.97, c0: 0.06, w1: 2.76, d1: 0.99, c1: 0.07, palette: PAL.soil, ambient: 0.34, seed: 41.9, variation: 0.10, topAmbient: 0.62 });
-  // 6) 黄铜花徽（正反两面长边中央）
-  addMedallion(acc, { x: 0, y: 0.265, z: 0.557, r: 0.112, dir: 1 });
-  addMedallion(acc, { x: 0, y: 0.265, z: -0.557, r: 0.112, dir: -1 });
 
-  // 7) 坛内植被：整套「芳菲野境」植被（叶团、花、穗、草、雏菊、花苞、满天星）收拢后落在土床上
-  //    原野境体量约 3.1 × 1.0m，花坛内口 2.76 × 0.99m；x/z 略收拢、y 等比压低，使叶缘不越出压顶。
-  const veg = new Acc();
-  addMeadowPlanting(veg);
-  const SX = 0.875, SY = 0.90, SZ = 0.88, DX = 0, DY = 0.535, DZ = -0.02;
-  for (let i = 0; i + 2 < veg.pos.length; i += 3) {
-    acc.pos.push(veg.pos[i] * SX + DX, veg.pos[i + 1] * SY + DY, veg.pos[i + 2] * SZ + DZ);
+  b.begin("硬质·石线脚与压顶");
+  const c0 = ring(0.404, 2.94, 1.19, 0.075);
+  const c1 = ring(0.444, 3.045, 1.295, 0.088);
+  const c2 = ring(0.552, 3.00, 1.25, 0.088);
+  loftBand(b, c0, c1, PAL.stoneWarm, { ambient: 0.53, seed: 31.7, variation: 0.04 });
+  loftBand(b, c1, c2, PAL.stoneLight, { ambient: 0.565, seed: 33.2, variation: 0.035 });
+  const innerTop = ring(0.552, 2.70, 0.95, 0.075);
+  // 压顶顶面：外圈 → 内圈
+  for (let i = 0; i < 8; i++) {
+    const j = (i + 1) % 8;
+    const c = rgb(PAL.stoneLight, 0.82 + 0.04 * hash(37.4 + i * 2.3), 1.0);
+    b.quad(c2[i], c2[j], innerTop[j], innerTop[i], c, V(0, 1, 0));
   }
-  for (let i = 0; i < veg.col.length; i++) acc.col.push(veg.col[i]);
+  const innerBottom = ring(0.512, 2.70, 0.95, 0.075);
+  loftBand(b, innerBottom, innerTop, PAL.stoneWarm, { ambient: 0.34, seed: 35.1, variation: 0.04, inward: true });
+  b.begin("硬质·种植土");
+  fanTop(b, innerBottom, V(0, 0.512, 0), () => rgb(PAL.soil, 0.46, 1.0));
 
-  // 8) 坛口前沿两角收边：整套野境收拢后，前缘两角会露出较多土面。
-  //    用同一套叶团、同款花材补种，填满土角，并让叶缘自然漫到坛口内沿。
-  const soilTop = 0.565;
-  const fill = [
-    // x, z, rx, ry, rz, 叶团色, 小叶簇色
-    [-1.30, -0.27, 0.142, 0.070, 0.120, "silver", "moss"],
-    [-1.185, -0.36, 0.140, 0.064, 0.112, "sage", "olive"],
-    [-1.045, -0.397, 0.135, 0.058, 0.104, "olive", "sage"],
-    [1.045, -0.397, 0.135, 0.058, 0.104, "sage", "moss"],
-    [1.19, -0.36, 0.140, 0.064, 0.112, "moss", "sage"],
-    [1.305, -0.27, 0.142, 0.070, 0.120, "silver", "olive"],
-  ];
-  fill.forEach(([x, z, rx, ry, rz, pw, pl], i) => {
-    const cy = soilTop + ry * 0.62;
-    addLobe(acc, { x, y: cy, z, rx, ry, rz, palette: PAL[pw], seed: 1801 + i * 7.31, amp: 0.13, ambient: pw === "silver" ? 0.34 : 0.27, variation: 0.10, gradient: 0.07, rotY: i * 1.7 + 0.4 });
-    const a = 0.7 + i * 1.9;
-    const dx = Math.cos(a) * rx * 0.45, dz = Math.sin(a) * rz * 0.45;
-    const px = x + dx, pz = z + dz;
-    const py = cy + ry * Math.sqrt(Math.max(0.15, 1 - (dx / rx) ** 2 - (dz / rz) ** 2)) * 0.9;
-    addLeafCluster(acc, { x: px, y: py, z: pz, palette: PAL[pl], normal: V(dx / rx * 0.9, 0.9, dz / rz * 0.9).normalize(), size: 1.22 + 0.30 * hash(i + 2.2), seed: 920 + i * 4.7, count: 4, fan: 0.9, phase: a });
-  });
-  const topAt = (x, z) => {
-    let top = soilTop;
-    for (const [fx, fz, rx, ry, rz] of fill) {
-      const dx = (x - fx) / (rx * 0.94), dz = (z - fz) / (rz * 0.94);
-      const q = dx * dx + dz * dz;
-      if (q < 1) top = Math.max(top, soilTop + ry * 0.62 + ry * Math.sqrt(1 - q) * 0.94);
+  b.begin("硬质·黄铜花徽");
+  for (const dir of [1, -1]) addMedallion(b, { x: 0, y: 0.272, z: 0.566, r: 0.118, dir });
+}
+
+function addMedallion(b, o) {
+  const { x, y, r, dir } = o;
+  const base = o.z;
+  const hint = V(0, 0, dir);
+  const oct = (rad, z) => {
+    const pts = [];
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU + Math.PI / 8;
+      pts.push(V(x + Math.cos(a) * rad, y + Math.sin(a) * rad, z));
     }
-    return top;
+    return pts;
   };
-  // 同款花头：左前角延续珊瑚/玫瑰暖调，右前角补腮粉与奶油
-  [[-1.255, -0.31, PAL.coral, 0.068, 841.3], [-1.155, -0.39, PAL.rose, 0.056, 843.1], [1.25, -0.31, PAL.blush, 0.070, 845.7], [1.17, -0.385, PAL.cream, 0.066, 848.1]].forEach(([x, z, pal, R, seed], i) => {
-    const py = topAt(x, z) + R * 0.58;
-    addStemBlade(acc, x, soilTop - 0.02, z, x, py - R * 0.2, z, 0.0062);
-    addBlossom(acc, { x, y: py, z, R, palette: pal, midPal: pal === PAL.cream ? PAL.ivory : pal, seed, rotX: (hash(seed) - 0.5) * 0.36, rotZ: (hash(seed + 3.7) - 0.5) * 0.32, outer: i % 2 ? 6 : 5 });
-  });
-  // 同款雏菊：两角点几朵白/象牙
-  [[-1.325, -0.235, PAL.white, 0.050, 861.4], [-1.07, -0.405, PAL.ivory, 0.046, 863.8], [1.325, -0.23, PAL.white, 0.052, 866.2], [1.065, -0.40, PAL.ivory, 0.047, 868.6]].forEach(([x, z, pal, R, seed], i) => {
-    const py = topAt(x, z) + R * 0.48 + 0.012 * (i % 2);
-    addStemBlade(acc, x, soilTop - 0.02, z, x, py, z, 0.0045);
-    addDaisy(acc, { x, y: py, z, R, palette: pal, seed, tiltX: 0.14 + 0.22 * hash(i + 3.9), tiltZ: (hash(i + 6.3) - 0.5) * 0.42, petals: i % 2 ? 9 : 11 });
-  });
-  // 同款矮穗：右前角以薰衣草紫/蓝紫收口，左前角一支紫穗呼应
-  [[-1.33, -0.33, 0.24, PAL.violet, -0.025, -0.015], [-1.22, -0.412, 0.20, PAL.lavender, 0.02, -0.005], [1.28, -0.41, 0.21, PAL.blue, 0.02, -0.01], [1.335, -0.345, 0.26, PAL.lavender, -0.02, -0.03]].forEach(([x, z, hh, pal, lx, lz], i) => {
-    addSpike(acc, { x, y: soilTop + 0.02, z, h: hh, r: 0.030 + 0.004 * hash(i + 8.3), palette: pal, seed: 51.7 + i * 2.9 + 70, leanX: lx, leanZ: lz, beads: 8, tStart: 0.44, spread: 0.007, stemR: 0.0075 });
-  });
-  return acc.geometry();
+  // 外圈深铜底盘
+  let ringPts = oct(r, dir * base);
+  for (let i = 0; i < 8; i++) {
+    const j = (i + 1) % 8;
+    const c = rgb(PAL.brassDark, 0.42 + 0.04 * Math.sin(i * 1.7), 0.92);
+    b.tri(V(x, y, dir * base), ringPts[i], ringPts[j], c, hint);
+  }
+  // 内圈亮铜
+  const innerR = r * 0.82, z2 = dir * (base + 0.007);
+  ringPts = oct(innerR, z2);
+  for (let i = 0; i < 8; i++) {
+    const j = (i + 1) % 8;
+    const c = rgb(PAL.brass, 0.62 + 0.04 * Math.cos(i * 2.1), 0.96);
+    b.tri(V(x, y, z2), ringPts[i], ringPts[j], c, hint);
+  }
+  // 六瓣浮雕花
+  const z3 = dir * (base + 0.014);
+  const pc = rgb(PAL.brassLight, 0.88, 1.0);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * TAU + 0.26, w = (i + 0.5) / 6 * TAU + 0.26;
+    const B = V(x + Math.cos(a) * r * 0.12, y + Math.sin(a) * r * 0.12, z3);
+    const T = V(x + Math.cos(a) * r * 0.78, y + Math.sin(a) * r * 0.78, z3);
+    const L = V(x + Math.cos(w) * r * 0.46, y + Math.sin(w) * r * 0.46, z3);
+    const R = V(x + Math.cos(2 * a - w) * r * 0.46, y + Math.sin(2 * a - w) * r * 0.46, z3);
+    b.tri(B, L, T, pc, hint);
+    b.tri(B, T, R, rgb(PAL.brassLight, 0.7, 0.96), hint);
+  }
+  // 花心
+  const z4 = dir * (base + 0.020);
+  ringPts = oct(r * 0.17, z4);
+  for (let i = 0; i < 8; i++) {
+    const j = (i + 1) % 8;
+    b.tri(V(x, y, z4), ringPts[i], ringPts[j], rgb(PAL.brassLight, 0.97, 1.04), hint);
+  }
 }
 
-/** 生产用：返回一个花坛的顶点色几何，供 InstancedMesh 复制到 24 个花丛位。 */
-export function buildPlazaFlowerGeometry() {
-  return buildParterreMeadow();
+/* ───────────────────────── 植被：大花与低面叶丛 ───────────────────────── */
+const ICO = new THREE.IcosahedronGeometry(1, 0);
+const ICO_POS = ICO.getAttribute("position");
+
+function addBlob(b, o) {
+  const { x, y, z, rx, ry, rz, palette } = o;
+  const seed = o.seed || 1, amp = o.amp == null ? 0.12 : o.amp;
+  const ambient = o.ambient == null ? 0.30 : o.ambient;
+  const variation = o.variation == null ? 0.10 : o.variation;
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(o.rotX || 0, o.rotY || 0, o.rotZ || 0, "YXZ"));
+  const cache = new Map();
+  const center = V(x, y, z);
+  const deform = (px, py, pz) => {
+    const key = Math.round(px * 1e4) + "," + Math.round(py * 1e4) + "," + Math.round(pz * 1e4);
+    let f = cache.get(key);
+    if (f == null) {
+      f = 1 + amp * (hash(px * 17.31 + py * 43.7 + pz * 29.13 + seed * 13.7) * 2 - 1);
+      cache.set(key, f);
+    }
+    return V(px * f * rx, py * f * ry, pz * f * rz).applyQuaternion(q).add(center);
+  };
+  for (let f = 0; f < ICO_POS.count; f += 3) {
+    const a = deform(ICO_POS.getX(f), ICO_POS.getY(f), ICO_POS.getZ(f));
+    const c = deform(ICO_POS.getX(f + 1), ICO_POS.getY(f + 1), ICO_POS.getZ(f + 1));
+    const d = deform(ICO_POS.getX(f + 2), ICO_POS.getY(f + 2), ICO_POS.getZ(f + 2));
+    const hint = new THREE.Vector3().add(a).add(c).add(d).multiplyScalar(1 / 3).sub(center);
+    const fac = 1 + (hash(seed * 5.7 + f * 2.71) - 0.5) * variation;
+    // 顶点径向光照：顶面亮、底面沉，块面内产生从尖到根的柔和渐变，避免整团像单色石块。
+    const shadeAt = (p) => {
+      const dir = p.clone().sub(center).normalize();
+      return rgb(palette, ambient + (1 - ambient) * Math.pow(diffuse(dir), o.pow || 0.88), (o.mul || 1) * fac);
+    };
+    b.tri(a, c, d, [shadeAt(a), shadeAt(c), shadeAt(d)], hint);
+  }
 }
 
+function addLeaf(b, o) {
+  const pal = o.palette, seed = o.seed || 1;
+  const dir = o.dir.clone().normalize();
+  const nrm = (o.normal ? o.normal.clone() : Y.clone());
+  nrm.addScaledVector(dir, -nrm.dot(dir));
+  if (nrm.lengthSq() < 1e-6) nrm.set(1, 0, 0).addScaledVector(dir, -dir.x);
+  nrm.normalize();
+  const side = new THREE.Vector3().crossVectors(nrm, dir).normalize();
+  const L = o.length, W = o.width;
+  const base = o.base;
+  const T = base.clone().addScaledVector(dir, L);
+  const rw = o.wide == null ? 0.46 : o.wide;
+  const droop = W * (o.fold == null ? 0.22 : o.fold);
+  const Lp = base.clone().addScaledVector(dir, L * rw).addScaledVector(side, W * 0.5).addScaledVector(nrm, -droop);
+  const Rp = base.clone().addScaledVector(dir, L * rw).addScaledVector(side, -W * 0.5).addScaledVector(nrm, -droop);
+  const mul = o.mul || 1;
+  const cB = rgb(pal, 0.34, 0.9 * mul), cL = rgb(pal, 0.70, 1.0 * mul), cR = rgb(pal, 0.58, 0.96 * mul), cT = rgb(pal, 0.92, 1.02 * mul);
+  // 双面叶片：背面也保留，仰视/侧视都不露空
+  b.tri(base, Lp, T, [cB, cL, cT], nrm, true);
+  b.tri(base, T, Rp, [cB, cT, cR], nrm, true);
+}
+
+function addStem(b, p0, p1, r0, r1, pal = PAL.stem) {
+  const dir = new THREE.Vector3().subVectors(p1, p0);
+  if (dir.lengthSq() < 1e-10) return;
+  dir.normalize();
+  const ref = Math.abs(dir.y) < 0.92 ? Y : V(1, 0, 0);
+  const u = new THREE.Vector3().crossVectors(dir, ref).normalize();
+  const v = new THREE.Vector3().crossVectors(dir, u).normalize();
+  const cLo = rgb(pal, 0.30, 0.9), cHi = rgb(pal, 0.68, 1.0);
+  const low = [], high = [];
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * TAU + 0.4;
+    const off = new THREE.Vector3().addScaledVector(u, Math.cos(a)).addScaledVector(v, Math.sin(a));
+    low.push(p0.clone().addScaledVector(off, r0));
+    high.push(p1.clone().addScaledVector(off, r1));
+  }
+  for (let i = 0; i < 3; i++) {
+    const j = (i + 1) % 3;
+    const hint = new THREE.Vector3().add(low[i]).add(low[j]).sub(p0).add(p0).add(p1).multiplyScalar(0.5).sub(new THREE.Vector3().add(p0).add(p1).multiplyScalar(0.5));
+    b.tri(low[i], low[j], high[j], [cLo, cLo, cHi], hint);
+    b.tri(low[i], high[j], high[i], [cLo, cHi, cHi], hint);
+  }
+}
+
+const KINDS = {
+  zinnia: [
+    { n: 10, phase: 0.00, ext: 1.00, w: 0.285, r0: 0.13, rw: 0.57, y0: 0.010, edge: 0.040, twist: 0.014, tip: 0.104, baseT: 0.30, edgeTL: 0.76, edgeTR: 0.60, tipT: 0.95, inner: false },
+    { n: 7, phase: 0.38, ext: 0.72, w: 0.32, r0: 0.075, rw: 0.41, y0: 0.070, edge: 0.110, twist: 0.018, tip: 0.172, baseT: 0.46, edgeTL: 0.86, edgeTR: 0.72, tipT: 0.98, inner: true },
+  ],
+  dahlia: [
+    { n: 8, phase: 0.00, ext: 1.00, w: 0.36, r0: 0.15, rw: 0.58, y0: 0.006, edge: 0.050, twist: 0.020, tip: 0.122, baseT: 0.28, edgeTL: 0.76, edgeTR: 0.58, tipT: 0.95, inner: false },
+    { n: 6, phase: 0.42, ext: 0.70, w: 0.34, r0: 0.085, rw: 0.40, y0: 0.075, edge: 0.120, twist: 0.016, tip: 0.195, baseT: 0.44, edgeTL: 0.85, edgeTR: 0.70, tipT: 0.985, inner: true },
+  ],
+  star: [
+    { n: 6, phase: 0.00, ext: 1.04, w: 0.34, r0: 0.07, rw: 0.52, y0: 0.000, edge: 0.046, twist: 0.022, tip: 0.122, baseT: 0.28, edgeTL: 0.76, edgeTR: 0.58, tipT: 0.96, inner: false },
+    { n: 3, phase: 0.52, ext: 0.56, w: 0.27, r0: 0.03, rw: 0.31, y0: 0.062, edge: 0.105, twist: 0.014, tip: 0.170, baseT: 0.42, edgeTL: 0.85, edgeTR: 0.70, tipT: 0.985, inner: true },
+  ],
+  peony: [
+    { n: 9, phase: 0.00, ext: 1.00, w: 0.385, r0: 0.14, rw: 0.57, y0: 0.008, edge: 0.050, twist: 0.022, tip: 0.128, baseT: 0.27, edgeTL: 0.75, edgeTR: 0.57, tipT: 0.95, inner: false },
+    { n: 7, phase: 0.35, ext: 0.69, w: 0.36, r0: 0.085, rw: 0.40, y0: 0.076, edge: 0.124, twist: 0.018, tip: 0.202, baseT: 0.43, edgeTL: 0.84, edgeTR: 0.68, tipT: 0.98, inner: true },
+  ],
+};
+
+function bloomQuat(o) {
+  // 局部 -z 朝向主视角/广场外侧；数据里的 tiltX 取正，构造时翻到 -z。
+  return new THREE.Quaternion().setFromEuler(new THREE.Euler(-o.tiltX, o.rotY || 0, o.tiltZ || 0, "YXZ"));
+}
+
+function addBloom(b, o) {
+  const R = o.R, seed = o.seed || 1;
+  const center = V(o.x, o.y, o.z);
+  const q = bloomQuat(o);
+  const normal = Y.clone().applyQuaternion(q);
+  const layers = KINDS[o.kind];
+  for (let li = 0; li < layers.length; li++) {
+    const L = layers[li], pal = L.inner ? o.inner : o.outer;
+    for (let i = 0; i < L.n; i++) {
+      const a = L.phase + (i / L.n) * TAU + (hash(seed * 1.73 + li * 2.3) - 0.5) * 0.10;
+      const radial = V(Math.cos(a), 0, Math.sin(a));
+      const tang = V(-Math.sin(a), 0, Math.cos(a));
+      const lenF = 1 + 0.045 * Math.sin(seed * 2.11 + i * 2.37 + li);
+      const widF = 1 + 0.07 * Math.sin(seed * 1.37 + i * 3.13 + li * 1.1);
+      const loc = (rad, y) => V(rad.x, 0, rad.z).applyQuaternion(q).add(center);
+      const B = loc(radial.clone().multiplyScalar(R * L.r0)).addScaledVector(normal, R * L.y0);
+      const T = loc(radial.clone().multiplyScalar(R * L.ext * lenF)).addScaledVector(normal, R * L.tip * lenF);
+      const Lp = loc(radial.clone().multiplyScalar(R * L.rw).addScaledVector(tang, R * L.w * widF)).addScaledVector(normal, R * (L.edge + L.twist));
+      const Rp = loc(radial.clone().multiplyScalar(R * L.rw).addScaledVector(tang, -R * L.w * widF)).addScaledVector(normal, R * (L.edge - L.twist * 0.65));
+      const mul = 0.95 + 0.09 * hash(seed * 3.7 + i * 5.1 + li * 7.9);
+      const cB = rgb(pal, L.baseT, mul), cL = rgb(pal, L.edgeTL, mul), cR = rgb(pal, L.edgeTR, mul), cT = rgb(pal, L.tipT, mul);
+      // 双面花瓣：背面也生成反向三角，四面观看都完整，仍是低面数
+      b.tri(B, Lp, T, [cB, cL, cT], normal, true);
+      b.tri(B, T, Rp, [cB, cT, cR], normal, true);
+    }
+  }
+  // 花心：低面圆顶
+  const cp = o.center || PAL.gold, n = 6, r = 0.235 * R, baseY = 0.115 * R, apexY = 0.275 * R;
+  const locC = (rad, y) => V(rad.x, 0, rad.z).applyQuaternion(q).add(center).addScaledVector(normal, y);
+  const apex = locC(V(0, 0, 0), apexY);
+  const ringPts = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * TAU + seed;
+    ringPts.push(locC(V(Math.cos(a) * r, 0, Math.sin(a) * r), baseY));
+  }
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const cTop = rgb(cp, 0.93, 1.0), cBase = rgb(cp, 0.52, 0.95);
+    b.tri(apex, ringPts[j], ringPts[i], [cTop, cBase, cBase], normal);
+  }
+  return normal;
+}
+
+function addSpire(b, o) {
+  const { x, z, topY, palette } = o;
+  const seed = o.seed || 1, leanX = o.leanX || 0, leanZ = o.leanZ || 0;
+  const totalH = o.totalH || 0.36, r0 = o.radius || 0.082, levels = o.levels || 4;
+  const h0 = totalH * 0.185, hLast = totalH * 0.145;
+  const lowCenter = topY - totalH + h0, highCenter = topY - hLast;
+  const bottomY = topY - totalH;
+  const base = V(x, o.baseY == null ? 0.54 : o.baseY, z);
+  const start = V(x + leanX * 0.32, bottomY + 0.012, z + leanZ * 0.32);
+  addStem(b, base, start, 0.013, 0.009, PAL.stem);
+  for (let k = 0; k < levels; k++) {
+    const t = levels === 1 ? 0 : k / (levels - 1);
+    const cy = lerp(lowCenter, highCenter, t);
+    const h = lerp(h0, hLast, t);
+    const r = r0 * (1 - 0.37 * t);
+    const tt = (cy - bottomY) / totalH;
+    const cx = x + leanX * tt * tt, cz = z + leanZ * tt * tt;
+    const rot = seed * 1.7 + k * TAU / 11;
+    const eq = [];
+    for (let i = 0; i < 4; i++) {
+      const a = rot + i * Math.PI / 2;
+      eq.push(V(cx + Math.cos(a) * r, cy, cz + Math.sin(a) * r));
+    }
+    const top = V(cx, cy + h, cz), bot = V(cx, cy - h, cz), mid = V(cx, cy, cz);
+    const toneBase = lerp(0.34, 0.66, tt);
+    const topT = lerp(0.62, 0.93, t), eqT = lerp(0.46, 0.78, t);
+    const cApexTop = rgb(palette, Math.min(0.98, topT + 0.08), 1.02), cEqA = rgb(palette, eqT + 0.05, 1.0), cEqB = rgb(palette, eqT - 0.07, 0.97), cBot = rgb(palette, toneBase - 0.04, 0.94);
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      const c1 = i % 2 ? cEqA : cEqB, c2 = i % 2 ? cEqB : cEqA;
+      b.tri(top, eq[i], eq[j], [cApexTop, c1, c2], new THREE.Vector3().add(top).add(eq[i]).add(eq[j]).multiplyScalar(1 / 3).sub(mid));
+      b.tri(bot, eq[j], eq[i], [cBot, c2, c1], new THREE.Vector3().add(bot).add(eq[j]).add(eq[i]).multiplyScalar(1 / 3).sub(mid));
+    }
+  }
+}
+
+/* ───────────────────────── 花色与布置 ───────────────────────── */
+const CW = {
+  sun: { outer: PAL.sun, inner: PAL.honey, center: PAL.amber },
+  tangerine: { outer: PAL.tangerine, inner: PAL.apricot, center: PAL.amber },
+  coral: { outer: PAL.coral, inner: PAL.blush, center: PAL.gold },
+  fuchsia: { outer: PAL.fuchsia, inner: PAL.rose, center: PAL.gold },
+  rose: { outer: PAL.rose, inner: PAL.blush, center: PAL.gold },
+  ivory: { outer: PAL.ivory, inner: PAL.cream, center: PAL.gold },
+  violet: { outer: PAL.violet, inner: PAL.lavender, center: PAL.gold },
+  lavender: { outer: PAL.lavender, inner: PAL.lilac, center: PAL.gold },
+  blue: { outer: PAL.blue, inner: PAL.lavender, center: PAL.gold },
+  peach: { outer: PAL.peach, inner: PAL.cream, center: PAL.gold },
+};
+
+// 13 朵大花：前排 4、中排 5、后排 4。头径 0.30–0.43m，全部朝上并略向镜头倾。
+const BLOOMS = [
+  // 前排
+  { x: -1.00, z: 0.205, y: 0.835, R: 0.195, kind: "zinnia", cw: "sun", tiltX: 0.88, tiltZ: -0.10, rotY: -0.06, seed: 11.3, base: [-0.965, 0.145] },
+  { x: -0.33, z: 0.285, y: 0.805, R: 0.185, kind: "dahlia", cw: "tangerine", tiltX: 0.94, tiltZ: 0.06, rotY: 0.03, seed: 23.7, base: [-0.30, 0.18] },
+  { x: 0.30, z: 0.275, y: 0.845, R: 0.172, kind: "star", cw: "ivory", tiltX: 0.90, tiltZ: -0.07, rotY: 0.05, seed: 37.1, base: [0.27, 0.17] },
+  { x: 0.99, z: 0.205, y: 0.855, R: 0.200, kind: "peony", cw: "coral", tiltX: 0.86, tiltZ: 0.11, rotY: 0.08, seed: 41.6, base: [0.955, 0.145] },
+  // 中排
+  { x: -1.155, z: -0.045, y: 0.940, R: 0.155, kind: "star", cw: "violet", tiltX: 0.78, tiltZ: -0.18, rotY: -0.10, seed: 53.2, base: [-1.12, -0.01] },
+  { x: -0.675, z: 0.005, y: 0.985, R: 0.175, kind: "dahlia", cw: "rose", tiltX: 0.80, tiltZ: -0.08, rotY: -0.04, seed: 61.8, base: [-0.66, 0.03] },
+  { x: -0.025, z: -0.020, y: 1.020, R: 0.215, kind: "zinnia", cw: "fuchsia", tiltX: 0.78, tiltZ: 0.02, rotY: 0.0, seed: 71.4, base: [-0.03, 0.01] },
+  { x: 0.575, z: 0.000, y: 0.985, R: 0.172, kind: "dahlia", cw: "blue", tiltX: 0.81, tiltZ: 0.08, rotY: 0.05, seed: 83.9, base: [0.55, 0.02] },
+  { x: 1.105, z: -0.055, y: 0.935, R: 0.150, kind: "star", cw: "sun", tiltX: 0.81, tiltZ: 0.17, rotY: 0.10, seed: 97.2, base: [1.10, -0.01] },
+  // 后排
+  { x: -0.865, z: -0.255, y: 1.025, R: 0.168, kind: "dahlia", cw: "peach", tiltX: 0.70, tiltZ: -0.12, rotY: -0.06, seed: 101.5, base: [-0.84, -0.18] },
+  { x: -0.300, z: -0.275, y: 1.090, R: 0.170, kind: "peony", cw: "violet", tiltX: 0.69, tiltZ: -0.04, rotY: -0.02, seed: 113.3, base: [-0.30, -0.18] },
+  { x: 0.310, z: -0.265, y: 1.100, R: 0.185, kind: "dahlia", cw: "tangerine", tiltX: 0.70, tiltZ: 0.05, rotY: 0.03, seed: 127.6, base: [0.30, -0.17] },
+  { x: 0.870, z: -0.255, y: 1.030, R: 0.162, kind: "star", cw: "ivory", tiltX: 0.72, tiltZ: 0.12, rotY: 0.07, seed: 139.4, base: [0.85, -0.18] },
+];
+
+const SPIRES = [
+  { x: -1.235, z: -0.265, topY: 1.115, leanX: -0.028, leanZ: -0.01, radius: 0.072, totalH: 0.34, palette: PAL.violet, seed: 3.1, baseY: 0.555 },
+  { x: -0.590, z: -0.325, topY: 1.165, leanX: -0.018, leanZ: -0.02, radius: 0.080, totalH: 0.37, palette: PAL.lavender, seed: 7.4, baseY: 0.565 },
+  { x: 0.135, z: -0.350, topY: 1.210, leanX: 0.012, leanZ: -0.01, radius: 0.078, totalH: 0.37, palette: PAL.blue, seed: 12.7, baseY: 0.565 },
+  { x: 0.610, z: -0.325, topY: 1.185, leanX: 0.018, leanZ: 0.0, radius: 0.082, totalH: 0.38, palette: PAL.lavender, seed: 18.9, baseY: 0.565 },
+  { x: 1.220, z: -0.255, topY: 1.115, leanX: 0.025, leanZ: -0.01, radius: 0.072, totalH: 0.34, palette: PAL.violet, seed: 23.3, baseY: 0.555 },
+];
+
+const BLOBS = [
+  // 前缘 7 团
+  { x: -1.18, y: 0.572, z: 0.220, rx: 0.225, ry: 0.115, rz: 0.190, palette: "sage", rotY: 0.4, seed: 201 },
+  { x: -0.80, y: 0.586, z: 0.245, rx: 0.235, ry: 0.130, rz: 0.195, palette: "moss", rotY: 1.1, seed: 207 },
+  { x: -0.41, y: 0.574, z: 0.225, rx: 0.215, ry: 0.122, rz: 0.185, palette: "forest", rotY: 2.3, seed: 213 },
+  { x: 0.00, y: 0.582, z: 0.248, rx: 0.245, ry: 0.130, rz: 0.190, palette: "olive", rotY: 0.8, seed: 219 },
+  { x: 0.42, y: 0.580, z: 0.230, rx: 0.225, ry: 0.135, rz: 0.190, palette: "moss", rotY: 1.9, seed: 225 },
+  { x: 0.82, y: 0.575, z: 0.238, rx: 0.235, ry: 0.122, rz: 0.190, palette: "sage", rotY: 2.8, seed: 231 },
+  { x: 1.245, y: 0.576, z: 0.205, rx: 0.262, ry: 0.128, rz: 0.215, palette: "sage", rotY: 0.2, seed: 237 },
+  // 中层 6 团
+  { x: -1.17, y: 0.612, z: 0.010, rx: 0.240, ry: 0.160, rz: 0.200, palette: "forest", rotY: 1.3, seed: 301 },
+  { x: -0.74, y: 0.617, z: 0.025, rx: 0.255, ry: 0.162, rz: 0.205, palette: "deep", rotY: 0.6, seed: 307 },
+  { x: -0.27, y: 0.622, z: 0.035, rx: 0.252, ry: 0.168, rz: 0.212, palette: "moss", rotY: 2.5, seed: 313 },
+  { x: 0.20, y: 0.624, z: 0.020, rx: 0.255, ry: 0.170, rz: 0.210, palette: "deep", rotY: 1.7, seed: 319 },
+  { x: 0.65, y: 0.617, z: 0.030, rx: 0.240, ry: 0.168, rz: 0.208, palette: "forest", rotY: 0.3, seed: 325 },
+  { x: 1.10, y: 0.610, z: 0.005, rx: 0.232, ry: 0.155, rz: 0.195, palette: "moss", rotY: 2.0, seed: 331 },
+  // 后排 5 团
+  { x: -1.10, y: 0.625, z: -0.185, rx: 0.240, ry: 0.180, rz: 0.200, palette: "deep", rotY: 0.9, seed: 401 },
+  { x: -0.62, y: 0.630, z: -0.190, rx: 0.250, ry: 0.188, rz: 0.205, palette: "forest", rotY: 2.1, seed: 407 },
+  { x: -0.12, y: 0.632, z: -0.200, rx: 0.250, ry: 0.188, rz: 0.208, palette: "moss", rotY: 1.2, seed: 413 },
+  { x: 0.38, y: 0.631, z: -0.195, rx: 0.245, ry: 0.185, rz: 0.205, palette: "forest", rotY: 2.7, seed: 419 },
+  { x: 0.86, y: 0.628, z: -0.190, rx: 0.240, ry: 0.185, rz: 0.200, palette: "deep", rotY: 0.5, seed: 425 },
+];
+
+// 折面大叶：前缘一圈 + 高挑的点景叶
+const LEAVES = [
+  // 前缘叶片（衬出大花的浓绿底叶）
+  { base: [-1.225, 0.660, 0.235], dir: [-0.42, 0.34, 0.72], length: 0.235, width: 0.105, palette: "leafBright", seed: 1.1, normal: [0, 1, 0.14] },
+  { base: [-0.975, 0.695, 0.255], dir: [-0.28, 0.42, 0.70], length: 0.225, width: 0.108, palette: "olive", seed: 2.3, normal: [0, 1, 0.12] },
+  { base: [-0.635, 0.700, 0.265], dir: [-0.24, 0.32, 0.78], length: 0.235, width: 0.110, palette: "moss", seed: 3.7, normal: [0, 1, 0.14] },
+  { base: [-0.290, 0.690, 0.280], dir: [-0.12, 0.36, 0.80], length: 0.225, width: 0.102, palette: "leafBright", seed: 4.4, normal: [0, 1, 0.16] },
+  { base: [0.020, 0.690, 0.290], dir: [0.02, 0.31, 0.84], length: 0.230, width: 0.108, palette: "leaf", seed: 5.8, normal: [0, 1, 0.16] },
+  { base: [0.350, 0.705, 0.270], dir: [0.15, 0.33, 0.80], length: 0.230, width: 0.106, palette: "olive", seed: 6.6, normal: [0, 1, 0.15] },
+  { base: [0.700, 0.700, 0.265], dir: [0.26, 0.38, 0.74], length: 0.235, width: 0.112, palette: "moss", seed: 7.2, normal: [0, 1, 0.13] },
+  { base: [1.000, 0.690, 0.250], dir: [0.32, 0.36, 0.72], length: 0.225, width: 0.105, palette: "leafBright", seed: 8.5, normal: [0, 1, 0.13] },
+  { base: [1.225, 0.655, 0.225], dir: [0.44, 0.32, 0.68], length: 0.235, width: 0.105, palette: "leafLime", seed: 9.7, normal: [0, 1, 0.13] },
+  // 两端与右前沿的阔叶：压住露土、把叶团与花头连成一体
+  { base: [1.300, 0.640, 0.100], dir: [0.42, 0.25, 0.66], length: 0.255, width: 0.135, palette: "leafBright", seed: 10.4, normal: [0, 1, 0.12] },
+  { base: [1.225, 0.630, 0.200], dir: [-0.36, 0.16, 0.74], length: 0.240, width: 0.130, palette: "leafLime", seed: 11.8, normal: [0, 1, 0.16] },
+  { base: [0.840, 0.622, 0.245], dir: [0.40, 0.12, 0.82], length: 0.230, width: 0.125, palette: "leafBright", seed: 12.6, normal: [0, 1, 0.18] },
+  { base: [-1.290, 0.640, 0.100], dir: [-0.36, 0.26, 0.72], length: 0.245, width: 0.130, palette: "leafBright", seed: 13.2, normal: [0, 1, 0.14] },
+  { base: [-1.225, 0.630, 0.205], dir: [0.38, 0.18, 0.75], length: 0.235, width: 0.125, palette: "olive", seed: 14.5, normal: [0, 1, 0.15] },
+  { base: [1.295, 0.650, -0.075], dir: [0.54, 0.42, 0.34], length: 0.250, width: 0.120, palette: "leafBright", seed: 15.3, normal: [0, 1, 0.10] },
+  // 两侧斜出的叶片
+  { base: [-1.29, 0.675, 0.055], dir: [-0.62, 0.44, 0.50], length: 0.245, width: 0.100, palette: "leaf", seed: 20.3, normal: [0, 1, 0.2] },
+  { base: [-1.265, 0.700, -0.115], dir: [-0.48, 0.65, 0.22], length: 0.250, width: 0.102, palette: "forest", seed: 21.9, normal: [0, 0.9, 0.42] },
+  { base: [1.29, 0.670, 0.055], dir: [0.62, 0.44, 0.50], length: 0.245, width: 0.100, palette: "forest", seed: 22.7, normal: [0, 1, 0.2] },
+  { base: [1.265, 0.700, -0.115], dir: [0.48, 0.65, 0.22], length: 0.250, width: 0.102, palette: "leafBright", seed: 23.5, normal: [0, 0.9, 0.42] },
+  // 中后景高叶：在花后探出，形成竖向节奏
+  { base: [-1.11, 0.700, -0.075], dir: [-0.33, 0.68, 0.34], length: 0.305, width: 0.105, palette: "leaf", seed: 31.2, normal: [0.1, 0.6, 0.8] },
+  { base: [-0.87, 0.710, -0.190], dir: [-0.28, 0.78, 0.24], length: 0.335, width: 0.108, palette: "leafBright", seed: 32.8, normal: [-0.1, 0.58, 0.82] },
+  { base: [-0.52, 0.720, 0.145], dir: [-0.42, 0.55, 0.44], length: 0.275, width: 0.108, palette: "olive", seed: 33.6, normal: [0.1, 0.86, 0.48] },
+  { base: [-0.11, 0.720, 0.140], dir: [0.32, 0.58, 0.48], length: 0.265, width: 0.105, palette: "moss", seed: 34.4, normal: [-0.1, 0.86, 0.50] },
+  { base: [0.46, 0.720, -0.155], dir: [0.29, 0.74, 0.32], length: 0.305, width: 0.108, palette: "leaf", seed: 35.1, normal: [0.12, 0.6, 0.8] },
+  { base: [0.83, 0.710, -0.185], dir: [0.33, 0.76, 0.25], length: 0.320, width: 0.108, palette: "leafBright", seed: 36.7, normal: [0.1, 0.58, 0.82] },
+  { base: [1.12, 0.700, -0.060], dir: [0.40, 0.62, 0.36], length: 0.290, width: 0.104, palette: "olive", seed: 37.9, normal: [0.12, 0.62, 0.78] },
+];
+
+function addWorldLeaves(b) {
+  b.begin("植被·折面叶");
+  for (const l of LEAVES) {
+    addLeaf(b, { base: V(l.base[0], l.base[1], l.base[2]), dir: V(l.dir[0], l.dir[1], l.dir[2]), length: l.length, width: l.width, palette: PAL[l.palette], seed: l.seed, normal: V(l.normal[0], l.normal[1], l.normal[2]) });
+  }
+}
+
+function addFoliage(b) {
+  b.begin("植被·叶团");
+  for (const bl of BLOBS) addBlob(b, { ...bl, palette: PAL[bl.palette], seed: bl.seed, amp: 0.16, ambient: 0.36, variation: 0.12, mul: 1.06, pow: 0.76 });
+}
+
+function addBlooms(b) {
+  b.begin("植被·大花头");
+  // 先测霸总数再分类：花头统一算入大花，同时用临时分区器记录每类数量。
+  const before = b.pos.length;
+  // 分开统计四种花型便于核对
+  const sub = { zinnia: 0, dahlia: 0, peony: 0, star: 0 };
+  for (const o of BLOOMS) {
+    const cw = CW[o.cw];
+    const saved = b.cat;
+    sub[o.kind]++;
+    b.cat = "植被·大花头";
+    addBloom(b, { ...o, outer: cw.outer, inner: cw.inner, center: cw.center });
+    b.cat = saved;
+  }
+  b._groups = { ...(b._groups || {}), 花型: sub };
+}
+
+function addVegetation(b) {
+  addFoliage(b);
+  addWorldLeaves(b);
+  b.begin("植被·花茎");
+  for (const o of BLOOMS) {
+    const q = bloomQuat(o), normal = Y.clone().applyQuaternion(q);
+    const center = V(o.x, o.y, o.z);
+    const attach = center.clone().addScaledVector(normal, -o.R * 0.08);
+    const base = V(o.base[0], 0.56, o.base[1]);
+    addStem(b, base, attach, 0.019, 0.012, PAL.stem);
+  }
+  addBlooms(b);
+  b.begin("植被·紫穗大花");
+  for (const s of SPIRES) addSpire(b, s);
+}
+
+export function buildLowPolyFlowerbed() {
+  const b = new Builder();
+  addPlanter(b);
+  addVegetation(b);
+  const geometry = b.geometry();
+  const triangles = b.pos.length / 9;
+  if (triangles > TRIANGLE_BUDGET) throw new Error("triangle budget exceeded: " + triangles);
+  geometry.userData.lowpoly = { triangles, vertices: b.pos.length / 3, breakdown: { ...b.counts }, groups: b._groups };
+  return geometry;
+}
+
+// 兼容效果图预览注入器
+export function buildFlowerGeometry(kind = "lowpoly") {
+  return buildLowPolyFlowerbed();
+}
+
+export { buildLowPolyFlowerbed as buildPlazaFlowerGeometry };
+export { PAL, BLOOMS, SPIRES, BLOBS, LEAVES };
+
+// 模块自检：node design.mjs
+if (typeof process !== "undefined" && process.argv && process.argv[1] && (process.argv[1].endsWith("design.mjs") || process.argv[1].endsWith("plaza-flowers.js"))) {
+  const g = buildLowPolyFlowerbed();
+  console.log(JSON.stringify({ triangles: g.attributes.position.count / 3, vertices: g.attributes.position.count, breakdown: g.userData.lowpoly.breakdown, size: [g.boundingBox.max.x - g.boundingBox.min.x, g.boundingBox.max.y - g.boundingBox.min.y, g.boundingBox.max.z - g.boundingBox.min.z] }, null, 2));
+}
