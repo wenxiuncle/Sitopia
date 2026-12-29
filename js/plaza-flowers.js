@@ -367,8 +367,9 @@ const KINDS = {
 };
 
 function bloomQuat(o) {
-  // 局部 -z 朝向主视角/广场外侧；数据里的 tiltX 取正，构造时翻到 -z。
-  return new THREE.Quaternion().setFromEuler(new THREE.Euler(-o.tiltX, o.rotY || 0, o.tiltZ || 0, "YXZ"));
+  // 每朵花独立朝向：yaw 绕竖轴转一整圈（0 朝局部 +z），tilt 自竖直向上向外倾，roll 是花面自己的自然歪转。
+  // 不再让全部花头对着一张脸；花瓣本身双面，背面与侧面看也完整。
+  return new THREE.Quaternion().setFromEuler(new THREE.Euler(o.tilt, o.yaw, o.roll || 0, "YXZ"));
 }
 
 function addBloom(b, o) {
@@ -464,24 +465,26 @@ const CW = {
   peach: { outer: PAL.peach, inner: PAL.cream, center: PAL.gold },
 };
 
-// 13 朵大花：前排 4、中排 5、后排 4。头径 0.30–0.43m，全部朝上并略向镜头倾。
+// 13 朵大花：前排 4、中排 5、后排 4。头径 0.30–0.43m，位置保持原编组。
+// 朝向自然随机：方位 yaw 将圆周 13 等分后打乱、每朵再抖动 ±8°，覆盖四周不偏面；
+// 花面倾角 tilt 在 32°–57° 间各自取值，roll 在 ±10° 内随机歪转（弧度）。
 const BLOOMS = [
   // 前排
-  { x: -1.00, z: 0.205, y: 0.835, R: 0.195, kind: "zinnia", cw: "sun", tiltX: 0.88, tiltZ: -0.10, rotY: -0.06, seed: 11.3, base: [-0.965, 0.145] },
-  { x: -0.33, z: 0.285, y: 0.805, R: 0.185, kind: "dahlia", cw: "tangerine", tiltX: 0.94, tiltZ: 0.06, rotY: 0.03, seed: 23.7, base: [-0.30, 0.18] },
-  { x: 0.30, z: 0.275, y: 0.845, R: 0.172, kind: "star", cw: "ivory", tiltX: 0.90, tiltZ: -0.07, rotY: 0.05, seed: 37.1, base: [0.27, 0.17] },
-  { x: 0.99, z: 0.205, y: 0.855, R: 0.200, kind: "peony", cw: "coral", tiltX: 0.86, tiltZ: 0.11, rotY: 0.08, seed: 41.6, base: [0.955, 0.145] },
+  { x: -1.00, z: 0.205, y: 0.835, R: 0.195, kind: "zinnia", cw: "sun", yaw: 1.517, tilt: 0.859, roll: 0.152, seed: 11.3, base: [-0.965, 0.145] },
+  { x: -0.33, z: 0.285, y: 0.805, R: 0.185, kind: "dahlia", cw: "tangerine", yaw: 2.529, tilt: 0.864, roll: -0.065, seed: 23.7, base: [-0.30, 0.18] },
+  { x: 0.30, z: 0.275, y: 0.845, R: 0.172, kind: "star", cw: "ivory", yaw: 1.855, tilt: 0.799, roll: 0.140, seed: 37.1, base: [0.27, 0.17] },
+  { x: 0.99, z: 0.205, y: 0.855, R: 0.200, kind: "peony", cw: "coral", yaw: 6.147, tilt: 0.763, roll: -0.094, seed: 41.6, base: [0.955, 0.145] },
   // 中排
-  { x: -1.155, z: -0.045, y: 0.940, R: 0.155, kind: "star", cw: "violet", tiltX: 0.78, tiltZ: -0.18, rotY: -0.10, seed: 53.2, base: [-1.12, -0.01] },
-  { x: -0.675, z: 0.005, y: 0.985, R: 0.175, kind: "dahlia", cw: "rose", tiltX: 0.80, tiltZ: -0.08, rotY: -0.04, seed: 61.8, base: [-0.66, 0.03] },
-  { x: -0.025, z: -0.020, y: 1.020, R: 0.215, kind: "zinnia", cw: "fuchsia", tiltX: 0.78, tiltZ: 0.02, rotY: 0.0, seed: 71.4, base: [-0.03, 0.01] },
-  { x: 0.575, z: 0.000, y: 0.985, R: 0.172, kind: "dahlia", cw: "blue", tiltX: 0.81, tiltZ: 0.08, rotY: 0.05, seed: 83.9, base: [0.55, 0.02] },
-  { x: 1.105, z: -0.055, y: 0.935, R: 0.150, kind: "star", cw: "sun", tiltX: 0.81, tiltZ: 0.17, rotY: 0.10, seed: 97.2, base: [1.10, -0.01] },
+  { x: -1.155, z: -0.045, y: 0.940, R: 0.155, kind: "star", cw: "violet", yaw: 3.341, tilt: 0.564, roll: 0.087, seed: 53.2, base: [-1.12, -0.01] },
+  { x: -0.675, z: 0.005, y: 0.985, R: 0.175, kind: "dahlia", cw: "rose", yaw: 3.756, tilt: 0.785, roll: 0.007, seed: 61.8, base: [-0.66, 0.03] },
+  { x: -0.025, z: -0.020, y: 1.020, R: 0.215, kind: "zinnia", cw: "fuchsia", yaw: 4.927, tilt: 0.946, roll: 0.101, seed: 71.4, base: [-0.03, 0.01] },
+  { x: 0.575, z: 0.000, y: 0.985, R: 0.172, kind: "dahlia", cw: "blue", yaw: 5.416, tilt: 0.564, roll: 0.131, seed: 83.9, base: [0.55, 0.02] },
+  { x: 1.105, z: -0.055, y: 0.935, R: 0.150, kind: "star", cw: "sun", yaw: 2.958, tilt: 0.709, roll: -0.126, seed: 97.2, base: [1.10, -0.01] },
   // 后排
-  { x: -0.865, z: -0.255, y: 1.025, R: 0.168, kind: "dahlia", cw: "peach", tiltX: 0.70, tiltZ: -0.12, rotY: -0.06, seed: 101.5, base: [-0.84, -0.18] },
-  { x: -0.300, z: -0.275, y: 1.090, R: 0.170, kind: "peony", cw: "violet", tiltX: 0.69, tiltZ: -0.04, rotY: -0.02, seed: 113.3, base: [-0.30, -0.18] },
-  { x: 0.310, z: -0.265, y: 1.100, R: 0.185, kind: "dahlia", cw: "tangerine", tiltX: 0.70, tiltZ: 0.05, rotY: 0.03, seed: 127.6, base: [0.30, -0.17] },
-  { x: 0.870, z: -0.255, y: 1.030, R: 0.162, kind: "star", cw: "ivory", tiltX: 0.72, tiltZ: 0.12, rotY: 0.07, seed: 139.4, base: [0.85, -0.18] },
+  { x: -0.865, z: -0.255, y: 1.025, R: 0.168, kind: "dahlia", cw: "peach", yaw: 5.749, tilt: 0.754, roll: -0.037, seed: 101.5, base: [-0.84, -0.18] },
+  { x: -0.300, z: -0.275, y: 1.090, R: 0.170, kind: "peony", cw: "violet", yaw: 0.393, tilt: 0.853, roll: -0.166, seed: 113.3, base: [-0.30, -0.18] },
+  { x: 0.310, z: -0.265, y: 1.100, R: 0.185, kind: "dahlia", cw: "tangerine", yaw: 0.894, tilt: 0.887, roll: -0.098, seed: 127.6, base: [0.30, -0.17] },
+  { x: 0.870, z: -0.255, y: 1.030, R: 0.162, kind: "star", cw: "ivory", yaw: 4.403, tilt: 0.988, roll: -0.051, seed: 139.4, base: [0.85, -0.18] },
 ];
 
 const SPIRES = [
