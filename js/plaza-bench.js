@@ -1,6 +1,8 @@
 // 广场「归栖长椅」：经典公园/广场铸铁椅——墨绿曲线铸铁侧架、卷涡扶手、柚木色条座背、手枕与少量黄铜细节。
-// 用户 2026-12-28 确认的改款。整把椅子合成一份非索引几何，逐面明暗烘进顶点色，
-// 由 meshes.js 的 yardMeshes 用一个 InstancedMesh 摆到各点位；不引入外部模型或贴图。
+// 用户 2026-12-28 确认的改款；2026-12-29 用户认可 3,540 三角面的观感后，把它定为新高档，
+// 中、低档在高档基础上继续减圆管/球体/木条/小件的细分，板条数、卷涡轮廓与配色不变。
+// 整把椅子合成一份非索引几何，逐面明暗烘进顶点色，
+// 由 meshes.js 的 yardMeshes 按当前画质用一个 InstancedMesh 摆到各点位；不引入外部模型或贴图。
 import * as THREE from "../vendor/three.module.min.js";
 
 const PALETTE = {
@@ -43,7 +45,8 @@ function brassTone(base, n) {
 }
 
 class Builder {
-  constructor() {
+  constructor(detail = BENCH_PROFILES.high) {
+    this.detail = detail;
     this.pos = [];
     this.nor = [];
     this.col = [];
@@ -143,8 +146,8 @@ function addDiscZ(b, x, y, z, radius, height, color, opts = {}) {
   geom.dispose();
 }
 
-function addTorusZ(b, x, y, z, radius, tube, color) {
-  const geom = new THREE.TorusGeometry(radius, tube, 6, 28);
+function addTorusZ(b, x, y, z, radius, tube, color, [tubular, radial] = [16, 4]) {
+  const geom = new THREE.TorusGeometry(radius, tube, radial, tubular);
   const m = new THREE.Matrix4().makeTranslation(x, y, z);
   b.addGeometry(geom, m, (p, n) => brassTone(color, n));
   geom.dispose();
@@ -159,6 +162,46 @@ const TEAK_DEEP = hexColor(PALETTE.teakDeep);
 const BRASS = hexColor(PALETTE.brass);
 const BRASS_LIGHT = hexColor(PALETTE.brassLight);
 const BRASS_DARK = hexColor(PALETTE.brassDark);
+
+// 画质档：数组按 THREE 的参数顺序——圆管/扶手 [纵向段, 径向边]，球/珠 [经度段, 纬度段]，圆环 [环向段, 管截边]。
+// 新基准：用户认可的旧低档 3,540 面原样升为高档；新中、低档在此基础上逐档省细分，不删木条/螺钉/卷涡。
+const BENCH_PROFILES = {
+  // 旧低档原值原序，几何与升档前的旧低档逐值一致（仅几何名恢复无后缀）
+  high: {
+    backSlatSegments: 4,
+    armCap: { curveSegments: 2, bevelSegments: 1 },
+    armTube: [24, 5], rearTube: [20, 4], frontTube: [16, 4], sideRailTube: [10, 4],
+    stileTube: [16, 5], backRailTube: [12, 4],
+    frontBarTube: [10, 4], rearBarTube: [10, 4], braceTube: [12, 5],
+    stileCap: [6, 3], stileCollar: [4, 2], scrollButton: [6, 3], armScrew: [4, 3], foot: [6, 3],
+    stileEndCap: [6, 3], medallionCenter: [6, 3], fastener: [4, 3],
+    collarSegments: 6, medallionDiscSegments: 10, medallionRing: [10, 3], centerRivetSegments: 8,
+  },
+  mid: {
+    backSlatSegments: 3,
+    armCap: { curveSegments: 2, bevelSegments: 1 },
+    armTube: [20, 4], rearTube: [14, 4], frontTube: [12, 4], sideRailTube: [8, 4],
+    stileTube: [12, 4], backRailTube: [10, 4],
+    frontBarTube: [8, 4], rearBarTube: [8, 4], braceTube: [10, 4],
+    stileCap: [4, 2], stileCollar: [4, 2], scrollButton: [4, 2], armScrew: [4, 2], foot: [6, 3],
+    stileEndCap: [4, 2], medallionCenter: [4, 2], fastener: [4, 3],
+    collarSegments: 4, medallionDiscSegments: 8, medallionRing: [8, 2], centerRivetSegments: 4,
+  },
+  low: {
+    backSlatSegments: 2,
+    armCap: { curveSegments: 1, bevelSegments: 1 },
+    armTube: [16, 4], rearTube: [12, 4], frontTube: [10, 4], sideRailTube: [6, 3],
+    stileTube: [10, 3], backRailTube: [8, 3],
+    frontBarTube: [8, 3], rearBarTube: [8, 3], braceTube: [8, 3],
+    stileCap: [4, 2], stileCollar: [4, 2], scrollButton: [4, 2], armScrew: [4, 2], foot: [6, 3],
+    stileEndCap: [4, 2], medallionCenter: [4, 2], fastener: [4, 2],
+    collarSegments: 4, medallionDiscSegments: 6, medallionRing: [6, 2], centerRivetSegments: 4,
+  },
+};
+
+function benchLevel(detail) {
+  return detail === "mid" || detail === "low" ? detail : "high";
+}
 
 // 关键尺寸（米）
 const DIMS = {
@@ -251,6 +294,7 @@ function roundedRectShape(hw, hh, r) {
 
 // 侧架（以外侧 sx=+stileX 写，另一侧镜像）
 function addSideFrame(b, sign) {
+  const p = b.detail;
   const x = sign * DIMS.stileX;
   const R = 0.027;
   // 1) 后腿延续为靠背立柱：底部略外撇的脚 → 座下方 → 后仰的靠背
@@ -259,9 +303,9 @@ function addSideFrame(b, sign) {
     V(x, 0.395, -0.213), V(x, 0.48, -0.224), V(x, 0.56, -0.242), V(x, 0.64, -0.261),
     V(x, 0.72, -0.278), V(x, 0.80, -0.294), V(x, 0.88, -0.312), V(x, 0.935, -0.324), V(x, DIMS.stileTopY, -0.333),
   ];
-  addTube(b, rear, R, { tubular: 84, radial: 10, color: IRON });
-  addSphere(b, [x, DIMS.stileTopY + 0.003, -0.332], [0.029, 0.03, 0.029], BRASS_DARK, { width: 12, height: 8 });
-  addSphere(b, [x, DIMS.stileTopY - 0.018, -0.326], [0.034, 0.012, 0.034], IRON, { iron: true, width: 12, height: 6 });
+  addTube(b, rear, R, { tubular: p.rearTube[0], radial: p.rearTube[1], color: IRON });
+  addSphere(b, [x, DIMS.stileTopY + 0.003, -0.332], [0.029, 0.03, 0.029], BRASS_DARK, { width: p.stileCap[0], height: p.stileCap[1] });
+  addSphere(b, [x, DIMS.stileTopY - 0.018, -0.326], [0.034, 0.012, 0.034], IRON, { iron: true, width: p.stileCollar[0], height: p.stileCollar[1] });
 
   // 2) 前腿：自脚部优雅前弓，托起侧面座梁，上端接入扶手卷涡外圈
   const front = [
@@ -269,14 +313,14 @@ function addSideFrame(b, sign) {
     V(x, 0.29, 0.208), V(x, 0.35, 0.186), V(x, 0.405, 0.164), V(x, 0.455, 0.158),
     V(x, 0.50, 0.172), V(x, 0.535, 0.200), V(x, 0.562, 0.228), V(x, 0.588, 0.247),
   ];
-  addTube(b, front, R, { tubular: 72, radial: 10, color: IRON });
+  addTube(b, front, R, { tubular: p.frontTube[0], radial: p.frontTube[1], color: IRON });
 
   // 3) 座侧梁：从前腿上弯起处托住座板
   const rail = [
     V(x, 0.405, -0.205), V(x, 0.400, -0.12), V(x, 0.397, -0.03), V(x, 0.399, 0.055),
     V(x, 0.404, 0.125), V(x, 0.408, 0.166),
   ];
-  addTube(b, rail, 0.028, { tubular: 42, radial: 10, color: IRON });
+  addTube(b, rail, 0.028, { tubular: p.sideRailTube[0], radial: p.sideRailTube[1], color: IRON });
 
   // 4) 扶手：后立柱向前上方起拱，至前部生长成 1.05 圈卷涡
   const R0 = DIMS.scrollR, k = 0.835, turns = 1.05, phiMax = Math.PI * 2 * turns;
@@ -303,18 +347,18 @@ function addSideFrame(b, sign) {
     }
   }
   const armCurve = new ArmCurve();
-  const armGeom = new THREE.TubeGeometry(armCurve, 108, 0.026, 10, false);
+  const armGeom = new THREE.TubeGeometry(armCurve, p.armTube[0], 0.026, p.armTube[1], false);
   b.addGeometry(armGeom, null, (p, n) => ironTone(IRON, n));
   armGeom.dispose();
   // 卷涡收尾中心加一颗黄铜珠，同时遮住管口
   const rEnd = R0 * (1 - k);
   const endY = yc + rEnd * Math.cos(phiEnd), endZ = zc + rEnd * Math.sin(phiEnd);
-  addSphere(b, [x + sign * 0.004, endY, endZ], [0.0175, 0.0175, 0.0175], BRASS_LIGHT, { width: 12, height: 8 });
+  addSphere(b, [x + sign * 0.004, endY, endZ], [0.0175, 0.0175, 0.0175], BRASS_LIGHT, { width: p.scrollButton[0], height: p.scrollButton[1] });
 
   // 5) 脚套（铸铁，椭圆鼓形）
   for (const [zz, off] of [[-0.167, 0], [0.15, 0]]) {
     const center = zz < 0 ? -0.17 : 0.153;
-    addSphere(b, [x, 0.028, center], [0.056, 0.029, 0.072], IRON_DARK, { iron: true, width: 16, height: 8 });
+    addSphere(b, [x, 0.028, center], [0.056, 0.029, 0.072], IRON_DARK, { iron: true, width: p.foot[0], height: p.foot[1] });
   }
 
   // 6) 柚木手枕（圆角香肠形，倒角挤出）+ 两颗黄铜顶帽螺钉
@@ -323,7 +367,7 @@ function addSideFrame(b, sign) {
   const shape = roundedRectShape(hw, hh, rad);
   const capGeom = new THREE.ExtrudeGeometry(shape, {
     depth: capLen - 2 * bt, bevelEnabled: true, bevelThickness: bt, bevelSize: 0.003,
-    bevelSegments: 2, curveSegments: 4, steps: 1,
+    bevelSegments: p.armCap.bevelSegments, curveSegments: p.armCap.curveSegments, steps: 1,
   });
   capGeom.computeBoundingBox();
   const bb = capGeom.boundingBox;
@@ -334,7 +378,7 @@ function addSideFrame(b, sign) {
   capGeom.dispose();
   // 顶帽螺钉：只露出半球的一小截，黄铜亮面
   for (const zz of [capZ - 0.165, capZ + 0.155]) {
-    addSphere(b, [x, capY + hh - 0.002, zz], [0.0095, 0.008, 0.0095], BRASS, { width: 10, height: 6 });
+    addSphere(b, [x, capY + hh - 0.002, zz], [0.0095, 0.008, 0.0095], BRASS, { width: p.armScrew[0], height: p.armScrew[1] });
   }
 }
 
@@ -349,7 +393,7 @@ function addSlats(b) {
     addSlat(b, {
       x0: -hx, x1: hx, y0: seatY, z0: seatCenters[i], tilt: seatSlopes[i],
       halfH: 0.0165, halfT: 0.039, base: i % 2 === 0 ? TEAK : TEAK_LIGHT,
-      segments: 6, bevel: 0.006,
+      segments: 1, bevel: 0.006,
     });
   }
   // 靠背 5 条：中心略前卷形成环抱感；越靠上后仰曲率越明显（由 y 决定 z）
@@ -365,12 +409,13 @@ function addSlats(b) {
     addSlat(b, {
       x0: -hx, x1: hx, y0: yc, z0: zBase, tilt: DIMS.backTilt,
       halfH: 0.033, halfT: 0.0145, base: i % 2 === 0 ? TEAK_LIGHT : TEAK,
-      curveK: wrapK, segments: 22, bevel: 0.006,
+      curveK: wrapK, segments: b.detail.backSlatSegments, bevel: 0.006,
     });
   }
 }
 
 function addBackStructure(b) {
+  const p = b.detail;
   const sx = DIMS.stileX;
   const ca = Math.cos(DIMS.backTilt), sa = Math.sin(DIMS.backTilt);
   // 中央后立柱 + 两条靠背横撑（位于板条背面）。底端接后拉杆，顶端与顶栏齐平。
@@ -379,8 +424,8 @@ function addBackStructure(b) {
     V(0, 0.42, -0.193), V(0, 0.49, -0.218), V(0, 0.56, -0.244), V(0, 0.63, -0.269),
     V(0, 0.70, -0.288), V(0, 0.78, -0.307), V(0, 0.86, -0.326), V(0, 0.904, -0.340),
   ];
-  addTube(b, center, 0.024, { tubular: 66, radial: 10, color: IRON });
-  addSphere(b, [0, 0.904, -0.340], [0.0242, 0.0242, 0.0242], IRON, { iron: true, width: 10, height: 6 });
+  addTube(b, center, 0.024, { tubular: p.stileTube[0], radial: p.stileTube[1], color: IRON });
+  addSphere(b, [0, 0.904, -0.340], [0.0242, 0.0242, 0.0242], IRON, { iron: true, width: p.stileEndCap[0], height: p.stileEndCap[1] });
 
   for (const [yy, rr] of [[0.722, 0.015], [0.858, 0.015]]) {
     const t = (yy - yLowForT()) / 0.316;
@@ -392,12 +437,13 @@ function addBackStructure(b) {
       const wrapMax = 0.085 * t;
       pts.push(V(xx, yy, zRail + wrapMax * (xx / (DIMS.halfWidth)) ** 2));
     }
-    addTube(b, pts, rr, { tubular: 40, radial: 8, color: IRON_DARK });
+    addTube(b, pts, rr, { tubular: p.backRailTube[0], radial: p.backRailTube[1], color: IRON_DARK });
   }
 }
 function yLowForT() { return DIMS.backLowY; }
 
 function addUnderStructure(b) {
+  const p = b.detail;
   const sx = DIMS.stileX;
   // 前后横拉杆，连通两侧脚部
   const frontBar = [];
@@ -406,12 +452,12 @@ function addUnderStructure(b) {
     frontBar.push(V(f * sx, 0.148, 0.205));
     rearBar.push(V(f * sx, 0.133, -0.159));
   }
-  addTube(b, frontBar, 0.0195, { tubular: 44, radial: 8, color: IRON });
-  addTube(b, rearBar, 0.018, { tubular: 44, radial: 8, color: IRON });
+  addTube(b, frontBar, 0.0195, { tubular: p.frontBarTube[0], radial: p.frontBarTube[1], color: IRON });
+  addTube(b, rearBar, 0.018, { tubular: p.rearBarTube[0], radial: p.rearBarTube[1], color: IRON });
   // 横杆与腿的交汇处加装饰箍环（小鼓形，铸铁亮边）
   for (const nn of [-1, 1]) {
     for (const [zz, yy, rr] of [[0.205, 0.148, 0.024], [-0.159, 0.133, 0.0225]]) {
-      addDiscZ(b, nn * sx, yy, zz, rr, 0.022, IRON_LIGHT, { seg: 16 });
+      addDiscZ(b, nn * sx, yy, zz, rr, 0.022, IRON_LIGHT, { seg: p.collarSegments });
     }
   }
   // 中央弯曲前支架：从前拉杆中点以 C 形曲线上托座板，是整个正立面的“领带结”
@@ -420,7 +466,7 @@ function addUnderStructure(b) {
     V(0, 0.315, 0.207), V(0, 0.36, 0.192), V(0, 0.402, 0.173), V(0, 0.432, 0.158),
   ];
   const braceCurve = new THREE.CatmullRomCurve3(brace, false, "centripetal", 0.5);
-  addTube(b, brace, 0.023, { curve: braceCurve, tubular: 48, radial: 10, color: IRON });
+  addTube(b, brace, 0.023, { curve: braceCurve, tubular: p.braceTube[0], radial: p.braceTube[1], color: IRON });
   // 找到该支架在 y≈0.322 处的中心，挂黄铜浮雕圆徽
   let nearest = brace[4], best = 1e9;
   for (const p of braceCurve.getPoints(120)) {
@@ -428,18 +474,19 @@ function addUnderStructure(b) {
     if (d < best) { best = d; nearest = p; }
   }
   const mx = 0, my = 0.322, mz = nearest.z + 0.026;
-  addDiscZ(b, mx, my, mz, 0.045, 0.016, IRON_DARK, { seg: 28 });
+  addDiscZ(b, mx, my, mz, 0.045, 0.016, IRON_DARK, { seg: p.medallionDiscSegments });
   // 外圈亮环（铁质，带一点斜度）
-  addDiscZ(b, mx, my, mz + 0.0085, 0.038, 0.006, IRON_LIGHT, { seg: 28, taper: 0.94 });
+  addDiscZ(b, mx, my, mz + 0.0085, 0.038, 0.006, IRON_LIGHT, { seg: p.medallionDiscSegments, taper: 0.94 });
   // 黄铜徽章主体
-  addDiscZ(b, mx, my, mz + 0.0165, 0.030, 0.012, BRASS, { seg: 28, taper: 0.96 });
-  addTorusZ(b, mx, my, mz + 0.0145, 0.0225, 0.0032, BRASS_LIGHT);
-  addSphere(b, [mx, my, mz + 0.0235], [0.0105, 0.0105, 0.0062], BRASS_LIGHT, { width: 14, height: 8 });
+  addDiscZ(b, mx, my, mz + 0.0165, 0.030, 0.012, BRASS, { seg: p.medallionDiscSegments, taper: 0.96 });
+  addTorusZ(b, mx, my, mz + 0.0145, 0.0225, 0.0032, BRASS_LIGHT, p.medallionRing);
+  addSphere(b, [mx, my, mz + 0.0235], [0.0105, 0.0105, 0.0062], BRASS_LIGHT, { width: p.medallionCenter[0], height: p.medallionCenter[1] });
   // 横杆中间加一颗小铆钉，强调中轴
-  addDiscZ(b, 0, 0.148, 0.205, 0.027, 0.044, IRON_LIGHT, { seg: 16, taper: 0.92 });
+  addDiscZ(b, 0, 0.148, 0.205, 0.027, 0.044, IRON_LIGHT, { seg: p.centerRivetSegments, taper: 0.92 });
 }
 
 function addFasteners(b) {
+  const p = b.detail;
   const sx = DIMS.stileX;
   // 座板螺钉：每条板条左右各一颗，位于侧梁正上方
   const seatY = DIMS.seatY;
@@ -449,7 +496,7 @@ function addFasteners(b) {
     const a = seatSlopes[i];
     const topOffsetY = Math.cos(a) * 0.0165;
     for (const nn of [-1, 1]) {
-      addSphere(b, [nn * sx, seatY + topOffsetY - 0.001, seatCenters[i] + Math.sin(a) * 0.0165], [0.0105, 0.0058, 0.0105], BRASS_DARK, { width: 10, height: 6 });
+      addSphere(b, [nn * sx, seatY + topOffsetY - 0.001, seatCenters[i] + Math.sin(a) * 0.0165], [0.0105, 0.0058, 0.0105], BRASS_DARK, { width: p.fastener[0], height: p.fastener[1] });
     }
   }
   // 靠背螺钉：每条板条正面左右各一颗
@@ -463,13 +510,14 @@ function addFasteners(b) {
       const xx = nn * 1.10;
       const wrap = (0.085 * t * (xx / hx) ** 2);
       const frontZ = zc + wrap + 0.0145 * ca; // 前表面（+v 方向：y 抬高、z 增大）
-      addSphere(b, [xx, yc - 0.0145 * sa, frontZ + 0.001], [0.0105, 0.0105, 0.0058], BRASS_DARK, { width: 10, height: 6 });
+      addSphere(b, [xx, yc - 0.0145 * sa, frontZ + 0.001], [0.0105, 0.0105, 0.0058], BRASS_DARK, { width: p.fastener[0], height: p.fastener[1] });
     }
   }
 }
 
-export function buildBenchGeometry() {
-  const b = new Builder();
+export function buildBenchGeometry(detail = "high") {
+  const level = benchLevel(detail);
+  const b = new Builder(BENCH_PROFILES[level]);
   addSlats(b);
   addSideFrame(b, 1);
   addSideFrame(b, -1);
@@ -477,6 +525,6 @@ export function buildBenchGeometry() {
   addUnderStructure(b);
   addFasteners(b);
   const geom = b.build();
-  geom.name = "plaza-bench-teak-castiron";
+  geom.name = "plaza-bench-teak-castiron" + (level === "high" ? "" : "-" + level);
   return geom;
 }

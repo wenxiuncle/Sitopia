@@ -3461,8 +3461,10 @@ export function yardMeshes(items, treeMat, hedgeMat, benchMat, detail = "high") 
     root.add(commit(mesh));
   }
   if (benches.length) {
-    // 整把归栖长椅（铸铁侧架、卷涡扶手、柚木色座背板条与黄铜细部）共用一份几何、一次绘制。
-    const mesh = new THREE.InstancedMesh(buildBenchGeometry(), benchMat, benches.length);
+    // 整把归栖长椅（铸铁侧架、卷涡扶手、柚木色座背板条与黄铜细部）共用当前画质的一份几何、一次绘制。
+    // 与广场树同一画质参数：高/中/低只影响几何，材质、位姿与落影包络不随档位改变。
+    const benchGeom = buildBenchGeometry(detail);
+    const mesh = new THREE.InstancedMesh(benchGeom, benchMat, benches.length);
     for (let i = 0; i < benches.length; i++) {
       const b = benches[i];
       dummy.rotation.set(0, b.yaw || 0, 0);
@@ -3471,7 +3473,7 @@ export function yardMeshes(items, treeMat, hedgeMat, benchMat, detail = "high") 
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
     }
-    mesh.name = "plaza-bench";
+    mesh.name = "plaza-bench" + (detail === "mid" || detail === "low" ? "-" + detail : "");
     root.add(commit(mesh));
   }
   return root;
