@@ -1,7 +1,7 @@
-// 展厅画框 · 洞石地层（第215轮定稿方案，第216轮在馆内上线）
+// 展厅画框 · 洞石地层（第215轮定稿方案，第216轮在馆内上线；第225轮整框 78→36 面）
 // 纯数据 + 程序化贴图 + 极简 IBL 环境；three.js 由外部传入，本模块不依赖页面其它脚本。
 // 局部坐标：x 向右、y 向上、z 朝观众（背面贴墙一端在 z=0）。单位：米。
-// 面数：石体 4 边 × 16 三角 = 64；铭牌底盒 12；铭牌字面 2；合计 78 三角/件。
+// 面数：石体 4 边 × 4 环段 × 2 = 32；铭牌底盒单片 2；铭牌字面 2；合计 36 三角/件（连画芯 38）。
 import * as THREE from "../vendor/three.module.min.js";
 
 export const TRAV_INNER = { w: 1.65, h: (1.65 * 1.8) / 3.7 };
@@ -14,13 +14,29 @@ const SIDES = [
   { key: "left", width: 0.06, a: (L, R, T, B, z) => [-L, -B, z], b: (L, R, T, B, z) => [-L, T, z], d3: [-1, 0, 0] },
 ];
 
-// 碑式轮廓（内口 → 外沿），单位 [边宽比例 u, 离墙毫米 zmm]；重复点是硬折棱，不出面。
+// 精简轮廓（内口 → 外沿），[边宽比例 u, 离墙毫米 zmm]。第225轮只保留正面展示可见的 4 段：
+//   内斜面 [0,46]→[0.1,92]（原竖壁 + 小斜角合并）、顶台 [0.1,92]→[0.8,92]（原两段共面合并）、
+//   外肩 [0.8,92]→[1.0,66]、外侧立面 [1.0,66]→[1.0,0]。
+// 贴墙背面与内口背面不再生成（正面展示开放壳）。
 const PROFILE = [
-  [0.0, 46], [0.0, 86], [0.0, 86], [0.1, 92], [0.16, 92], [0.16, 92],
-  [0.8, 92], [0.8, 92], [1.0, 66], [1.0, 66], [1.0, 0], [1.0, 0], [0.0, 0],
+  [0.0, 46],
+  [0.1, 92],
+  [0.8, 92],
+  [1.0, 66],
+  [1.0, 0],
+];
+// 精简前的完整有效折线，仅用来给保留的环点引用原法线/UV 弧长里程，不增加顶点或面。
+const PROFILE_REF = [
+  [0.0, 46], [0.0, 86], [0.1, 92], [0.16, 92], [0.8, 92], [1.0, 66], [1.0, 0], [0.0, 0],
+];
+// 4 段各自两端参照的原环点：内斜面、顶台、外肩、外侧立面。
+const SEG_REF = [
+  [0, 2],
+  [3, 4],
+  [4, 5],
+  [5, 6],
 ];
 const UV_TILE = 0.5;
-const EPS = 1e-9;
 
 export const TRAV_OUTER = {
   w: TRAV_INNER.w + 0.12,
@@ -31,60 +47,47 @@ export const TRAV_OUTER = {
   // 画芯在局部坐标里的 z（贴在内口凹槽底），生产实例世界位置 = f.z + f.nz * (PICTURE_Z - FRAME.d/2)
   pictureZ: 0.0466,
   plaque: { size: [0.19, 0.036, 0.004], center: [0, -0.4436, 0.094] },
-  tris: { stone: 64, plaque: 12, plaqueFace: 2, total: 78 },
+  tris: { stone: 32, plaque: 2, plaqueFace: 2, total: 36 },
 };
 
-/** 石体：四条斜接直边沿轮廓挤出，法线逐环按中心差分平滑，角部硬棱。 */
+/** 石体：四条斜接直边沿精简轮廓挤出。位置取 PROFILE，法线/UV 沿用精简前对应环点的中心差分与里程。 */
 function buildStoneGeometry(inner = TRAV_INNER) {
   const pts = PROFILE.map(([u, zmm]) => [u, zmm / 1000]);
-  pts.push([pts[0][0], pts[0][1]]);
-  const N = pts.length;
+  const ref = PROFILE_REF.map(([u, zmm]) => [u, zmm / 1000]);
+  const NR = ref.length;
   const positions = [], normals = [], uvs = [], indices = [];
   for (const side of SIDES) {
     const w = side.width;
-    const dz = pts.map(([u, z]) => [w * u, z]);
+    const dzRef = ref.map(([u, z]) => [w * u, z]);
     const arc = [0];
-    for (let i = 1; i < N; i++) arc[i] = arc[i - 1] + Math.hypot(dz[i][0] - dz[i - 1][0], dz[i][1] - dz[i - 1][1]);
-    const normals2 = [];
-    for (let i = 0; i < N; i++) {
-      let j = i - 1;
-      while (j >= 0 && Math.abs(dz[j][0] - dz[i][0]) < EPS && Math.abs(dz[j][1] - dz[i][1]) < EPS) j--;
-      let k = i + 1;
-      while (k < N && Math.abs(dz[k][0] - dz[i][0]) < EPS && Math.abs(dz[k][1] - dz[i][1]) < EPS) k++;
+    for (let i = 1; i < NR; i++) arc[i] = arc[i - 1] + Math.hypot(dzRef[i][0] - dzRef[i - 1][0], dzRef[i][1] - dzRef[i - 1][1]);
+    const refNormals = [];
+    for (let i = 0; i < NR; i++) {
+      const j = i - 1, k = i + 1;
       let td = 0, tz = 0;
-      if (j >= 0 && k < N) { td = dz[k][0] - dz[j][0]; tz = dz[k][1] - dz[j][1]; }
-      else if (k < N) { td = dz[k][0] - dz[i][0]; tz = dz[k][1] - dz[i][1]; }
-      else if (j >= 0) { td = dz[i][0] - dz[j][0]; tz = dz[i][1] - dz[j][1]; }
+      if (j >= 0 && k < NR) { td = dzRef[k][0] - dzRef[j][0]; tz = dzRef[k][1] - dzRef[j][1]; }
+      else if (k < NR) { td = dzRef[k][0] - dzRef[i][0]; tz = dzRef[k][1] - dzRef[i][1]; }
+      else if (j >= 0) { td = dzRef[i][0] - dzRef[j][0]; tz = dzRef[i][1] - dzRef[j][1]; }
       const len = Math.hypot(td, tz) || 1;
-      normals2.push([-tz / len, td / len]);
+      const nd = -tz / len, nz = td / len;
+      refNormals.push([side.d3[0] * nd, side.d3[1] * nd, nz]);
     }
-    const posA = [], posB = [], nA = [], nB = [], uA = [], uB = [];
-    for (let i = 0; i < N; i++) {
-      const [u, z] = pts[i];
-      const L = inner.w / 2 + 0.06 * u;
-      const R = inner.w / 2 + 0.06 * u;
-      const T = inner.h / 2 + 0.062 * u;
-      const B = inner.h / 2 + TRAV_BOTTOM * u;
-      posA.push(side.a(L, R, T, B, z));
-      posB.push(side.b(L, R, T, B, z));
-      const nd = normals2[i][0], nz = normals2[i][1];
-      nA.push([side.d3[0] * nd, side.d3[1] * nd, nz]);
-      nB.push([side.d3[0] * nd, side.d3[1] * nd, nz]);
-    }
-    for (let i = 0; i < N; i++) {
-      const len = Math.hypot(posB[i][0] - posA[i][0], posB[i][1] - posA[i][1], posB[i][2] - posA[i][2]);
-      uA.push(0);
-      uB.push(len);
-    }
-    for (let i = 0; i < N - 1; i++) {
-      const dd = dz[i + 1][0] - dz[i][0], dzv = dz[i + 1][1] - dz[i][1];
-      if (Math.abs(dd) < EPS && Math.abs(dzv) < EPS) continue;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [r0, r1] = SEG_REF[i];
       const base = positions.length / 3;
       const add = (p, n, uv) => { positions.push(p[0], p[1], p[2]); normals.push(n[0], n[1], n[2]); uvs.push(uv[0], uv[1]); };
-      add(posA[i], nA[i], [uA[i] / UV_TILE, arc[i] / UV_TILE]);
-      add(posB[i], nB[i], [uB[i] / UV_TILE, arc[i] / UV_TILE]);
-      add(posA[i + 1], nA[i + 1], [uA[i + 1] / UV_TILE, arc[i + 1] / UV_TILE]);
-      add(posB[i + 1], nB[i + 1], [uB[i + 1] / UV_TILE, arc[i + 1] / UV_TILE]);
+      const [u0, z0] = pts[i];
+      const [u1, z1] = pts[i + 1];
+      for (const [u, z, r] of [[u0, z0, r0], [u1, z1, r1]]) {
+        const L = inner.w / 2 + 0.06 * u;
+        const R = inner.w / 2 + 0.06 * u;
+        const T = inner.h / 2 + 0.062 * u;
+        const B = inner.h / 2 + TRAV_BOTTOM * u;
+        const pA = side.a(L, R, T, B, z), pB = side.b(L, R, T, B, z);
+        const len = Math.hypot(pB[0] - pA[0], pB[1] - pA[1], pB[2] - pA[2]);
+        add(pA, refNormals[r], [0, arc[r] / UV_TILE]);
+        add(pB, refNormals[r], [len / UV_TILE, arc[r] / UV_TILE]);
+      }
       indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
     }
   }
@@ -93,17 +96,20 @@ function buildStoneGeometry(inner = TRAV_INNER) {
   g.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
   g.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   g.setIndex(indices);
+  g.computeBoundingBox();
   g.computeBoundingSphere();
   return g;
 }
 
-/** 生成一套三件几何：石体、黄铜底盒、刻字面片（全部在画框局部坐标里）。 */
+/** 生成一套三件几何：石体、黄铜底盒、刻字面片（全部在画框局部坐标里）。
+ *  第225轮：底盒只保留原盒体正前面那 1 个矩形（单片 2 个三角，最少面）；不生成背面、上下与左右侧壁。
+ *  用默认 FrontSide 材质，从背后/极侧看不到底盒；刻字面片仍位于原盒体正面前 0.3 mm。 */
 export function buildTravertineGeometries() {
   const stone = buildStoneGeometry();
   const [w, h, t] = TRAV_OUTER.plaque.size;
   const [cx, cy, cz] = TRAV_OUTER.plaque.center;
-  const plaque = new THREE.BoxGeometry(w, h, t);
-  plaque.translate(cx, cy, cz);
+  const plaque = new THREE.PlaneGeometry(w, h);
+  plaque.translate(cx, cy, cz + t / 2);
   plaque.computeBoundingSphere();
   const plaqueFace = new THREE.PlaneGeometry(w - 0.0004, h - 0.0004);
   plaqueFace.translate(cx, cy, cz + t / 2 + 0.0003);
