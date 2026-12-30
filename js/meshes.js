@@ -1678,9 +1678,10 @@ export function placePlantShadows(mesh, plants, spread) {
 
 // 画框的贴墙软影：只占下沿外很窄的一段，像框体凸出墙面后落下的一线接触阴影。
 // 以前是 30 厘米高的深色矩形拖尾，上边缘又硬又齐，远看像每张画下面贴着灰胶带。
-// 现在影长缩到 18 厘米，越往下越淡；横向半影越往下越柔，并逐渐收窄，不压过画本身。
+// 第220轮起影面宽度收到与画框外沿同宽（FRAME.w）；两侧在框宽以内就淡到零，
+// 并随影尾渐次内收，形成圆缓的收口，不再在画框左右露出一截比框还宽的灰边。
 const FRAME_SHADE = {
-  width: FRAME.w + 0.44,
+  width: FRAME.w,
   height: 0.18,
   overlap: 0.005,
 };
@@ -1700,15 +1701,18 @@ function frameShadowMap() {
   for (let py = 0; py < rows; py++) {
     // v=0 是画框下边沿，v=1 是这片淡影消失的地方。
     const v = Math.min(1, Math.max(0, (((py + 0.5) / rows) - top) / (1 - top)));
-    const down = Math.pow(1 - v, 2.35);
-    // 光源不是点：离框越远，半影越宽；同时边界略向内收，尾端不会拖成直角方块。
-    const blur = 0.034 + 0.072 * v;
-    const half = FRAME.w / 2 - 0.014 * v;
+    // 下沿贴得最深，往下缓和地化开；比旧曲线略长一点的柔尾，让接触线不那么生硬。
+    const down = Math.pow(1 - v, 2.05);
+    // 横向只用画框自身的宽度：u=0 是框宽中线，u=1 是框的左右外沿。
+    // 两端在框宽以内从 inner 起用 smoothstep 淡到零；越往下 inner 越往中间收，
+    // 半影跟着收成圆角，不会越过外沿，也不会在尾端拖出直角。
+    const inner = 0.93 - 0.24 * Math.pow(v, 0.9);
+    // 最外一列像素的中心正好落在 u=1，采样到画框外沿时透明度就是 0，没有硬边。
+    const span = 1 - 1 / cols;
     for (let px = 0; px < cols; px++) {
-      const x = ((px + 0.5) / cols - 0.5) * FRAME_SHADE.width;
-      const across = Math.max(0, Math.abs(x) - half);
-      const side = 1 - Math.min(1, Math.max(0, (across + blur * 0.35) / (blur * 1.35)));
-      const edge = side * side * (3 - 2 * side);
+      const u = Math.min(1, Math.abs(((px + 0.5) / cols - 0.5) * 2) / span);
+      const t = Math.min(1, Math.max(0, (u - inner) / (1 - inner)));
+      const edge = 1 - t * t * (3 - 2 * t);
       const o = (py * cols + px) * 4;
       img.data[o] = 255;
       img.data[o + 1] = 255;
@@ -1728,12 +1732,12 @@ function frameShadowMap() {
 
 export function frameShadowMaterial() {
   return new THREE.MeshBasicMaterial({
-    // 暖灰不是纯黑；透明度由贴图控制，整片最高只有约四分之一，不抢画框本身。
+    // 暖灰不是纯黑；透明度由贴图控制，紧贴下沿处最深也只有约三分之一，往下化淡，不抢画框本身。
     color: 0x30251f,
     map: frameShadowMap(),
     transparent: true,
     depthWrite: false,
-    opacity: 0.42,
+    opacity: 0.36,
   });
 }
 
