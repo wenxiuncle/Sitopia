@@ -208,8 +208,8 @@ function makeTravertine(aniso) {
   return { map: toTexture(c, { aniso }) };
 }
 
-/* 黄铜铭牌正面：拉丝 + 细线内框 + 阴刻字。 */
-function makePlaqueFace(aniso, text = "QUZHAN MUSEUM  ·  COLLECTION  003") {
+/* 黄铜铭牌正面：拉丝 + 细线内框 + 阴刻馆名。编号留给数字图集，由片元着色器按实例号刻上。 */
+function makePlaqueFace(aniso) {
   const W = 1056, H = 200;
   const c = makeCanvas(W, H), ctx = c.getContext("2d");
   const g = ctx.createLinearGradient(0, 0, W, H);
@@ -229,36 +229,72 @@ function makePlaqueFace(aniso, text = "QUZHAN MUSEUM  ·  COLLECTION  003") {
   const family = "Georgia, 'Times New Roman', serif";
   const tracking = 4;
   const maxW = W - 130;
-  let fontPx = 46;
-  const measure = (px) => {
-    ctx.font = `600 ${px}px ${family}`;
+  // 固定前缀末尾留两个空格，后面接四位流水号（0001–2513）。
+  const prefix = "QUZHAN MUSEUM  ·  COLLECTION  ";
+  const digits = "0123456789";
+  const pad = 10;
+  const setFont = (px) => { ctx.font = `600 ${px}px ${family}`; };
+  const prefixWidth = (px) => {
+    setFont(px);
     let w = 0;
-    for (const ch of text) w += ctx.measureText(ch).width;
-    return w + tracking * (Array.from(text).length - 1);
+    for (const ch of prefix) w += ctx.measureText(ch).width + tracking;
+    return w;
   };
+  const digitWidth = (px) => {
+    setFont(px);
+    let w = 0;
+    for (const ch of digits) w = Math.max(w, ctx.measureText(ch).width);
+    return w;
+  };
+  const measure = (px) => prefixWidth(px) + 4 * (digitWidth(px) + tracking);
+  let fontPx = 46;
   while (fontPx > 20 && measure(fontPx) > maxW) fontPx -= 1;
-  const total = measure(fontPx);
-  const drawText = (ox, oy) => {
-    ctx.font = `600 ${fontPx}px ${family}`;
-    ctx.textAlign = "left"; ctx.textBaseline = "middle";
-    let x = W / 2 - total / 2 + ox;
-    for (const ch of text) { ctx.fillText(ch, x, H / 2 + 2 + oy); x += ctx.measureText(ch).width + tracking; }
+  const prefixAdvance = prefixWidth(fontPx);
+  // Georgia 的旧式数字本身偏矮；馆名保持原字号，数字单独放大到总宽不超 maxW 的最大字号。
+  let digitPx = fontPx;
+  while (prefixAdvance + 4 * (digitWidth(digitPx + 1) + tracking) <= maxW) digitPx += 1;
+  const digitAdv = digitWidth(digitPx);
+  const slotW = digitAdv + tracking;
+  const total = prefixAdvance + 4 * slotW;
+  const startX = W / 2 - total / 2;
+  const numStartX = startX + prefixAdvance;
+  setFont(fontPx);
+  ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  const drawPrefix = (ox, oy) => {
+    let x = startX + ox;
+    for (const ch of prefix) { ctx.fillText(ch, x, H / 2 + 2 + oy); x += ctx.measureText(ch).width + tracking; }
   };
-  ctx.fillStyle = "rgba(255,238,196,0.55)"; drawText(1.5, 2);
-  ctx.fillStyle = "#3a2814"; drawText(0, 0);
+  ctx.fillStyle = "rgba(255,238,196,0.55)"; drawPrefix(1.5, 2);
+  ctx.fillStyle = "#3a2814"; drawPrefix(0, 0);
   for (const [x, y] of [[30, 30], [W - 30, 30], [30, H - 30], [W - 30, H - 30]]) {
     const gr = ctx.createRadialGradient(x - 1.5, y - 1.5, 0, x, y, 7);
     gr.addColorStop(0, "#fff0c8"); gr.addColorStop(0.6, "#a67a3e"); gr.addColorStop(1, "#4e3315");
     ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, 5.5, 0, 6.283); ctx.fill();
   }
-  return toTexture(c, { aniso });
+  // 数字图集：10 格横排，每格同高 H，字形居中；每格留 pad 防相邻数字在过滤时串色。
+  const cellW = Math.ceil(digitAdv) + pad * 2;
+  const dc = makeCanvas(cellW * 10, H), dctx = dc.getContext("2d");
+  dctx.font = `600 ${digitPx}px ${family}`;
+  dctx.textAlign = "center"; dctx.textBaseline = "middle";
+  for (let d = 0; d < 10; d++) {
+    const cx = d * cellW + cellW / 2;
+    dctx.fillStyle = "rgba(255,238,196,0.55)";
+    dctx.fillText(String(d), cx + 1.5, H / 2 + 2 + 2);
+    dctx.fillStyle = "#3a2814";
+    dctx.fillText(String(d), cx, H / 2 + 2);
+  }
+  const face = toTexture(c, { aniso });
+  const digitMap = toTexture(dc, { aniso });
+  digitMap.wrapS = digitMap.wrapT = THREE.ClampToEdgeWrapping;
+  return { plaqueFace: face, digits: digitMap, layout: { numStartX, slotW, cellW, fontPx, digitPx } };
 }
 
-/** 一次性生成洞石颜色图（1024²）与黄铜刻字图；凹凸图自第219轮起不再生成。 */
+/** 一次性生成洞石颜色图（1024²）、黄铜馆名底图与数字图集；凹凸图自第219轮起不再生成。 */
 export function makeTravertineTextures(anisotropy = 8) {
   const aniso = Math.max(1, Math.min(8, anisotropy || 1));
   const trav = makeTravertine(aniso);
-  return { map: trav.map, plaqueFace: makePlaqueFace(aniso) };
+  const plaque = makePlaqueFace(aniso);
+  return { map: trav.map, plaqueFace: plaque.plaqueFace, digits: plaque.digits, plaqueLayout: plaque.layout };
 }
 
 /* ---------- 给 Standard 材质用的暖调展厅反射环境（等距柱状 → PMREM） ---------- */

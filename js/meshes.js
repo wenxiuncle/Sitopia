@@ -119,6 +119,7 @@ export function createTravertineMaterials(renderer, shared, role, anisotropy = 8
   });
   attachSun(stone, shared, role, { physical: true, stoneGrade: true });
   for (const m of [plaque, plaqueFace]) attachSun(m, shared, role, { physical: true });
+  attachPlaqueNumbers(plaqueFace, tex.digits, tex.plaqueLayout);
   return { stone, plaque, plaqueFace, envMap, textures: tex };
 }
 
@@ -134,6 +135,11 @@ export function allocFrameMeshes(frames, borderMat, matMat, kit) {
     return { border, mat };
   }
   const geo = buildTravertineGeometries();
+  // 铭牌流水号：frames[i] 的索引就是挂画顺序，编号取 i+1（全馆 0001–2513）。
+  // 切排序只改 siteIndex、不动位置，编号天然仍是按挂画顺序递增。
+  const plaqueNos = new THREE.InstancedBufferAttribute(new Float32Array(frames.length), 1);
+  for (let i = 0; i < frames.length; i++) plaqueNos.array[i] = i + 1;
+  geo.plaqueFace.setAttribute("aPlaqueNo", plaqueNos);
   const stone = new THREE.InstancedMesh(geo.stone, kit.stone, frames.length);
   const plaque = new THREE.InstancedMesh(geo.plaque, kit.plaque, frames.length);
   const plaqueFace = new THREE.InstancedMesh(geo.plaqueFace, kit.plaqueFace, frames.length);
@@ -1608,6 +1614,48 @@ export function attachFramePicture(material, shared, role) {
     shader.vertexShader = "attribute vec4 frameUv;\n" + next;
   };
   material.customProgramCacheKey = () => "museum-sun-frame-24" + sunVariant(role);
+}
+
+// 铭牌流水号：底图只画馆名，四位数字在片元里按实例属性 aPlaqueNo 从数字图集刻上。
+// 这样 2513 块铭牌仍共用一枚黄铜面片的几何与材质，不增加 draw call / 贴图尺寸。
+export function attachPlaqueNumbers(material, texture, layout) {
+  const prevCompile = material.onBeforeCompile;
+  const prevKey = material.customProgramCacheKey;
+  material.onBeforeCompile = (shader) => {
+    if (prevCompile) prevCompile.call(material, shader);
+    shader.uniforms.uPlaqueDigits = { value: texture };
+    shader.uniforms.uPlaqueLayout = {
+      value: new THREE.Vector4(layout.numStartX, layout.slotW, layout.cellW, 1 / (layout.cellW * 10)),
+    };
+    let vs = shader.vertexShader.replace(
+      "#include <project_vertex>",
+      "#include <project_vertex>\n\tvPlaqueNo = aPlaqueNo;",
+    );
+    if (vs === shader.vertexShader) throw new Error("铭牌编号顶点着色器没有对上");
+    shader.vertexShader = "attribute float aPlaqueNo;\nvarying float vPlaqueNo;\n" + vs;
+    let fs = shader.fragmentShader.replace(
+      "#include <map_fragment>",
+      "#include <map_fragment>\n" +
+      "\tfloat no = clamp(floor(vPlaqueNo + 0.5), 0.0, 9999.0);\n" +
+      "\tfloat px = vMapUv.x * 1056.0;\n" +
+      "\tfloat lx = px - uPlaqueLayout.x;\n" +
+      "\tfloat sw = uPlaqueLayout.y;\n" +
+      "\tfloat cw = uPlaqueLayout.z;\n" +
+      "\tif (lx >= 0.0 && lx < sw * 4.0) {\n" +
+      "\t\tfloat idx = floor(lx / sw);\n" +
+      "\t\tfloat inSlot = lx - idx * sw;\n" +
+      "\t\tfloat place = pow(10.0, 3.0 - idx);\n" +
+      "\t\tfloat digit = floor(mod(no / place, 10.0));\n" +
+      "\t\tfloat ax = digit * cw + cw * 0.5 + (inSlot - sw * 0.5);\n" +
+      "\t\tvec4 glyph = texture2D(uPlaqueDigits, vec2(ax * uPlaqueLayout.w, vMapUv.y));\n" +
+      "\t\tdiffuseColor.rgb = mix(diffuseColor.rgb, glyph.rgb, glyph.a);\n" +
+      "\t}",
+    );
+    if (fs === shader.fragmentShader) throw new Error("铭牌编号片元着色器没有对上");
+    shader.fragmentShader = "uniform sampler2D uPlaqueDigits;\nuniform vec4 uPlaqueLayout;\nvarying float vPlaqueNo;\n" + fs;
+  };
+  material.customProgramCacheKey = () => (prevKey ? prevKey.call(material) : "") + "-plaque-no";
+  material.needsUpdate = true;
 }
 
 export function sunPatchMesh(count) {
