@@ -39,6 +39,7 @@ import {
   pullCamera,
   zoneAt,
 } from "./layout.js";
+import { TRAV_OUTER } from "./travertine-frame.js";
 import { hasEnteredName, mountPresence, readSortMode } from "./presence.js";
 import { aimRobot, createReceptionState, receptionBody, releaseRobotHeading, rememberRobotHeading, stepReception, stepYaw, turnRobot, yawAt } from "./reception.js";
 import { createReception } from "./robot.js";
@@ -60,6 +61,7 @@ import {
   allocFrameMeshes,
   writeFrameMeshes,
   finishFrameMeshes,
+  createTravertineMaterials,
   groundShadeMaterial,
   frameShadowMaterial,
   frameShadowMesh,
@@ -705,7 +707,7 @@ function paintAimFrame(index) {
   } else {
     const f = built.frames[index];
     const site = sites[f.siteIndex];
-    const half = { w: FRAME.w / 2, h: FRAME.h / 2 };
+    const half = { w: TRAV_OUTER.w / 2, h: TRAV_OUTER.h / 2 };
     const a = aimProject(f.x - half.w, f.y + half.h, f.z);
     const b = aimProject(f.x + half.w, f.y - half.h, f.z);
     const left = Math.min(a.x, b.x);
@@ -2262,11 +2264,12 @@ function pickFrame() {
     const t = ((frame.x - ox) * frame.nx + (frame.z - oz) * frame.nz) / denom;
     if (t < minT || t >= bestT) continue;
     const hy = oy + lookDir.y * t;
-    if (Math.abs(hy - frame.y) > FRAME.h * 0.5) continue;
+    // 洞石地层的碑式外包：上边 62mm、下边 88mm；行心沿用 layout.js 的 frame.y。
+    if (Math.abs(hy - frame.y) > TRAV_OUTER.h * 0.5) continue;
     const hx = ox + lookDir.x * t;
     const hz = oz + lookDir.z * t;
     const along = Math.abs(frame.nz) > 0.5 ? Math.abs(hx - frame.x) : Math.abs(hz - frame.z);
-    if (along > FRAME.w * 0.5) continue;
+    if (along > TRAV_OUTER.w * 0.5) continue;
     best = i;
     bestT = t;
     aimHit.x = Math.abs(frame.nz) > 0.5 ? hx - frame.x : hz - frame.z;
@@ -5243,7 +5246,8 @@ async function buildScene(data, arrange) {
   const ceilMat = lit(0x2c2c31, "room");
   // ceilMat 只给外壳和旧路径；普通厅真实天棚是下面的 ceilPlateMat。
   nightCeilMat = ceilMat;
-  const borderMat = lit(0xd5cfc6, "room");
+  // 全馆画框统一「洞石地层」（第215轮定稿，第216轮上线）：石体 + 黄铜铭牌，不再用统调暖灰边条。
+  const frameKit = createTravertineMaterials(renderer, sunShared, sunRoles.room, renderer.capabilities.getMaxAnisotropy());
   const matMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   attachFramePicture(matMat, sunShared, sunRoles.room);
   const leafMat = lit(0x7f957c, "room");
@@ -5637,12 +5641,14 @@ async function buildScene(data, arrange) {
         framesReady = true;
         return;
       }
-      const framePair = allocFrameMeshes(built.frames, borderMat, matMat);
+      const framePair = allocFrameMeshes(built.frames, null, matMat, frameKit);
       await paceRanges(built.frames.length, (from, to) => {
         writeFrameMeshes(built.frames, framePair, from, to);
       }, 1, 1);
       finishFrameMeshes(framePair);
-      stage(framePair.border);
+      stage(framePair.stone);
+      stage(framePair.plaque);
+      stage(framePair.plaqueFace);
       stage(framePair.mat);
       mats = framePair.mat;
       const white = new THREE.Color("#f7f3ec");

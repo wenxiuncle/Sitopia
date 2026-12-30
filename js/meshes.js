@@ -50,6 +50,7 @@ import {
   softenCastSun,
 } from "./day.js";
 import { CEIL_TILT, DOOR, DOOR_H, FLOOR_TILT, FRAME, FRAME_MARGIN, FRAME_WALL_GAP, HALL_A, HALL_B, INNER, LIFT, NORTH, PLAZA, PLAZA_CROSS_Z, PLAZA_PATH, SOUTH, STAIR_LAMP_H, STAIR_LAMP_R, STAIR_LIGHT, STORY, WALL_H, doorBoxes, liftLeaves } from "./layout.js";
+import { TRAV_BOTTOM, TRAV_OUTER, buildTravertineGeometries, makeTravertineEnvironment, makeTravertineTextures } from "./travertine-frame.js";
 
 const dummy = new THREE.Object3D();
 
@@ -98,22 +99,79 @@ export function boxMesh(boxes, material) {
   return commit(mesh);
 }
 
-export function allocFrameMeshes(frames, borderMat, matMat) {
-  const border = new THREE.InstancedMesh(new THREE.BoxGeometry(FRAME.w, FRAME.h, FRAME.d), borderMat, frames.length);
+/**
+ * 洞石地层材质套件（第215轮定稿、第216轮上线）。全部画框共用这一套：
+ * 石体 / 黄铜底盒 / 刻字面片都是 MeshStandardMaterial，自带程序化 PMREM 环境；
+ * 再挂 attachSun(role room)，让石面继续吃现场射灯的明暗。group 里没有 THREE 灯光。
+ */
+export function createTravertineMaterials(renderer, shared, role, anisotropy = 8) {
+  const envMap = makeTravertineEnvironment(renderer);
+  const tex = makeTravertineTextures(anisotropy);
+  const stone = new THREE.MeshStandardMaterial({
+    name: "trav-stone", map: tex.map, bumpMap: tex.bump, bumpScale: 1.1,
+    roughness: 0.9, metalness: 0, envMap, envMapIntensity: 1.2,
+  });
+  const plaque = new THREE.MeshStandardMaterial({
+    name: "trav-plaque", color: 0xd9b166, roughness: 0.28, metalness: 1.0, envMap, envMapIntensity: 1.15,
+  });
+  const plaqueFace = new THREE.MeshStandardMaterial({
+    name: "trav-plaque-face", map: tex.plaqueFace, roughness: 0.38, metalness: 0.68, envMap, envMapIntensity: 1.05,
+  });
+  attachSun(stone, shared, role, { physical: true, stoneGrade: true });
+  for (const m of [plaque, plaqueFace]) attachSun(m, shared, role, { physical: true });
+  return { stone, plaque, plaqueFace, envMap, textures: tex };
+}
+
+export function allocFrameMeshes(frames, borderMat, matMat, kit) {
   const mat = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(FRAME_MAT.w, FRAME_MAT.h),
     matMat,
     frames.length,
   );
-  return { border, mat };
+  // 没有 kit 的旧路径保留给 tools/selftest.mjs 的旧调用；馆内走 kit（洞石地层）。
+  if (!kit) {
+    const border = new THREE.InstancedMesh(new THREE.BoxGeometry(FRAME.w, FRAME.h, FRAME.d), borderMat, frames.length);
+    return { border, mat };
+  }
+  const geo = buildTravertineGeometries();
+  const stone = new THREE.InstancedMesh(geo.stone, kit.stone, frames.length);
+  const plaque = new THREE.InstancedMesh(geo.plaque, kit.plaque, frames.length);
+  const plaqueFace = new THREE.InstancedMesh(geo.plaqueFace, kit.plaqueFace, frames.length);
+  stone.name = "travertine-stone";
+  plaque.name = "travertine-plaque";
+  plaqueFace.name = "travertine-plaque-face";
+  return { stone, plaque, plaqueFace, mat };
 }
 
 export function writeFrameMeshes(frames, meshes, from, to) {
+  const color = new THREE.Color();
+  const end = Math.min(frames.length, to);
+  if (meshes.stone) {
+    // 洞石地层：局部原点在墙面外 20mm 的框背，正面 +z；画芯潜进内口凹槽 46.6mm。
+    // 墙位 f.z 仍是旧画框盒心（墙面外 50mm），所以局部框背世界位置 = f.z - f.nz * FRAME.d/2。
+    const backShift = FRAME.d / 2;
+    const stick = TRAV_OUTER.pictureZ - backShift;
+    for (let i = from; i < end; i++) {
+      const f = frames[i];
+      const rotY = f.nz < 0 ? Math.PI : 0;
+      dummy.rotation.set(0, rotY, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.position.set(f.x, f.y, f.z - f.nz * backShift);
+      dummy.updateMatrix();
+      meshes.stone.setMatrixAt(i, dummy.matrix);
+      meshes.plaque.setMatrixAt(i, dummy.matrix);
+      meshes.plaqueFace.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(f.x, f.y, f.z + f.nz * stick);
+      dummy.updateMatrix();
+      meshes.mat.setMatrixAt(i, dummy.matrix);
+      color.set(f.color);
+      meshes.mat.setColorAt(i, color);
+    }
+    return;
+  }
   const border = meshes.border;
   const mat = meshes.mat;
-  const color = new THREE.Color();
   const stick = FRAME.d / 2 + 0.012;
-  const end = Math.min(frames.length, to);
   for (let i = from; i < end; i++) {
     const f = frames[i];
     dummy.rotation.set(0, 0, 0);
@@ -132,13 +190,19 @@ export function writeFrameMeshes(frames, meshes, from, to) {
 
 export function finishFrameMeshes(meshes) {
   if (meshes.mat.instanceColor) meshes.mat.instanceColor.needsUpdate = true;
-  commit(meshes.border);
+  if (meshes.stone) {
+    commit(meshes.stone);
+    commit(meshes.plaque);
+    commit(meshes.plaqueFace);
+  } else {
+    commit(meshes.border);
+  }
   commit(meshes.mat);
   return meshes;
 }
 
-export function frameMeshes(frames, borderMat, matMat) {
-  const meshes = allocFrameMeshes(frames, borderMat, matMat);
+export function frameMeshes(frames, borderMat, matMat, kit) {
+  const meshes = allocFrameMeshes(frames, borderMat, matMat, kit);
   writeFrameMeshes(frames, meshes, 0, frames.length);
   return finishFrameMeshes(meshes);
 }
@@ -1061,6 +1125,8 @@ function patchSunShader(shader, shared, role, extra) {
   const useSpill = !!(role && role.spill && role.spill.value > 0.5);
   const gallery = (extra && extra.gallery) || "";
   const avatar = !!(extra && extra.avatar);
+  // 洞石专用展示调色：只进石体的片元程序，铜牌与别的 Standard 材质不跟着变。
+  const stoneGrade = !!(extra && extra.stoneGrade);
   shader.uniforms.uSunDir = role.dir || shared.dir;
   shader.uniforms.uSunTint = role.tint || shared.tint;
   shader.uniforms.uDoorTint = shared.doorTint;
@@ -1133,9 +1199,15 @@ function patchSunShader(shader, shared, role, extra) {
   );
   if (vertex === shader.vertexShader) throw new Error("阳光顶点着色器没有对上");
   shader.vertexShader = "varying vec3 vSunN;\nvarying vec3 vSunW;\n" + vertex;
+  // Basic 的 outgoingLight 是 reflectedLight.indirectDiffuse；Standard/Physical 是
+  // totalDiffuse + totalSpecular + totalEmissiveRadiance（洞石画框用）。两者都接受同一段灯照/阳光系数。
+  const BASIC_OUT = "vec3 outgoingLight = reflectedLight.indirectDiffuse;";
+  const PHYSICAL_OUT = "vec3 outgoingLight = totalDiffuse + totalSpecular + totalEmissiveRadiance;";
+  const outgoingAnchor = shader.fragmentShader.includes(BASIC_OUT) ? BASIC_OUT : shader.fragmentShader.includes(PHYSICAL_OUT) ? PHYSICAL_OUT : "";
+  if (!outgoingAnchor) throw new Error("阳光片元着色器没有对上");
   let fragment = shader.fragmentShader.replace(
-    "vec3 outgoingLight = reflectedLight.indirectDiffuse;",
-    `vec3 outgoingLight = reflectedLight.indirectDiffuse;
+    outgoingAnchor,
+    `${outgoingAnchor}
     vec3 nrm = normalize(vSunN);
     bool useLamp = uLampMode > 0.5;
     if (uLampMode > 2.5) {
@@ -1230,6 +1302,18 @@ function patchSunShader(shader, shared, role, extra) {
       }
     }
     outgoingLight *= sunTint * shade;
+    ${stoneGrade ? `{
+      // 洞石展示色（对齐定稿效果图 03_洞石地层）：设计稿的洞石是暖米金 / 浅麦色，亮面实测中位
+      // 约 RGB(218,199,164)，阴面约 (188,160,122)，纹理里留深色石孔。展厅低照度里原贴图直接
+      // 乘灯量会压成黄褐，所以只对石体在出光后补这一段：少收一点饱和、提亮、调成暖米金，再走
+      // ACES 压高光。凹凸、石孔、射灯明暗都保留，铭牌不参与。改数后须回顶楼普通厅实拍对色。
+      vec3 travC = outgoingLight;
+      float travL = dot(travC, vec3(0.2126, 0.7152, 0.0722));
+      travC = mix(vec3(travL), travC, 0.90);
+      travC = travC * vec3(1.470, 1.425, 1.240) + vec3(0.160, 0.118, 0.086);
+      travC = clamp((travC * (2.51 * travC + 0.03)) / (travC * (2.43 * travC + 0.59) + 0.14), 0.0, 1.0);
+      outgoingLight = travC;
+    }` : ""}
     ${avatar ? `{
       // 人物比建筑更怕"一块平色"：天光/灯越是从上方来，头顶与肩面越亮，朝下和背光处收深；
       // 室内再按现场灯量拉开明暗，暗角里不发光。只改人物专用 program，墙、地、家具一位不动。
@@ -1503,7 +1587,11 @@ export function attachSun(material, shared, role, extra) {
   // 相邻材质可能共用先编译的那个 program，后挂上的灯层会被顶掉。
   const gallery = (extra && extra.gallery) || "";
   const avatar = !!(extra && extra.avatar);
-  material.customProgramCacheKey = () => "museum-sun-24" + sunVariant(role) + (washed ? "-wash" : "") + (gallery ? "-gal-" + gallery : "") + (avatar ? "-avatar" : "");
+  // 洞石专用展示调色：只进石体的片元程序，铜牌与别的 Standard 材质不跟着变。
+  const stoneGrade = !!(extra && extra.stoneGrade);
+  // Basic 与 Standard/Physical 的片元源码不同、注入锚点不同，缓存键必须分开。
+  const physical = !!(extra && extra.physical);
+  material.customProgramCacheKey = () => "museum-sun-24" + sunVariant(role) + (washed ? "-wash" : "") + (gallery ? "-gal-" + gallery : "") + (avatar ? "-avatar" : "") + (physical ? "-phys" : "") + (stoneGrade ? "-trav-grade2" : "");
 }
 
 // 画芯共用一张图集。frameUv 是格子偏移和缩放。
@@ -1667,7 +1755,8 @@ export function frameShadowMesh(frames, material, from = 0, to = frames.length, 
     dummy.scale.set(1, 1, 1);
     dummy.position.set(
       f.x,
-      f.y - FRAME.h / 2 + FRAME_SHADE.overlap - FRAME_SHADE.height / 2,
+      // 洞石地层底边比旧 6cm 等宽框低 28mm（下边宽 88mm），软影跟着下沿走。
+      f.y - (FRAME_MAT.h / 2 + TRAV_BOTTOM) + FRAME_SHADE.overlap - FRAME_SHADE.height / 2,
       f.z - f.nz * (FRAME.d / 2 + FRAME_WALL_GAP * 0.35),
     );
     dummy.updateMatrix();
