@@ -1550,14 +1550,26 @@ function addTopClose(blocks, dress, handrails, floor) {
   pushAlignedPosts(dress, xRail, z0, xRail, z1, y, postTop, true);
 }
 
+// 二楼起每层楼梯角只放一盆，从四款低面数植栽里按固定种子逐层抽选。
+// 固定种子让随机分布不随刷新或排序改变；1–14 层分布为 油橄榄3 / 琴叶榕4 / 龟背竹4 / 虎尾兰3，
+// 相邻两层不重样，任意连续五层四款齐全。一楼门厅的三盆旧植栽仍由 addPlants 保留。
+export const GALLERY_PLANT_KINDS = Object.freeze(["olive", "fiddle", "monstera", "snake"]);
+
+export function galleryPlantKind(floor) {
+  let h = Math.imul((floor ^ 1764) >>> 0, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return GALLERY_PLANT_KINDS[(h >>> 0) % GALLERY_PLANT_KINDS.length];
+}
+
 function addTurnPlant(plants, floor) {
-  const kind = (floor * 5 + 1) % 3;
   plants.push({
     x: LAND_X0 - 0.95,
     z: LAND_Z0 - 0.95,
     y: floor * STORY,
     s: 0.96 + ((floor * 3) % 4) * 0.08,
-    kind,
+    kind: galleryPlantKind(floor),
     floor,
   });
 }
@@ -1754,7 +1766,8 @@ function addPlants(plants, floors, artFloor) {
     { x: -2.8, z: -19.4 },
   ];
   const scales = [1.28, 1.02, 1.42];
-  for (let floor = 0; floor < floors; floor++) {
+  // 二楼起原有的普通盆栽、楼梯角旧盆栽全部由四款低面数植栽替换，这里只保留一楼门厅三盆。
+  for (let floor = 0; floor < Math.min(floors, 1); floor++) {
     const ox = (floor % 3) * 0.65;
     const oz = (floor % 4) * 0.32;
     for (let i = 0; i < spots.length; i++) {

@@ -19,6 +19,7 @@ import {
   STORY,
   WALL_H,
   WALL_T,
+  GALLERY_PLANT_KINDS,
   buildMuseum,
   blocked,
   doorBoxes,
@@ -783,13 +784,40 @@ function checkBuild(sites, label) {
   const floorNormal = new THREE.Vector3(0, 0, 1).applyQuaternion(level.floor.quaternion);
   assert(floorNormal.y > 0.9, `${label} built floor faces up`);
 
-  const kinds = [new Set(), new Set()];
+  // 一楼保留三盆旧盆栽（数字 kind 0/1/2）；二楼起每层只在楼梯角放一盆四款低面数植栽之一（字符串 kind）。
+  const lobbyKinds = new Set();
+  const galleryByFloor = new Map();
+  let legacyOutsideLobby = 0;
   for (let i = 0; i < built.plants.length; i++) {
     const plant = built.plants[i];
-    if (plant.floor < 2) kinds[plant.floor].add(plant.kind);
+    if (plant.floor === 0) {
+      assert(Number.isInteger(plant.kind), `${label} lobby plant ${i} lost its legacy kind`);
+      lobbyKinds.add(plant.kind);
+      continue;
+    }
+    if (typeof plant.kind !== "string") legacyOutsideLobby++;
+    else galleryByFloor.set(plant.floor, (galleryByFloor.get(plant.floor) || []).concat(plant.kind));
   }
-  const artPlantCut = built.art ? 2 : 0;
-  assert(built.plants.length === built.floors * 3 + Math.max(0, built.floors - 1) - artPlantCut, `${label} plants ${built.plants.length}`);
+  assert(built.plants.length === built.floors + 2, `${label} plants ${built.plants.length} != lobby 3 + one per upper floor`);
+  assert(lobbyKinds.size === 3, `${label} lobby plants repeat a kind`);
+  assert(legacyOutsideLobby === 0, `${label} upper floors still contain ${legacyOutsideLobby} legacy plants`);
+  assert(galleryByFloor.size === Math.max(0, built.floors - 1), `${label} upper floors with a gallery plant ${galleryByFloor.size}`);
+  const allGalleryKinds = new Set();
+  const plantCounts = {};
+  for (let floor = 1; floor < built.floors; floor++) {
+    const at = galleryByFloor.get(floor) || [];
+    assert(at.length === 1, `${label} floor ${floor + 1} has ${at.length} stair-corner plants`);
+    assert(GALLERY_PLANT_KINDS.includes(at[0]), `${label} floor ${floor + 1} has unknown gallery plant ${at[0]}`);
+    assert(galleryByFloor.get(floor - 1) == null || floor === 1 || galleryByFloor.get(floor - 1)[0] !== at[0], `${label} floors ${floor} and ${floor + 1} repeat a plant`);
+    allGalleryKinds.add(at[0]);
+    plantCounts[at[0]] = (plantCounts[at[0]] || 0) + 1;
+  }
+  if (built.floors > 1) {
+    const corner = built.plants.filter((plant) => plant.floor >= 1);
+    assert(corner.every((plant) => plant.x > 12 && Math.abs(plant.z - 0.2) < 1e-9 && Math.abs(plant.y - plant.floor * STORY) < 1e-9), `${label} gallery plant left the stair corner`);
+    assert(allGalleryKinds.size === GALLERY_PLANT_KINDS.length, `${label} shuffled gallery plants use ${allGalleryKinds.size} of ${GALLERY_PLANT_KINDS.length} kinds`);
+    assert(Math.max(...Object.values(plantCounts)) - Math.min(...Object.values(plantCounts)) <= 1, `${label} gallery plant shuffle is lopsided ${JSON.stringify(plantCounts)}`);
+  }
   assert(built.yard && built.yard.filter((item) => item.kind === "tree").length >= 12, `${label} plaza trees`);
   assert(built.yard.every((item) => Math.abs(item.x) > 6 || item.z > 12), `${label} plaza dress blocks the door`);
   const liftFace = LIFT.xDoor + 0.12;
@@ -800,11 +828,6 @@ function checkBuild(sites, label) {
   const jambSkinX = jambLeaf.maxX + 0.004;
   const jambSkins = built.white.filter((wall) => Math.abs(wall.minX - jambSkinX) < 1e-4 && Math.abs(wall.maxX - liftFace) < 1e-4 && wall.maxZ - wall.minZ > 0.5 && !(wall.base > 0));
   assert(jambSkins.length === 2, `${label} lift front wall ${jambSkins.length}`);
-  assert(kinds[0].size === 3, `${label} lobby plants repeat a kind`);
-  if (built.floors > 1) {
-    const sig = (floor) => built.plants.filter((plant) => plant.floor === floor).map((plant) => plant.kind).join(",");
-    assert(sig(0) !== sig(1), `${label} second lobby copies the first plants`);
-  }
   assert(LIFT.capacity === 10 && LIFT.carW >= 3.4 && LIFT.carD >= 2.4 && Math.abs(LIFT.doorW - 1.8) < 0.02 && LIFT.winW > LIFT.doorW + 0.3 && LIFT.cabH >= 3.9 && LIFT.cabH < WALL_H - 0.6, `${label} lift is not the widened 10-person car`);
   assert(LIFT.cz < -1 && LIFT.cz > -6, `${label} lift is not mid-lobby ${LIFT.cz}`);
   assert(blocked(LIFT.xDoor, LIFT.z0 - 0.08, 0.05, built.walls, 0), `${label} lift side is open`);

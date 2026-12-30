@@ -1,4 +1,5 @@
 import * as THREE from "../vendor/three.module.min.js";
+import { buildGalleryPlantGeometry, GALLERY_PLANT_KINDS } from "./gallery-plants.js";
 import { treeGeometry, treeKind, treePose, treeShadowParts } from "./plaza-trees.js";
 import { buildBenchGeometry } from "./plaza-bench.js";
 import { buildPlazaFlowerGeometry } from "./plaza-flowers.js";
@@ -244,6 +245,34 @@ export function plantMeshes(plants, potMat, leafMat) {
   commit(pots);
   for (let k = 0; k < leaves.length; k++) if (leaves[k]) commit(leaves[k]);
   return { pots, leaves };
+}
+
+// 二楼起楼梯角的四款低面数植栽：每款一个 InstancedMesh，几何自带顶点色（盆、土、枝、叶全在一体）。
+export function galleryPlantMeshes(plants, material) {
+  const groups = new Map();
+  for (const p of plants) {
+    const kind = p.kind;
+    if (!groups.has(kind)) groups.set(kind, { geometry: buildGalleryPlantGeometry(kind), plants: [] });
+    groups.get(kind).plants.push(p);
+  }
+  const meshes = [];
+  for (const kind of GALLERY_PLANT_KINDS) {
+    const group = groups.get(kind);
+    if (!group) continue;
+    const mesh = new THREE.InstancedMesh(group.geometry, material, group.plants.length);
+    for (let i = 0; i < group.plants.length; i++) {
+      const p = group.plants[i];
+      dummy.rotation.order = "XYZ";
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(p.s);
+      dummy.position.set(p.x, p.y || 0, p.z);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    }
+    mesh.name = "gallery-plants-" + kind;
+    meshes.push(commit(mesh));
+  }
+  return meshes;
 }
 
 const SPOT_R = 1.85;

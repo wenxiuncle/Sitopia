@@ -63,6 +63,7 @@ import {
   groundShadeMaterial,
   frameShadowMaterial,
   frameShadowMesh,
+  galleryPlantMeshes,
   handrailMesh,
   labelMeshes,
   lampTexture,
@@ -5248,6 +5249,8 @@ async function buildScene(data, arrange) {
   attachFramePicture(matMat, sunShared, sunRoles.room);
   const potMat = lit(0xc2b2a4, "room");
   const leafMat = lit(0x7f957c, "room");
+  // 楼梯角的四款低面数植栽：顶点色自带盆、土、枝、叶，叶片用单三角双面呈现。
+  const galleryPlantMat = lit(0xffffff, "room", { vertexColors: true, side: THREE.DoubleSide });
   const latticeMat = lit(0x7a4036, "open");
   const finMat = lit(0x5c3028, "open");
   const grooveMat = lit(0xd4cfc4, "open");
@@ -5675,9 +5678,17 @@ async function buildScene(data, arrange) {
     hangFrames().catch((err) => console.error(err));
   };
   if (built.plants.length) {
-    const plants = plantMeshes(built.plants, potMat, leafMat);
-    if (plants.pots) stage(plants.pots);
-    for (let i = 0; i < plants.leaves.length; i++) if (plants.leaves[i]) stage(plants.leaves[i]);
+    // 一楼仍是旧的三盆；二楼起全部改为楼梯角四款低面数植栽，数字 kind 与字符串 kind 各走各的网格。
+    const legacyPlants = built.plants.filter((p) => typeof p.kind === "number");
+    const galleryPlants = built.plants.filter((p) => typeof p.kind === "string");
+    if (legacyPlants.length) {
+      const plants = plantMeshes(legacyPlants, potMat, leafMat);
+      if (plants.pots) stage(plants.pots);
+      for (let i = 0; i < plants.leaves.length; i++) if (plants.leaves[i]) stage(plants.leaves[i]);
+    }
+    if (galleryPlants.length) {
+      for (const mesh of galleryPlantMeshes(galleryPlants, galleryPlantMat)) stage(mesh);
+    }
     // 盆栽只留紧贴盆底的接地阴，不再在周围摊一圈 60 厘米宽的灰环。
     const plantShade = groundShadeMaterial(0.52);
     shadowMesh = plantShadowMesh(built.plants, plantShade);
