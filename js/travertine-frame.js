@@ -155,12 +155,11 @@ function fbm(seed, px, py, octaves = 5) {
   return (x, y) => { let v = 0; for (const s of ns) v += s.n(x, y) * s.amp; return v / norm; };
 }
 
-/* 罗马洞石：层理 + 孔洞；颜色图 + 凹凸图（与设计定稿同一套算法与种子）。 */
+/* 罗马洞石：层理 + 孔洞；只生成颜色图（与设计定稿同一套算法与种子），不再生成凹凸图。 */
 function makeTravertine(aniso) {
   const S = 1024;
   const c = makeCanvas(S, S), ctx = c.getContext("2d");
-  const bc = makeCanvas(S, S), bctx = bc.getContext("2d");
-  const img = ctx.createImageData(S, S), bimg = bctx.createImageData(S, S);
+  const img = ctx.createImageData(S, S);
   const layers = fbm(301, 2, 11, 5), fine = fbm(401, 5, 40, 4), blotch = fbm(499, 3, 5, 4), grain = fbm(601, 64, 64, 3);
   for (let y = 0; y < S; y++) {
     for (let x = 0; x < S; x++) {
@@ -175,12 +174,9 @@ function makeTravertine(aniso) {
       col = [clamp(col[0] + sp, 0, 255), clamp(col[1] + sp, 0, 255), clamp(col[2] + sp, 0, 255)];
       const i = (x + y * S) * 4;
       img.data[i] = col[0]; img.data[i + 1] = col[1]; img.data[i + 2] = col[2]; img.data[i + 3] = 255;
-      const h = clamp(0.62 + (f - 0.5) * 0.5 + (gr - 0.5) * 0.35);
-      const hv = Math.round(h * 255);
-      bimg.data[i] = hv; bimg.data[i + 1] = hv; bimg.data[i + 2] = hv; bimg.data[i + 3] = 255;
     }
   }
-  ctx.putImageData(img, 0, 0); bctx.putImageData(bimg, 0, 0);
+  ctx.putImageData(img, 0, 0);
   // 细长层理线
   const r = rng(733);
   for (let k = 0; k < 90; k++) {
@@ -191,7 +187,7 @@ function makeTravertine(aniso) {
     for (let x = 0; x <= S; x += 10) { const y = y0 + Math.sin((x / S) * per * 6.283 + ph) * amp; if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
     ctx.stroke();
   }
-  // 孔洞：按层聚集，拉长椭圆，暗心亮缘、凹坑压暗
+  // 孔洞：按层聚集，拉长椭圆，暗心亮缘
   const pit = (x, y, rx, ry, strength) => {
     let g = ctx.createRadialGradient(x, y, 0, x, y, Math.max(rx, ry));
     g.addColorStop(0, `rgba(74,58,42,${0.78 * strength})`);
@@ -202,12 +198,6 @@ function makeTravertine(aniso) {
     ctx.strokeStyle = `rgba(246,238,220,${0.35 * strength})`;
     ctx.lineWidth = 1;
     ctx.beginPath(); ctx.ellipse(x - rx * 0.08, y - ry * 0.22, rx, ry, 0, Math.PI * 0.95, Math.PI * 1.95); ctx.stroke();
-    g = bctx.createRadialGradient(x, y, 0, x, y, Math.max(rx, ry));
-    g.addColorStop(0, `rgba(0,0,0,${0.9 * strength})`);
-    g.addColorStop(0.6, `rgba(20,20,20,${0.55 * strength})`);
-    g.addColorStop(1, "rgba(40,40,40,0)");
-    bctx.save(); bctx.translate(x, y); bctx.scale(rx / Math.max(rx, ry), ry / Math.max(rx, ry)); bctx.translate(-x, -y);
-    bctx.fillStyle = g; bctx.beginPath(); bctx.arc(x, y, Math.max(rx, ry), 0, 6.283); bctx.fill(); bctx.restore();
   };
   for (let k = 0; k < 1700; k++) {
     const bandY = ((Math.floor(r() * 26) + 0.5) / 26) * S + (r() - 0.5) * 46;
@@ -215,7 +205,7 @@ function makeTravertine(aniso) {
     const rx = 1.6 + Math.pow(r(), 2.2) * 13, ry = rx * (0.22 + r() * 0.36);
     pit(x, y, rx, ry, 0.45 + r() * 0.5);
   }
-  return { map: toTexture(c, { aniso }), bump: toTexture(bc, { srgb: false, aniso }) };
+  return { map: toTexture(c, { aniso }) };
 }
 
 /* 黄铜铭牌正面：拉丝 + 细线内框 + 阴刻字。 */
@@ -264,11 +254,11 @@ function makePlaqueFace(aniso, text = "QUZHAN MUSEUM  ·  COLLECTION  003") {
   return toTexture(c, { aniso });
 }
 
-/** 一次性生成洞石地图（1024²）、凹凸图与黄铜刻字图。 */
+/** 一次性生成洞石颜色图（1024²）与黄铜刻字图；凹凸图自第219轮起不再生成。 */
 export function makeTravertineTextures(anisotropy = 8) {
   const aniso = Math.max(1, Math.min(8, anisotropy || 1));
   const trav = makeTravertine(aniso);
-  return { map: trav.map, bump: trav.bump, plaqueFace: makePlaqueFace(aniso) };
+  return { map: trav.map, plaqueFace: makePlaqueFace(aniso) };
 }
 
 /* ---------- 给 Standard 材质用的暖调展厅反射环境（等距柱状 → PMREM） ---------- */

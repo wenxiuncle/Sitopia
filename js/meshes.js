@@ -108,7 +108,7 @@ export function createTravertineMaterials(renderer, shared, role, anisotropy = 8
   const envMap = makeTravertineEnvironment(renderer);
   const tex = makeTravertineTextures(anisotropy);
   const stone = new THREE.MeshStandardMaterial({
-    name: "trav-stone", map: tex.map, bumpMap: tex.bump, bumpScale: 1.1,
+    name: "trav-stone", map: tex.map,
     roughness: 0.9, metalness: 0, envMap, envMapIntensity: 1.2,
   });
   const plaque = new THREE.MeshStandardMaterial({
@@ -1306,7 +1306,7 @@ function patchSunShader(shader, shared, role, extra) {
       // 洞石展示色（对齐定稿效果图 03_洞石地层）：设计稿的洞石是暖米金 / 浅麦色，亮面实测中位
       // 约 RGB(218,199,164)，阴面约 (188,160,122)，纹理里留深色石孔。展厅低照度里原贴图直接
       // 乘灯量会压成黄褐，所以只对石体在出光后补这一段：少收一点饱和、提亮、调成暖米金，再走
-      // ACES 压高光。凹凸、石孔、射灯明暗都保留，铭牌不参与。改数后须回顶楼普通厅实拍对色。
+      // ACES 压高光。石孔、射灯明暗都保留（凹凸图自第219轮起已去掉），铭牌不参与。改数后须回顶楼普通厅实拍对色。
       vec3 travC = outgoingLight;
       float travL = dot(travC, vec3(0.2126, 0.7152, 0.0722));
       travC = mix(vec3(travL), travC, 0.90);
