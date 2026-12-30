@@ -1550,9 +1550,9 @@ function addTopClose(blocks, dress, handrails, floor) {
   pushAlignedPosts(dress, xRail, z0, xRail, z1, y, postTop, true);
 }
 
-// 二楼起每层楼梯角只放一盆，从四款低面数植栽里按固定种子逐层抽选。
-// 固定种子让随机分布不随刷新或排序改变；1–14 层分布为 油橄榄3 / 琴叶榕4 / 龟背竹4 / 虎尾兰3，
-// 相邻两层不重样，任意连续五层四款齐全。一楼门厅的三盆旧植栽仍由 addPlants 保留。
+// 全馆每层只在楼梯角放一盆，从四款低面数植栽里按固定种子逐层抽选。
+// 固定种子让随机分布不随刷新或排序改变；1–15 层分布为 油橄榄4 / 琴叶榕4 / 龟背竹4 / 虎尾兰3，
+// 相邻两层不重样，任意连续五层四款齐全。一楼原本的三盆门厅植栽已全部移除。
 export const GALLERY_PLANT_KINDS = Object.freeze(["olive", "fiddle", "monstera", "snake"]);
 
 export function galleryPlantKind(floor) {
@@ -1757,34 +1757,6 @@ function addRoomLights(floors) {
     });
   }
   return { leds, sconces };
-}
-
-function addPlants(plants, floors, artFloor) {
-  const spots = [
-    { x: -10.2, z: -8.2 },
-    { x: 6.4, z: -13.6 },
-    { x: -2.8, z: -19.4 },
-  ];
-  const scales = [1.28, 1.02, 1.42];
-  // 二楼起原有的普通盆栽、楼梯角旧盆栽全部由四款低面数植栽替换，这里只保留一楼门厅三盆。
-  for (let floor = 0; floor < Math.min(floors, 1); floor++) {
-    const ox = (floor % 3) * 0.65;
-    const oz = (floor % 4) * 0.32;
-    for (let i = 0; i < spots.length; i++) {
-      const z = spots[i].z - oz;
-      // 艺术厅门帘以北不摆植物。门厅那一棵 z 仍在门帘南侧。
-      if (floor === artFloor && z < HALL_A) continue;
-      const kind = (i + floor) % 3;
-      plants.push({
-        x: spots[i].x + ox,
-        z,
-        y: floor * STORY,
-        s: scales[kind] * (0.94 + (floor % 3) * 0.04),
-        kind,
-        floor,
-      });
-    }
-  }
 }
 
 function artSlab(minX, maxX, minY, maxY, minZ, maxZ) {
@@ -2719,8 +2691,7 @@ export function buildMuseum(sites, arrange, sortMode) {
   }
 
   const plants = [];
-  addPlants(plants, floorCount, artIndex);
-  for (let f = 1; f < floorCount; f++) addTurnPlant(plants, f);
+  for (let f = 0; f < floorCount; f++) addTurnPlant(plants, f);
   const props = addLobbyDress(blocks, floorCount);
   const roomLights = addRoomLights(floorCount);
   const yard = [];

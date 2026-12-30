@@ -204,50 +204,7 @@ export function cellUv(col, row, cols, rows) {
   return [u, v, su, sv];
 }
 
-function plantSlot(list, index) {
-  const mesh = list[index];
-  if (!mesh) return null;
-  return mesh;
-}
-
-export function plantMeshes(plants, potMat, leafMat) {
-  if (!plants.length) return { pots: null, leaves: [] };
-  const pots = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.2, 0.28, 6), potMat, plants.length);
-  const shapes = [
-    new THREE.ConeGeometry(0.34, 0.62, 6),
-    new THREE.SphereGeometry(0.34, 7, 5),
-    new THREE.ConeGeometry(0.52, 0.28, 7),
-  ];
-  const counts = [0, 0, 0];
-  for (let i = 0; i < plants.length; i++) counts[plants[i].kind || 0] += 1;
-  const leaves = [];
-  for (let k = 0; k < 3; k++) {
-    leaves.push(counts[k] ? new THREE.InstancedMesh(shapes[k], leafMat, counts[k]) : null);
-  }
-  const cursor = [0, 0, 0];
-  for (let i = 0; i < plants.length; i++) {
-    const p = plants[i];
-    const kind = p.kind || 0;
-    const y = p.y || 0;
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(p.s, p.s, p.s);
-    dummy.position.set(p.x, y + 0.14 * p.s, p.z);
-    dummy.updateMatrix();
-    pots.setMatrixAt(i, dummy.matrix);
-    const leaf = plantSlot(leaves, kind);
-    const slot = cursor[kind]++;
-    if (kind === 1) dummy.scale.set(p.s * 1.35, p.s * 0.85, p.s * 1.35);
-    if (kind === 2) dummy.scale.set(p.s * 1.15, p.s * 0.9, p.s * 1.15);
-    dummy.position.set(p.x, y + (kind === 1 ? 0.5 : kind === 2 ? 0.42 : 0.59) * p.s, p.z);
-    dummy.updateMatrix();
-    leaf.setMatrixAt(slot, dummy.matrix);
-  }
-  commit(pots);
-  for (let k = 0; k < leaves.length; k++) if (leaves[k]) commit(leaves[k]);
-  return { pots, leaves };
-}
-
-// 二楼起楼梯角的四款低面数植栽：每款一个 InstancedMesh，几何自带顶点色（盆、土、枝、叶全在一体）。
+// 全馆每层楼梯角的四款低面数植栽：每款一个 InstancedMesh，几何自带顶点色（盆、土、枝、叶全在一体）。
 export function galleryPlantMeshes(plants, material) {
   const groups = new Map();
   for (const p of plants) {
