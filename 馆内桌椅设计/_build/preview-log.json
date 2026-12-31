@@ -1,0 +1,72 @@
+{
+ "startedAt": "2026-12-31T06:20:11.199Z",
+ "preview": true,
+ "jobs": [
+  {
+   "view": "hero",
+   "file": "馆内桌椅设计\\_build\\preview\\preview_hero.png",
+   "size": [
+    1200,
+    800
+   ],
+   "propTriangles": 1994,
+   "propMeshes": 26,
+   "sceneTriangles": 2006,
+   "calls": 32,
+   "ms": 3463
+  },
+  {
+   "view": "vase",
+   "file": "馆内桌椅设计\\_build\\preview\\preview_vase.png",
+   "size": [
+    1100,
+    800
+   ],
+   "propTriangles": 1994,
+   "propMeshes": 26,
+   "sceneTriangles": 1628,
+   "calls": 28,
+   "ms": 715
+  },
+  {
+   "view": "chair",
+   "file": "馆内桌椅设计\\_build\\preview\\preview_chair.png",
+   "size": [
+    1100,
+    800
+   ],
+   "propTriangles": 1994,
+   "propMeshes": 26,
+   "sceneTriangles": 382,
+   "calls": 6,
+   "ms": 708
+  },
+  {
+   "view": "rear",
+   "file": "馆内桌椅设计\\_build\\preview\\preview_rear.png",
+   "size": [
+    1100,
+    800
+   ],
+   "propTriangles": 1994,
+   "propMeshes": 26,
+   "sceneTriangles": 1978,
+   "calls": 29,
+   "ms": 757
+  },
+  {
+   "view": "plan",
+   "file": "馆内桌椅设计\\_build\\preview\\preview_plan.png",
+   "size": [
+    1100,
+    760
+   ],
+   "propTriangles": 1994,
+   "propMeshes": 26,
+   "sceneTriangles": 2006,
+   "calls": 32,
+   "ms": 800
+  }
+ ],
+ "ok": true
+}

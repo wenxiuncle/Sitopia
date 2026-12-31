@@ -3,6 +3,7 @@ import { buildGalleryPlantGeometry, GALLERY_PLANT_KINDS } from "./gallery-plants
 import { treeGeometry, treeKind, treePose, treeShadowParts } from "./plaza-trees.js";
 import { buildBenchGeometry } from "./plaza-bench.js";
 import { buildPlazaFlowerGeometry } from "./plaza-flowers.js";
+import { buildLobbySetGeometries } from "./lobby-set.js";
 import {
   LAMP_AMBI,
   LAMP_AMBI_FAR,
@@ -3121,19 +3122,14 @@ function paintInstances(geo, material, count, place, tint) {
   return commit(mesh);
 }
 
-function chairTint(floor) {
-  const color = new THREE.Color();
-  color.setHSL(((floor * 47) % 360) / 360, 0.46, 0.46);
-  return color;
+// 圆桌套装使用 js/lobby-set.js 的几何（与效果图/离线校验同一份），每层各一套实例。
+let lobbySetGeometries = null;
+function lobbySetParts() {
+  if (!lobbySetGeometries) lobbySetGeometries = buildLobbySetGeometries();
+  return lobbySetGeometries;
 }
 
-function spinFlat(yaw, lx, lz) {
-  const c = Math.cos(yaw);
-  const s = Math.sin(yaw);
-  return { x: lx * c + lz * s, z: -lx * s + lz * c };
-}
-
-// 灭火器、圆桌、椅子、花瓶都是重复的小物体，各用一份实例，不给每层单独材质。
+// 灭火器与整套圆桌椅都是重复的小物体，各用一份实例，不给每层单独材质。
 export function lobbyPropMeshes(extinguishers, tables, mats) {
   const root = new THREE.Group();
   const cans = extinguishers || [];
@@ -3181,79 +3177,22 @@ export function lobbyPropMeshes(extinguishers, tables, mats) {
       dummy.scale.set(1, 1, 1);
       dummy.position.set(cans[i].x + aisle(i) * 0.12, foot(i) + 0.2, cans[i].z);
     }));
-    root.add(paintInstances(new THREE.BoxGeometry(0.01, 0.09, 0.055), mats.vase, cans.length, (i) => {
+    root.add(paintInstances(new THREE.BoxGeometry(0.01, 0.09, 0.055), mats.label, cans.length, (i) => {
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(1, 1, 1);
       dummy.position.set(cans[i].x + aisle(i) * 0.08, foot(i) + 0.26, cans[i].z);
     }));
   }
   if (!sets.length) return root.children.length ? root : null;
-  const chairs = sets.length * 2;
-  const seatX = 1.32;
-  const footOf = (table) => table.y + 0.046;
-  const tintChair = (index) => chairTint(sets[Math.floor(index / 2)].floor || 0);
-  root.add(paintInstances(new THREE.CylinderGeometry(0.8, 0.8, 0.05, 20), mats.wood, sets.length, (i) => {
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.position.set(sets[i].x, footOf(sets[i]) + 0.84, sets[i].z);
-  }));
-  root.add(paintInstances(new THREE.CylinderGeometry(0.085, 0.11, 0.78, 10), mats.wood, sets.length, (i) => {
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.position.set(sets[i].x, footOf(sets[i]) + 0.42, sets[i].z);
-  }));
-  root.add(paintInstances(new THREE.BoxGeometry(0.66, 0.05, 0.64), mats.chair, chairs, (i) => {
-    const table = sets[Math.floor(i / 2)];
-    const side = i % 2 === 0 ? -1 : 1;
-    const yaw = side < 0 ? -Math.PI / 2 : Math.PI / 2;
-    dummy.rotation.set(0, yaw, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.position.set(table.x + side * seatX, footOf(table) + 0.52, table.z);
-  }, tintChair));
-  root.add(paintInstances(new THREE.BoxGeometry(0.66, 0.68, 0.06), mats.chair, chairs, (i) => {
-    const table = sets[Math.floor(i / 2)];
-    const side = i % 2 === 0 ? -1 : 1;
-    const yaw = side < 0 ? -Math.PI / 2 : Math.PI / 2;
-    const back = spinFlat(yaw, 0, 0.32);
-    dummy.rotation.set(0, yaw, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.position.set(table.x + side * seatX + back.x, footOf(table) + 0.8, table.z + back.z);
-  }, tintChair));
-  root.add(paintInstances(new THREE.BoxGeometry(0.05, 0.5, 0.05), mats.chair, chairs * 4, (i) => {
-    const chair = Math.floor(i / 4);
-    const table = sets[Math.floor(chair / 2)];
-    const side = chair % 2 === 0 ? -1 : 1;
-    const yaw = side < 0 ? -Math.PI / 2 : Math.PI / 2;
-    const corner = i % 4;
-    const lx = corner < 2 ? -0.25 : 0.25;
-    const lz = corner % 2 === 0 ? -0.24 : 0.24;
-    const leg = spinFlat(yaw, lx, lz);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.position.set(table.x + side * seatX + leg.x, footOf(table) + 0.26, table.z + leg.z);
-  }, (i) => tintChair(Math.floor(i / 4))));
-  root.add(paintInstances(new THREE.CylinderGeometry(0.055, 0.07, 0.2, 10), mats.vase, sets.length, (i) => {
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.position.set(sets[i].x, footOf(sets[i]) + 0.98, sets[i].z);
-  }));
-  const blooms = [
-    { x: 0.06, y: 1.18, z: 0.02, s: 1.15 },
-    { x: -0.06, y: 1.22, z: -0.02, s: 1.05 },
-    { x: 0.02, y: 1.26, z: -0.06, s: 1 },
-    { x: -0.02, y: 1.16, z: 0.07, s: 0.95 },
-  ];
-  for (let b = 0; b < blooms.length; b++) {
-    const bloom = blooms[b];
-    root.add(paintInstances(new THREE.CylinderGeometry(0.008, 0.008, 0.16, 5), mats.stem, sets.length, (i) => {
+  // 套装几何以地面 y=0 为底；桌锚点 table.y 比楼板顶面低 0.056，实例抬到旧家具落地高度。
+  const floorLift = 0.056;
+  for (const part of lobbySetParts()) {
+    const material = mats[part.material];
+    if (!material) throw new Error("lobby set material missing: " + part.material);
+    root.add(paintInstances(part.geometry, material, sets.length, (i) => {
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(1, 1, 1);
-      dummy.position.set(sets[i].x + bloom.x, sets[i].y + bloom.y - 0.034, sets[i].z + bloom.z);
-    }));
-    root.add(paintInstances(new THREE.SphereGeometry(0.045, 8, 6), mats.flowers[b], sets.length, (i) => {
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(bloom.s, bloom.s, bloom.s);
-      dummy.position.set(sets[i].x + bloom.x, sets[i].y + 0.046 + bloom.y, sets[i].z + bloom.z);
+      dummy.position.set(sets[i].x, sets[i].y + floorLift, sets[i].z);
     }));
   }
   return root;

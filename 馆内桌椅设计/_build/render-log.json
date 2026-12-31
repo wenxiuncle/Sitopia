@@ -1,0 +1,107 @@
+{
+ "startedAt": "2026-12-31T06:15:53.974Z",
+ "preview": false,
+ "jobs": [
+  {
+   "view": "hero",
+   "file": "馆内桌椅设计\\效果图\\01_整体主视角.png",
+   "size": [
+    1800,
+    1200
+   ],
+   "propTriangles": 1994,
+   "propMeshes": 26,
+   "sceneTriangles": 2006,
+   "calls": 32,
+   "ms": 3851
+  },
+  {
+   "view": "vase",
+   "file": "馆内桌椅设计\\效果图\\02_花瓶与洞石台面特写.png",
+   "size": [
+    1500,
+    1100
+   ],
+   "propTriangles": 1994,
+   "propMeshes": 26,
+   "sceneTriangles": 1628,
+   "calls": 28,
+   "ms": 849
+  },
+  {
+   "view": "chair",
+   "file": "馆内桌椅设计\\效果图\\03_单椅正面软包与椅腿.png",
+   "size": [
+    1500,
+    1100
+   ],
+   "propTriangles": 1994,
+   "propMeshes": 26,
+   "sceneTriangles": 382,
+   "calls": 6,
+   "ms": 852
+  },
+  {
+   "view": "rear",
+   "file": "馆内桌椅设计\\效果图\\04_单椅背面胡桃木壳.png",
+   "size": [
+    1500,
+    1100
+   ],
+   "propTriangles": 1994,
+   "propMeshes": 26,
+   "sceneTriangles": 1978,
+   "calls": 29,
+   "ms": 976
+  },
+  {
+   "view": "plan",
+   "file": "馆内桌椅设计\\效果图\\05_俯视布局与圆桌比例.png",
+   "size": [
+    1600,
+    1100
+   ],
+   "propTriangles": 1994,
+   "propMeshes": 26,
+   "sceneTriangles": 2006,
+   "calls": 32,
+   "ms": 1093
+  },
+  {
+   "view": "front",
+   "file": "馆内桌椅设计\\效果图\\06_正面平视对称构图.png",
+   "size": [
+    1600,
+    1100
+   ],
+   "propTriangles": 1994,
+   "propMeshes": 26,
+   "sceneTriangles": 2006,
+   "calls": 32,
+   "ms": 948
+  },
+  {
+   "view": "wide",
+   "file": "馆内桌椅设计\\效果图\\07_展厅远景.png",
+   "size": [
+    1800,
+    1200
+   ],
+   "propTriangles": 1994,
+   "propMeshes": 26,
+   "sceneTriangles": 2006,
+   "calls": 32,
+   "ms": 1138
+  },
+  {
+   "view": "board",
+   "file": "馆内桌椅设计\\效果图\\00_方案总览.png",
+   "size": [
+    2560,
+    1900
+   ],
+   "ms": 2141
+  }
+ ],
+ "ok": true
+}

@@ -1,0 +1,373 @@
+{
+  "budget": 2000,
+  "total": 1994,
+  "remaining": 6,
+  "withinBudget": true,
+  "vertices": 1465,
+  "rawVertices": 1465,
+  "degenerateTriangles": 0,
+  "partsCount": 26,
+  "byGroup": {
+    "圆桌": 788,
+    "单椅": 752,
+    "花瓶": 294,
+    "花艺": 160
+  },
+  "byMaterial": {
+    "travertine": 336,
+    "walnut": 368,
+    "brass": 84,
+    "leather": 256,
+    "walnut-shell": 384,
+    "walnut-leg": 112,
+    "ceramic": 294,
+    "stem": 48,
+    "petal-red": 20,
+    "calyx": 16,
+    "petal-gold": 20,
+    "petal-ivory": 20,
+    "petal-rose": 20,
+    "leaf": 16
+  },
+  "bbox": {
+    "min": [
+      -1.433,
+      -0.0021,
+      -0.8
+    ],
+    "max": [
+      1.433,
+      1.2235,
+      0.8
+    ],
+    "size": [
+      2.8659,
+      1.2255,
+      1.6
+    ]
+  },
+  "spec": {
+    "table": {
+      "topRadius": 0.8,
+      "height": 0.75,
+      "topThickness": 0.045,
+      "topRadial": 28,
+      "pedestalRadial": 16,
+      "collarRadial": 14
+    },
+    "chair": {
+      "x": 1.14,
+      "width": 0.586,
+      "seatTop": 0.47,
+      "backTop": 0.805,
+      "depth": 0.56
+    },
+    "vase": {
+      "x": 0,
+      "y": 0.75,
+      "z": 0,
+      "height": 0.255,
+      "radial": 14
+    }
+  },
+  "flowerLayout": [
+    {
+      "key": "red",
+      "label": "砖红",
+      "pos": [
+        -0.066,
+        0.372,
+        0.03
+      ],
+      "axis": [
+        -0.46,
+        0.86,
+        0.24
+      ],
+      "scale": 0.94
+    },
+    {
+      "key": "gold",
+      "label": "姜黄",
+      "pos": [
+        0.08,
+        0.326,
+        0.012
+      ],
+      "axis": [
+        0.56,
+        0.8,
+        0.24
+      ],
+      "scale": 0.82
+    },
+    {
+      "key": "ivory",
+      "label": "象牙白",
+      "pos": [
+        0.012,
+        0.426,
+        -0.046
+      ],
+      "axis": [
+        0.06,
+        0.96,
+        -0.27
+      ],
+      "scale": 0.88
+    },
+    {
+      "key": "rose",
+      "label": "藕粉",
+      "pos": [
+        0.03,
+        0.302,
+        0.08
+      ],
+      "axis": [
+        0.18,
+        0.74,
+        0.65
+      ],
+      "scale": 0.76
+    }
+  ],
+  "perPart": [
+    {
+      "id": "table-top",
+      "label": "洞石圆桌面",
+      "group": "圆桌",
+      "material": "travertine",
+      "triangles": 336,
+      "vertices": 234,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "table-pedestal",
+      "label": "胡桃木车旋桌柱",
+      "group": "圆桌",
+      "material": "walnut",
+      "triangles": 368,
+      "vertices": 222,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "table-collar",
+      "label": "黄铜束环",
+      "group": "圆桌",
+      "material": "brass",
+      "triangles": 84,
+      "vertices": 60,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "chair-left-leather",
+      "label": "植鞣革软包内面",
+      "group": "单椅",
+      "material": "leather",
+      "triangles": 128,
+      "vertices": 81,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "chair-left-shell",
+      "label": "胡桃木弯壳外面与封边",
+      "group": "单椅",
+      "material": "walnut-shell",
+      "triangles": 192,
+      "vertices": 145,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "chair-left-legs",
+      "label": "四条锥形实木腿",
+      "group": "单椅",
+      "material": "walnut-leg",
+      "triangles": 56,
+      "vertices": 64,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "chair-right-leather",
+      "label": "植鞣革软包内面",
+      "group": "单椅",
+      "material": "leather",
+      "triangles": 128,
+      "vertices": 81,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "chair-right-shell",
+      "label": "胡桃木弯壳外面与封边",
+      "group": "单椅",
+      "material": "walnut-shell",
+      "triangles": 192,
+      "vertices": 145,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "chair-right-legs",
+      "label": "四条锥形实木腿",
+      "group": "单椅",
+      "material": "walnut-leg",
+      "triangles": 56,
+      "vertices": 64,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "vase-body",
+      "label": "象牙白炻器小花瓶",
+      "group": "花瓶",
+      "material": "ceramic",
+      "triangles": 294,
+      "vertices": 181,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "stem-red",
+      "label": "砖红·花茎",
+      "group": "花艺",
+      "material": "stem",
+      "triangles": 12,
+      "vertices": 12,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "bloom-red",
+      "label": "砖红·杯瓣花",
+      "group": "花艺",
+      "material": "petal-red",
+      "triangles": 20,
+      "vertices": 25,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "calyx-red",
+      "label": "砖红·绿花托",
+      "group": "花艺",
+      "material": "calyx",
+      "triangles": 4,
+      "vertices": 5,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "stem-gold",
+      "label": "姜黄·花茎",
+      "group": "花艺",
+      "material": "stem",
+      "triangles": 12,
+      "vertices": 12,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "bloom-gold",
+      "label": "姜黄·杯瓣花",
+      "group": "花艺",
+      "material": "petal-gold",
+      "triangles": 20,
+      "vertices": 25,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "calyx-gold",
+      "label": "姜黄·绿花托",
+      "group": "花艺",
+      "material": "calyx",
+      "triangles": 4,
+      "vertices": 5,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "stem-ivory",
+      "label": "象牙白·花茎",
+      "group": "花艺",
+      "material": "stem",
+      "triangles": 12,
+      "vertices": 12,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "bloom-ivory",
+      "label": "象牙白·杯瓣花",
+      "group": "花艺",
+      "material": "petal-ivory",
+      "triangles": 20,
+      "vertices": 25,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "calyx-ivory",
+      "label": "象牙白·绿花托",
+      "group": "花艺",
+      "material": "calyx",
+      "triangles": 4,
+      "vertices": 5,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "stem-rose",
+      "label": "藕粉·花茎",
+      "group": "花艺",
+      "material": "stem",
+      "triangles": 12,
+      "vertices": 12,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "bloom-rose",
+      "label": "藕粉·杯瓣花",
+      "group": "花艺",
+      "material": "petal-rose",
+      "triangles": 20,
+      "vertices": 25,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "calyx-rose",
+      "label": "藕粉·绿花托",
+      "group": "花艺",
+      "material": "calyx",
+      "triangles": 4,
+      "vertices": 5,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "leaf-1",
+      "label": "灰绿叶片",
+      "group": "花艺",
+      "material": "leaf",
+      "triangles": 4,
+      "vertices": 5,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "leaf-2",
+      "label": "灰绿叶片",
+      "group": "花艺",
+      "material": "leaf",
+      "triangles": 4,
+      "vertices": 5,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "leaf-3",
+      "label": "灰绿叶片",
+      "group": "花艺",
+      "material": "leaf",
+      "triangles": 4,
+      "vertices": 5,
+      "degenerateTriangles": 0
+    },
+    {
+      "id": "leaf-4",
+      "label": "灰绿叶片",
+      "group": "花艺",
+      "material": "leaf",
+      "triangles": 4,
+      "vertices": 5,
+      "degenerateTriangles": 0
+    }
+  ],
+  "problems": [],
+  "pass": true
+}

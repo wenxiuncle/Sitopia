@@ -43,6 +43,7 @@ import { TRAV_OUTER } from "./travertine-frame.js";
 import { hasEnteredName, mountPresence, readSortMode } from "./presence.js";
 import { aimRobot, createReceptionState, receptionBody, releaseRobotHeading, rememberRobotHeading, stepReception, stepYaw, turnRobot, yawAt } from "./reception.js";
 import { createReception } from "./robot.js";
+import { createLobbySetTextures, FLOWER_COLORS } from "./lobby-set-materials.js";
 import {
   allowSunIndexLoops,
   attachFramePicture,
@@ -5429,15 +5430,29 @@ async function buildScene(data, arrange) {
   }
   if (storySlabs.children.length) hold(storySlabs);
   if (storyCeils.children.length) hold(storyCeils);
-  const props = lobbyPropMeshes(built.extinguishers, built.tables, {
+  // 电梯旁整套圆桌椅：洞石/胡桃木/黄铜/植鞣革/炻器沿用效果图的程序化贴图，
+  // 花与花托沿用效果图的色板和顶点明暗；经馆内 lit() 吃每层真实灯光。
+  const lobbyTex = createLobbySetTextures({ anisotropy: renderer.capabilities.getMaxAnisotropy() });
+  const lobbyMat = (color, map, extra) => lit(color, "room", Object.assign({ map }, extra || {}));
+  const lobbyFlowers = {};
+  for (const f of FLOWER_COLORS) {
+    lobbyFlowers[`petal-${f.id}`] = lobbyMat(new THREE.Color(f.hex), null, { vertexColors: true, side: THREE.DoubleSide });
+  }
+  const props = lobbyPropMeshes(built.extinguishers, built.tables, Object.assign(lobbyFlowers, {
     red: lit(0xc52828, "room"),
     metal: lit(0x2a2c2e, "room"),
-    wood: woodMat,
-    chair: lit(0xffffff, "room"),
-    vase: lit(0xf3f0ea, "room"),
-    stem: leafMat,
-    flowers: [lit(0xd24b4b, "room"), lit(0xe7c14a, "room"), lit(0xf4f1ea, "room"), lit(0xd46a8c, "room")],
-  });
+    label: lit(0xf3f0ea, "room"),
+    travertine: lobbyMat(0xf4eee3, lobbyTex.travertine),
+    walnut: lobbyMat(0xf1e6dc, lobbyTex.walnut),
+    "walnut-shell": lobbyMat(0xffffff, lobbyTex.walnut),
+    "walnut-leg": lobbyMat(0xf6ede4, lobbyTex.walnut),
+    brass: lobbyMat(0xfff1d6, lobbyTex.brass),
+    leather: lobbyMat(0xe6d2c2, lobbyTex.leather),
+    ceramic: lobbyMat(0xfffaf0, lobbyTex.ceramic, { side: THREE.DoubleSide }),
+    stem: lobbyMat(0x6f8060, null, { side: THREE.DoubleSide }),
+    calyx: lobbyMat(0x4f7a4d, null, { side: THREE.DoubleSide }),
+    leaf: lobbyMat(0x6f8262, null, { vertexColors: true, side: THREE.DoubleSide }),
+  }));
   if (props) hold(props);
   const deckShellMat = lit(stoneColor, "open", {
     polygonOffset: true,
@@ -5718,25 +5733,22 @@ async function buildScene(data, arrange) {
         rz: 1.158,
       });
     }
-    // 单柱落地的窄接触阴。桌面的大片半影是另一种浅淡的暖灰，不靠加深这一圈来充数。
-    contacts.push({ x: table.x, z: table.z, rx: 0.235, rz: 0.235, y });
+    // 单柱落地的窄接触阴：车旋圆足最宽半径 0.262，椭圆略放宽接住外撇的脚沿。
+    contacts.push({ x: table.x, z: table.z, rx: 0.295, rz: 0.295, y });
     for (const side of [-1, 1]) {
-      const cx = table.x + side * 1.32;
-      // 椅座四脚：实际足底约 ±0.24 / ±0.25，只有小点接住地面。
-      for (const dx of [-0.24, 0.24]) {
-        for (const dz of [-0.25, 0.25]) {
-          contacts.push({ x: cx + dx, z: table.z + dz, rx: 0.068, rz: 0.064, y });
-        }
-      }
-      // 椅座受同一侧近灯投影：向北、向椅外侧各偏一点，范围比旧椭圆略收，透明度很低。
-      chairCasts.push({ x: cx + side * 0.22, z: table.z - 0.162, y, rx: 0.42, rz: 0.355 });
-      // 高椅背的斜投影是沿背板宽度拉长的椭圆半影，朝远离壁灯的方向倾斜。
+      const cx = table.x + side * 1.14;
+      // 新单椅四只锥脚：内前/外前两脚的足心在椅心内侧 0.242、外侧 0.188，前后错开 0.238/0.226。
+      for (const z of [-0.238, 0.238]) contacts.push({ x: cx - side * 0.242, z: table.z + z, rx: 0.052, rz: 0.048, y });
+      for (const z of [-0.226, 0.226]) contacts.push({ x: cx + side * 0.188, z: table.z + z, rx: 0.052, rz: 0.048, y });
+      // 弯壳单椅座位受同一侧近灯投影：比旧方椅窄、浅，向北与椅外侧各偏一点。
+      chairCasts.push({ x: cx + side * 0.19, z: table.z - 0.145, y, rx: 0.37, rz: 0.33 });
+      // 弧背的斜投影沿背宽拉长，朝远离壁灯的方向倾斜。
       chairCasts.push({
-        x: cx + side * 0.425,
-        z: table.z - 0.314,
+        x: cx + side * 0.37,
+        z: table.z - 0.27,
         y,
-        rx: 0.30,
-        rz: 0.47,
+        rx: 0.265,
+        rz: 0.43,
         yaw: side * 0.635,
       });
     }

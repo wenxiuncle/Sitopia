@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>展厅门厅圆桌套装 · 方案总览</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #f3ede2; }
+  body {
+    font-family: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif;
+    color: #2a1f18;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: geometricPrecision;
+  }
+  .page {
+    width: 2560px; height: 1900px; overflow: hidden;
+    padding: 54px 80px 36px;
+    display: flex; flex-direction: column;
+    background:
+      radial-gradient(1200px 600px at 12% -8%, rgba(255,252,244,0.9), rgba(255,252,244,0) 70%),
+      radial-gradient(1400px 800px at 100% 108%, rgba(226,212,190,0.55), rgba(226,212,190,0) 70%),
+      #f3ede2;
+    position: relative;
+  }
+  /* 很淡的纸纹 */
+  .page::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0.5;
+    background-image:
+      repeating-linear-gradient(0deg, rgba(120,95,70,0.025) 0 1px, transparent 1px 4px),
+      repeating-linear-gradient(90deg, rgba(120,95,70,0.018) 0 1px, transparent 1px 7px);
+    mix-blend-mode: multiply;
+  }
+  .page > * { position: relative; z-index: 1; }
+
+  /* ---------------- 页眉 ---------------- */
+  header { display: flex; justify-content: space-between; align-items: flex-end; padding-bottom: 22px; border-bottom: 1.5px solid rgba(58,43,32,0.3); }
+  .eyebrow { display: flex; align-items: center; gap: 16px; font-size: 19px; font-weight: 500; letter-spacing: 0.26em; color: #8a5a3a; }
+  .mark { width: 13px; height: 13px; background: linear-gradient(135deg,#c9a15c,#9b6b3c); transform: rotate(45deg); flex: none; }
+  h1 { margin-top: 13px; font-family: "Noto Serif SC", "Source Han Serif SC", serif; font-weight: 700; font-size: 88px; line-height: 1.1; letter-spacing: 0.055em; color: #241b15; }
+  h1 small { font-size: 44px; font-weight: 500; letter-spacing: 0.14em; color: #8a6a4e; margin-left: 26px; vertical-align: 14px; }
+  .meta { text-align: right; padding-bottom: 7px; }
+  .meta .en { font-size: 18px; letter-spacing: 0.3em; color: #a07a4f; font-weight: 500; }
+  .meta .zh { margin-top: 10px; font-size: 23px; letter-spacing: 0.06em; color: #4c3b2e; font-weight: 500; }
+  .meta .no { margin-top: 7px; font-size: 19px; letter-spacing: 0.1em; color: #7d6a58; }
+
+  /* ---------------- 主区 ---------------- */
+  .main { margin-top: 26px; display: flex; gap: 36px; align-items: flex-start; }
+  figure { flex: none; }
+  .frame { position: relative; overflow: hidden; border-radius: 6px; background: #e8e0d2;
+    box-shadow: 0 26px 44px -26px rgba(46,32,22,0.5), 0 3px 8px rgba(46,32,22,0.12), 0 0 0 1px rgba(60,44,30,0.1); }
+  .frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .frame.hero { width: 1500px; height: 1000px; }
+  .badge { position: absolute; top: 24px; left: 24px; display: inline-flex; align-items: center; gap: 10px;
+    padding: 9px 18px 9px 14px; border-radius: 999px; background: rgba(34,25,18,0.66); color: #f6ecdc;
+    font-size: 18px; letter-spacing: 0.16em; backdrop-filter: blur(6px); font-weight: 500; }
+  .badge i { font-style: normal; font-family: "Noto Serif SC", serif; font-weight: 700; font-size: 19px; color: #ecc98c; letter-spacing: 0.02em; }
+  .cap { margin-top: 14px; display: flex; align-items: baseline; gap: 14px; }
+  .cap b { font-family: "Noto Serif SC", serif; font-weight: 700; font-size: 26px; letter-spacing: 0.05em; color: #2a1f18; white-space: nowrap; }
+  .cap span { font-size: 21px; color: #6b5a4c; letter-spacing: 0.02em; }
+  .cap em { margin-left: auto; font-style: normal; font-size: 16px; letter-spacing: 0.22em; color: #a08a74; white-space: nowrap; }
+
+  /* ---------------- 深色数据面板 ---------------- */
+  .panel { width: 864px; height: 1000px; flex: none; border-radius: 6px; padding: 46px 54px 40px;
+    display: flex; flex-direction: column; position: relative; overflow: hidden; color: #f3eadc;
+    background: linear-gradient(155deg, #32261e 0%, #241a14 55%, #1b130f 100%);
+    box-shadow: 0 26px 44px -26px rgba(30,20,14,0.7), 0 3px 8px rgba(30,20,14,0.25), inset 0 0 0 1px rgba(255,235,205,0.07); }
+  .panel::before { content: ""; position: absolute; right: -160px; top: -190px; width: 560px; height: 560px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(214,170,104,0.24), rgba(214,170,104,0.07) 46%, rgba(214,170,104,0) 70%); }
+  .panel::after { content: ""; position: absolute; right: 46px; top: 44px; width: 236px; height: 236px; border-radius: 50%;
+    border: 1px solid rgba(214,170,104,0.22); }
+  .panel > * { position: relative; z-index: 1; }
+  .kicker { display: flex; align-items: center; gap: 14px; font-size: 19px; font-weight: 500; letter-spacing: 0.26em; color: #d6b176; }
+  .kicker::before { content: ""; width: 34px; height: 1px; background: #c9a15c; }
+  .numrow { display: flex; align-items: flex-end; gap: 20px; margin-top: 16px; }
+  .big { font-family: "Noto Serif SC", serif; font-weight: 700; font-size: 162px; line-height: 0.96; letter-spacing: 0.005em; color: #faf1e2; font-variant-numeric: lining-nums; }
+  .unit { padding-bottom: 16px; }
+  .unit .u1 { font-family: "Noto Serif SC", serif; font-weight: 600; font-size: 31px; letter-spacing: 0.08em; color: #f2e4cf; }
+  .unit .u2 { margin-top: 8px; font-size: 18px; letter-spacing: 0.2em; color: #b8a48c; }
+  .sub { margin-top: 16px; font-size: 22px; line-height: 1.5; color: #cfc0ad; letter-spacing: 0.02em; }
+  .sub strong { color: #eccf9b; font-weight: 500; }
+  .prog { margin-top: 24px; }
+  .bar { height: 9px; border-radius: 5px; background: rgba(255,255,255,0.13); overflow: hidden; }
+  .fill { width: 99.5%; height: 100%; border-radius: 5px; background: linear-gradient(90deg, #b4854a, #e7c58a 70%, #f3ddb0); box-shadow: 0 0 14px rgba(231,197,138,0.45); }
+  .plabels { margin-top: 11px; display: flex; justify-content: space-between; font-size: 20px; color: #c7b6a2; letter-spacing: 0.03em; }
+  .plabels b { color: #e9c98f; font-weight: 500; }
+  .rule { height: 1px; background: rgba(255,255,255,0.13); margin-top: 22px; }
+  .list { margin-top: 4px; }
+  .item { padding: 12px 0 11px; border-bottom: 1px solid rgba(255,255,255,0.075); display: grid; grid-template-columns: 1fr auto; column-gap: 16px; align-items: baseline; }
+  .item:last-child { border-bottom: none; }
+  .gname { font-family: "Noto Serif SC", serif; font-weight: 600; font-size: 29px; letter-spacing: 0.06em; color: #f7eddd; }
+  .gname small { font-family: "Noto Sans SC", sans-serif; font-weight: 400; font-size: 19px; color: #b8a48c; margin-left: 12px; letter-spacing: 0.06em; }
+  .gcount { font-family: "Noto Serif SC", serif; font-weight: 600; font-size: 33px; color: #e8c68c; letter-spacing: 0.02em; font-variant-numeric: lining-nums; white-space: nowrap; }
+  .gcount small { font-family: "Noto Sans SC", sans-serif; font-weight: 400; font-size: 18px; color: #b8a48c; margin-left: 6px; letter-spacing: 0.05em; }
+  .gdesc { grid-column: 1 / 3; margin-top: 3px; font-size: 20px; line-height: 1.55; color: #b9a78f; letter-spacing: 0.015em; }
+  .gdesc b { color: #dac7aa; font-weight: 500; }
+  .total { margin-top: auto; padding-top: 18px; border-top: 1.5px solid rgba(214,170,104,0.55); display: flex; justify-content: space-between; align-items: baseline; }
+  .total .tl { font-size: 21px; letter-spacing: 0.09em; color: #d6c5af; }
+  .total .tv { font-family: "Noto Serif SC", serif; font-weight: 700; font-size: 46px; color: #f3d69f; letter-spacing: 0.03em; font-variant-numeric: lining-nums; }
+  .total .tv small { font-family: "Noto Sans SC", sans-serif; font-weight: 400; font-size: 21px; color: #d6c5af; margin-left: 8px; letter-spacing: 0.08em; }
+
+  /* ---------------- 细节四图 ---------------- */
+  .details { margin-top: 30px; display: flex; gap: 24px; align-items: flex-start; }
+  .details figure { width: 582px; }
+  .frame.small { width: 582px; height: 418px; border-radius: 5px; }
+  .details .badge { top: 16px; left: 16px; padding: 7px 15px 7px 12px; font-size: 16px; }
+  .details .badge i { font-size: 17px; }
+  .details .cap { margin-top: 11px; gap: 11px; }
+  .details .cap b { font-size: 25px; }
+  .details .cap span { font-size: 20px; color: #6f5d4e; }
+
+  /* ---------------- 页脚 ---------------- */
+  footer { margin-top: auto; padding-top: 16px; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid rgba(58,43,32,0.16); font-size: 18px; color: #7a6755; letter-spacing: 0.03em; }
+  footer b { font-weight: 500; color: #5c4837; }
+  footer .dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: #b08a56; margin: 0 12px; vertical-align: 3px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <div>
+      <div class="eyebrow"><span class="mark"></span>趣站博物馆<span>·</span>展厅内电梯旁休憩角<span>·</span>软装设计提案</div>
+      <h1>圆桌、双椅与一瓶花<small>门厅套装 · 效果图（含绿花托）</small></h1>
+    </div>
+    <div class="meta">
+      <div class="en">LOBBY SET · TRIANGLE BUDGET STUDY</div>
+      <div class="zh">暖白洞石 ｜ 烟褐胡桃木 ｜ 干邑软包 ｜ 黄铜 ｜ 象牙白炻器</div>
+      <div class="no">方案编号 QB-LOBBY-01　｜　2026.12.31　｜　已按馆内口径复测 · 已接入展厅</div>
+    </div>
+  </header>
+
+  <section class="main">
+    <figure>
+      <div class="frame hero">
+        <img src="../效果图/01_整体主视角.png" alt="整体主视角">
+        <span class="badge"><i>01</i>整体主视角</span>
+      </div>
+      <figcaption class="cap">
+        <b>整体主视角</b><span>Ø1.60 m 暖白洞石圆桌 × 两张干邑色软包胡桃木椅 × 象牙白炻器小花瓶，插四枝杯瓣花</span><em>HERO VIEW</em>
+      </figcaption>
+    </figure>
+
+    <aside class="panel">
+      <div class="kicker">几何预算 ｜ TRIANGLE BUDGET</div>
+      <div class="numrow">
+        <div class="big">1,994</div>
+        <div class="unit"><div class="u1">个三角面</div><div class="u2">PER FULL SET · 整套</div></div>
+      </div>
+      <div class="sub">一套＝<strong>圆桌 1 ＋ 单椅 2 ＋ 花瓶 1（含 4 枝花艺与绿花托）</strong>，26 个零件全部为真实三角网格</div>
+      <div class="prog">
+        <div class="bar"><div class="fill"></div></div>
+        <div class="plabels"><span>已用 <b>1,994 面</b></span><span>设计上限 2,000 面　｜　余量 <b>6 面</b></span></div>
+      </div>
+      <div class="rule"></div>
+      <div class="list">
+        <div class="item">
+          <div class="gname">圆桌<small>× 1</small></div><div class="gcount">788<small>面</small></div>
+          <div class="gdesc">洞石圆桌面 <b>336</b> · 胡桃木旋坯柱脚 <b>368</b> · 黄铜束环 <b>84</b></div>
+        </div>
+        <div class="item">
+          <div class="gname">单椅<small>× 2</small></div><div class="gcount">752<small>面</small></div>
+          <div class="gdesc">每张 <b>376 面</b>＝干邑软包内面 128 ＋ 胡桃木弯壳与封边 192 ＋ 四条锥形椅腿 56</div>
+        </div>
+        <div class="item">
+          <div class="gname">小花瓶<small>× 1</small></div><div class="gcount">294<small>面</small></div>
+          <div class="gdesc">象牙白炻器梨形瓶身，收颈外翻唇沿，一体旋成</div>
+        </div>
+        <div class="item">
+          <div class="gname">瓶花<small>× 1 束 · 4 枝</small></div><div class="gcount">160<small>面</small></div>
+          <div class="gdesc">微弯花茎 48 · 四色花冠 80 · 深鼠尾草绿花托 16 · 灰绿叶片 16</div>
+        </div>
+      </div>
+      <div class="total"><div class="tl">一套合计 ｜ 共 26 个网格零件</div><div class="tv">1,994<small>面／套</small></div></div>
+    </aside>
+  </section>
+
+  <section class="details">
+    <figure>
+      <div class="frame small">
+        <img src="../效果图/02_花瓶与洞石台面特写.png" alt="花瓶与洞石台面特写">
+        <span class="badge"><i>02</i>花瓶与洞石台面</span>
+      </div>
+      <figcaption class="cap"><b>花瓶与洞石台面</b><span>炻器 · 四色杯瓣花</span></figcaption>
+    </figure>
+    <figure>
+      <div class="frame small">
+        <img src="../效果图/03_单椅正面软包与椅腿.png" alt="单椅正面软包与椅腿">
+        <span class="badge"><i>03</i>单椅正面</span>
+      </div>
+      <figcaption class="cap"><b>单椅正面</b><span>干邑软包 · 锥形实木腿</span></figcaption>
+    </figure>
+    <figure>
+      <div class="frame small">
+        <img src="../效果图/04_单椅背面胡桃木壳.png" alt="单椅背面胡桃木壳">
+        <span class="badge"><i>04</i>单椅背面</span>
+      </div>
+      <figcaption class="cap"><b>单椅背面</b><span>胡桃木弯壳 · 连续木纹</span></figcaption>
+    </figure>
+    <figure>
+      <div class="frame small">
+        <img src="../效果图/05_俯视布局与圆桌比例.png" alt="俯视布局与圆桌比例">
+        <span class="badge"><i>05</i>俯视布局</span>
+      </div>
+      <figcaption class="cap"><b>俯视布局</b><span>Ø1600 圆桌 · 两椅对坐</span></figcaption>
+    </figure>
+  </section>
+
+  <footer>
+    <div><b>面数口径</b>　按 index 三角索引逐面计数，Node 校验通过：<b>1,994 / 2,000 面</b>（余量 6 面，无退化三角形）</div>
+    <div><b>说明</b>　程序化效果图，含 4 只绿花托；地面、墙面、灯光与装饰假阴影属布景，不计入套件面数；生产端按同一口径复测</div>
+  </footer>
+</div>
+<script>
+  (function () {
+    var imgs = Array.prototype.slice.call(document.images);
+    var failed = [];
+    var waits = imgs.map(function (img) {
+      if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+      return new Promise(function (resolve) {
+        img.addEventListener("load", function () { resolve(); });
+        img.addEventListener("error", function () { failed.push(img.getAttribute("src")); resolve(); });
+      });
+    });
+    Promise.all(waits).then(function () { return document.fonts ? document.fonts.ready : null; }).then(function () {
+      window.__boardFailed = failed;
+      if (failed.length) { window.__boardReady = "ERR:failed images " + failed.join(", "); return; }
+      setTimeout(function () { window.__boardReady = true; }, 300);
+    });
+  })();
+</script>
+</body>
+</html>
