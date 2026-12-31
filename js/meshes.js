@@ -49,7 +49,7 @@ import {
   shadowHull,
   softenCastSun,
 } from "./day.js";
-import { CEIL_TILT, DOOR, DOOR_H, FLOOR_TILT, FRAME, FRAME_MARGIN, FRAME_WALL_GAP, HALL_A, HALL_B, INNER, LIFT, NORTH, PLAZA, PLAZA_CROSS_Z, PLAZA_PATH, SOUTH, STAIR_LAMP_H, STAIR_LAMP_R, STAIR_LIGHT, STORY, WALL_H, doorBoxes, liftLeaves } from "./layout.js";
+import { CEIL_TILT, DOOR, DOOR_H, FLOOR_TILT, FRAME, FRAME_MARGIN, HALL_A, HALL_B, INNER, LIFT, NORTH, PLAZA, PLAZA_CROSS_Z, PLAZA_PATH, SOUTH, STAIR_LAMP_H, STAIR_LAMP_R, STAIR_LIGHT, STORY, WALL_H, doorBoxes, liftLeaves } from "./layout.js";
 import { TRAV_BOTTOM, TRAV_OUTER, buildTravertineGeometries, makeTravertineEnvironment, makeTravertineTextures } from "./travertine-frame.js";
 
 const dummy = new THREE.Object3D();
@@ -153,8 +153,8 @@ export function writeFrameMeshes(frames, meshes, from, to) {
   const color = new THREE.Color();
   const end = Math.min(frames.length, to);
   if (meshes.stone) {
-    // 洞石地层：局部原点在墙面外 20mm 的框背，正面 +z；画芯潜进内口凹槽 46.6mm。
-    // 墙位 f.z 仍是旧画框盒心（墙面外 50mm），所以局部框背世界位置 = f.z - f.nz * FRAME.d/2。
+    // 洞石地层：局部原点就是贴墙的框背，正面 +z；画芯潜进内口凹槽 46.6mm，仍在墙外。
+    // 墙位 f.z 仍是旧画框盒心（第226轮起在真实墙面外 30mm），所以局部框背世界位置 = f.z - f.nz * FRAME.d/2，正好落在墙面上。
     const backShift = FRAME.d / 2;
     const stick = TRAV_OUTER.pictureZ - backShift;
     for (let i = from; i < end; i++) {
@@ -1732,6 +1732,9 @@ const FRAME_SHADE = {
   width: FRAME.w,
   height: 0.18,
   overlap: 0.005,
+  // 影面贴在真实墙面外 2mm，避开与墙面同面闪烁。第226轮起框背与墙齐平，
+  // 影面不能再随框背退进墙里，否则整片软影会被墙吃掉（北墙还会被内衬盖住）。
+  lift: 0.002,
 };
 
 let frameBlob = null;
@@ -1809,7 +1812,8 @@ export function frameShadowMesh(frames, material, from = 0, to = frames.length, 
       f.x,
       // 洞石地层底边比旧 6cm 等宽框低 28mm（下边宽 88mm），软影跟着下沿走。
       f.y - (FRAME_MAT.h / 2 + TRAV_BOTTOM) + FRAME_SHADE.overlap - FRAME_SHADE.height / 2,
-      f.z - f.nz * (FRAME.d / 2 + FRAME_WALL_GAP * 0.35),
+      // 以贴墙的框背为基准，向观众一侧抬 2mm：影面落在真实饰面上（北墙是内衬面），紧接画框下沿。
+      f.z - f.nz * (FRAME.d / 2 - FRAME_SHADE.lift),
     );
     dummy.updateMatrix();
     mesh.setMatrixAt(i, dummy.matrix);

@@ -19,8 +19,11 @@ export const FRAME = {
   h: coreH + FRAME_MARGIN * 2,
   d: 0.06,
 };
-// 画框背面离结构墙面的空隙。北墙内衬还要再凸出 8 毫米，留 2 厘米才不和衬皮贴在同一张面上。
-export const FRAME_WALL_GAP = 0.02;
+// 画框背面与所在墙面的空隙（米）。第226轮起为 0：框背贴紧真实饰面，不再悬空 2 厘米，
+// 否则框下软影落在墙上、框却浮在前面，两者从斜侧看会分开。
+export const FRAME_WALL_GAP = 0;
+// 北墙白色内衬比结构墙面（z = NORTH）再凸出 8 毫米；北墙上的画框与软影都贴这层真实饰面，不进衬里。
+export const NORTH_LINER_FACE = 0.008;
 export const PLAZA = { minX: -42, maxX: 42, minZ: 4.4, maxZ: 46 };
 const PLAZA_PATH_Z0 = 5.2;
 const PLAZA_PATH_Z1 = PLAZA.maxZ - 2.4;
@@ -1429,7 +1432,8 @@ function hangFloor(frames, chosen, cursor, cones, floor) {
   placeFace(frames, chosen, cursor, panelR0, panelR1, HALL_A, 1, cones, 0, baseY, floor);
   placeFace(frames, chosen, cursor, panelL0, panelL1, HALL_B, 1, cones, 0, baseY, floor);
   placeFace(frames, chosen, cursor, panelR0, panelR1, HALL_B, 1, cones, 0, baseY, floor);
-  placeFace(frames, chosen, cursor, -INNER, INNER, NORTH - WALL_T / 2, 1, cones, 1, baseY, floor);
+  // 北墙按内衬饰面（NORTH + NORTH_LINER_FACE）定位：把墙心相应前移，框背才落在衬皮上而不是嵌进 8 毫米。
+  placeFace(frames, chosen, cursor, -INNER, INNER, NORTH - WALL_T / 2 + NORTH_LINER_FACE, 1, cones, 1, baseY, floor);
   placeFace(frames, chosen, cursor, panelL0, panelL1, HALL_A, -1, cones, 0, baseY, floor);
   placeFace(frames, chosen, cursor, panelR0, panelR1, HALL_A, -1, cones, 0, baseY, floor);
   placeFace(frames, chosen, cursor, panelL0, panelL1, HALL_B, -1, cones, 0, baseY, floor);
@@ -2480,7 +2484,7 @@ export function buildMuseum(sites, arrange, sortMode) {
   liners.push({ minX: -INNER - 0.01, maxX: -INNER + 0.05, minZ: NORTH, maxZ: LIFT.z0 + winJambLiner - 0.03, h: faceTop });
   liners.push({ minX: -INNER - 0.01, maxX: -INNER + 0.05, minZ: LIFT.z1 - winJambLiner + 0.03, maxZ: SOUTH - 0.02, h: faceTop });
   liners.push({ minX: INNER - 0.05, maxX: INNER + 0.01, minZ: NORTH, maxZ: SOUTH - 0.02, h: faceTop });
-  liners.push({ minX: -skin, maxX: skin, minZ: NORTH - 0.01, maxZ: NORTH + 0.008, h: faceTop });
+  liners.push({ minX: -skin, maxX: skin, minZ: NORTH - 0.01, maxZ: NORTH + NORTH_LINER_FACE, h: faceTop });
 
   const dress = [];
   const bandCorners = [];

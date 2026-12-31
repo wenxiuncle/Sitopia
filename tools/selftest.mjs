@@ -35,6 +35,7 @@ import { createLift } from "../js/lift.js";
 import { atlasGrid, cellUv, containRect, doorRig, FALLBACK_FRAME_IMAGE, floorAndCeiling, FRAME_MAT, frameMeshes, horizonMeshes, liftRig, lobeMeshes, maskPaths, placePlantShadows, plantShadowMesh, spotFixtureTop, usableFrameImage, wallMesh } from "../js/meshes.js";
 import { bakeLoop, museumImpulse, syncStep } from "../js/ambience.js";
 import { extractBlurb, extractImage, extractPortal, markedDown } from "./fetch-sites.mjs";
+import { TRAV_OUTER } from "../js/travertine-frame.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const failures = [];
@@ -740,7 +741,10 @@ function checkBuild(sites, label) {
     assert(approachFree, `${label} frame ${index} approach is blocked`);
     const skins = built.white.concat(built.stone, built.liners);
     const back = frame.z - frame.nz * (FRAME.d / 2);
+    // 第226轮起框背与所在饰面齐平；画芯在框背朝观众一侧 46.6mm（凹槽底），必须仍在墙外。
+    const core = back + frame.nz * TRAV_OUTER.pictureZ;
     let faceGap = Infinity;
+    let coreGap = Infinity;
     for (let w = 0; w < skins.length; w++) {
       const wall = skins[w];
       if (frame.x < wall.minX + 0.02 || frame.x > wall.maxX - 0.02) continue;
@@ -748,9 +752,13 @@ function checkBuild(sites, label) {
       const face = frame.nz > 0 ? wall.maxZ : wall.minZ;
       const gap = frame.nz > 0 ? back - face : face - back;
       if (gap < -0.002) continue;
-      if (gap < faceGap) faceGap = gap;
+      if (gap < faceGap) {
+        faceGap = gap;
+        coreGap = frame.nz > 0 ? core - face : face - core;
+      }
     }
-    assert(faceGap <= FRAME_WALL_GAP + 0.004 && faceGap > 0.004, `${label} frame ${index} stands off the wall by ${faceGap}`);
+    assert(Math.abs(faceGap - FRAME_WALL_GAP) <= 0.0005, `${label} frame ${index} stands off the wall by ${faceGap}`);
+    assert(coreGap > 0.02, `${label} frame ${index} picture core sinks into the wall (${coreGap})`);
   }
 
   let minGap = Infinity;
