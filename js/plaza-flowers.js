@@ -347,6 +347,34 @@ function addStem(b, p0, p1, r0, r1, pal = PAL.stem) {
   }
 }
 
+// 花托：接在花茎顶端和花瓣基部之间的低面六角锥杯。
+// 锥尖收在花心背面下方（沿花面法线后退 apexBack·R），沿口落在最外层花瓣基部那一圈的外侧、
+// 比基部平面再退 rimBack·R；整圈茎顶（半径 0.012）都包在锥体里，花心背面的空圈也被盖住，
+// 花朵和花茎之间不再隔着一道缝。每朵 6 三角（6 面），13 朵共 78 三角，每座 1,984 三角（预算 2,000）。
+const CALYX = { apexBack: 0.22, rimFactor: 1.22, minRim: 0.18, rimBack: 0.004 };
+
+function addCalyx(b, o, normal, center) {
+  const L = KINDS[o.kind][0];
+  const tRim = o.R * (L.y0 - CALYX.rimBack);
+  const rRim = Math.max(CALYX.rimFactor * L.r0, CALYX.minRim) * o.R;
+  const apex = center.clone().addScaledVector(normal, -o.R * CALYX.apexBack);
+  const rimCenter = center.clone().addScaledVector(normal, tRim);
+  const q = bloomQuat(o);
+  const u = V(1, 0, 0).applyQuaternion(q), v = V(0, 0, 1).applyQuaternion(q);
+  const rim = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * TAU + 0.3; // 与花瓣相位错开，沿口藏在花瓣基部下面
+    rim.push(rimCenter.clone().addScaledVector(u, Math.cos(a) * rRim).addScaledVector(v, Math.sin(a) * rRim));
+  }
+  const cApex = rgb(PAL.stem, 0.34, 0.9), cRim = rgb(PAL.stem, 0.60, 0.98);
+  for (let i = 0; i < 6; i++) {
+    const j = (i + 1) % 6;
+    const radial = rim[i].clone().add(rim[j]).multiplyScalar(0.5).sub(rimCenter);
+    const hint = radial.addScaledVector(normal, -0.6); // 朝外、朝花背，从下方看到的是花托外壁
+    b.tri(apex, rim[i], rim[j], [cApex, cRim, cRim], hint);
+  }
+}
+
 const KINDS = {
   zinnia: [
     { n: 10, phase: 0.00, ext: 1.00, w: 0.285, r0: 0.13, rw: 0.57, y0: 0.010, edge: 0.040, twist: 0.014, tip: 0.104, baseT: 0.30, edgeTL: 0.76, edgeTR: 0.60, tipT: 0.95, inner: false },
@@ -592,6 +620,12 @@ function addVegetation(b) {
     const attach = center.clone().addScaledVector(normal, -o.R * 0.08);
     const base = V(o.base[0], 0.56, o.base[1]);
     addStem(b, base, attach, 0.019, 0.012, PAL.stem);
+  }
+  b.begin("植被·花托");
+  for (const o of BLOOMS) {
+    const q = bloomQuat(o), normal = Y.clone().applyQuaternion(q);
+    const center = V(o.x, o.y, o.z);
+    addCalyx(b, o, normal, center);
   }
   addBlooms(b);
   b.begin("植被·紫穗大花");
