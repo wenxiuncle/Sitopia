@@ -1,18 +1,22 @@
 // 画质档位。只有三种取值，外加一个「自动」：
-//   high —— 原来的显示，一点不改：抗锯齿开着、DPR 1.25、光束 28 步、图集预取全开。
-//   mid  —— 低配笔记本：关抗锯齿、DPR 1.0、光束 16 步、不预取、开卡时降到 30 帧。
-//   low  —— 老机器：在 mid 基础上再降 DPR 到 0.75、光束 8 步、图片缓存收紧到 320 张。
-// 档位存在本机，切换后整页重进一次——抗锯齿和光束步数是 WebGL 上下文/着色器编译期定死的，
+//   high —— 原来的显示，一点不改：抗锯齿开着、DPR 沿用 min(devicePixelRatio,1.25)、
+//           放映光束沿用老规矩（桌面 28 / 触屏 8 步）、射灯体积光沿用老规矩（桌面 12 / 粗指针 8 步）、图集预取全开。
+//   mid  —— 低配笔记本：关抗锯齿、DPR 1.0、放映光束 16 步、射灯体积光 8 步、不预取、开卡时降到 30 帧、每帧最多铺 3 条纸带。
+//   low  —— 老机器：在 mid 基础上再降 DPR 到 0.75、放映光束 8 步、射灯体积光 6 步、图片缓存收紧到 320 张、每帧最多铺 1 条纸带。
+// 档位存在本机，切换后整页重进一次——抗锯齿和放映光束步数是 WebGL 上下文/着色器编译期定死的，
 // 运行时改不了；重进一次比做出半新半旧的状态稳。
+// 注意两套步数别混：beam 是放映厅里放映机那束光（meshes.js 的 beamRig），
+// spot 是普通展厅 138 个射灯锥的体积光（meshes.js 的 spotBeamMaterial）。
+// 两套的 0 都表示「高档不覆盖，走 meshes.js 原来的默认值」，只有中/低档才写死步数。
 const KEY = "sitopia.quality.v1";
 const MODES = ["high", "mid", "low"];
 
 const PLANS = {
-  // 高配的显示仍然是原样：dpr 0 表示沿用 min(devicePixelRatio,1.25)。cache 1200 张是上限，
+  // 高配的显示仍然是原样：dpr 0 表示沿用 min(devicePixelRatio,1.25)，beam/spot 0 表示沿用 meshes.js 默认。cache 1200 张是上限，
   // 走遍 15 层也不会再把所有位图都攥在手里；胸牌 16ms 一重绘，和 60Hz 屏上「每帧重绘」看起来一样。
-  high: { dpr: 0, aa: true, beam: 0, prefetch: true, cache: 1200, idleFps: 0, robotMs: 16 },
-  mid: { dpr: 1, aa: false, beam: 16, prefetch: false, cache: 480, idleFps: 30, robotMs: 100 },
-  low: { dpr: 0.75, aa: false, beam: 8, prefetch: false, cache: 320, idleFps: 30, robotMs: 125 },
+  high: { dpr: 0, aa: true, beam: 0, spot: 0, prefetch: true, cache: 1200, idleFps: 0, robotMs: 16, paperBands: 4 },
+  mid: { dpr: 1, aa: false, beam: 16, spot: 8, prefetch: false, cache: 480, idleFps: 30, robotMs: 100, paperBands: 3 },
+  low: { dpr: 0.75, aa: false, beam: 8, spot: 6, prefetch: false, cache: 320, idleFps: 30, robotMs: 125, paperBands: 1 },
 };
 
 // 只按浏览器自报的硬件量级判，不测帧率：第一次进馆的几秒里帧率本来就不稳，
@@ -49,8 +53,10 @@ try {
 const resolved = mode === "auto" ? autoMode() : mode;
 const plan = PLANS[resolved];
 
-// 老模块里没有 import，靠这两个全局值读档位：meshes.js 的光束步数、robot.js 的胸牌重绘间隔。
+// 老模块里没有 import，靠这三个全局值读档位：meshes.js 的放映光束步数、射灯体积光步数，
+// 以及 robot.js 的胸牌重绘间隔。
 globalThis.__sitopiaBeamSteps = plan.beam;
+globalThis.__sitopiaSpotSteps = plan.spot;
 globalThis.__sitopiaRobotMs = plan.robotMs;
 if (typeof document !== "undefined") {
   document.documentElement.classList.add("q-" + resolved);

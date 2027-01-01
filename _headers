@@ -1,0 +1,16 @@
+# Cloudflare Pages 响应头。由 tools/stage-pages.mjs 随发布目录一起带上。
+# /assets/ 里的脚本和样式都带内容哈希：内容一变文件名就变，所以可以放心长缓存。
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# 入口页与每日刷新的展品数据仍然每次向服务器确认，避免发版后拿到旧代码或旧清单。
+/
+  Cache-Control: public, max-age=0, must-revalidate
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate
+/data/*
+  Cache-Control: public, max-age=0, must-revalidate
+
+# 配乐文件名固定、体积大，重复访问不必每次整首重下；一天内允许先用旧缓存再后台更新。
+/audio/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800

@@ -59,7 +59,7 @@ import {
   floorAndCeiling,
   deckRailMesh,
   floorDiscMesh,
-  allocFrameMeshes,
+  allocFrameFloors,
   writeFrameMeshes,
   finishFrameMeshes,
   createTravertineMaterials,
@@ -221,6 +221,23 @@ let built = null;
 let hangArrange = null;
 let hangSort = "cat";
 let mats = null;
+// 第231轮：画框/框下软影按楼层分组，只显示当前已应用图集的层（frameFloorShown 记录最后显示层）。
+let frameFloors = null;
+let frameFloorShown = null;
+const frameShadeFloors = new Map();
+function showFrameFloor(floor) {
+  if (!frameFloors) return;
+  frameFloorShown = floor;
+  frameFloors.showFloor(floor);
+  for (const [f, mesh] of frameShadeFloors) mesh.visible = f === floor;
+}
+// 换到还没画好图集的一层时，不能把那一层的画框藏着——整面墙会空，像这层什么都没有。
+// 先把这一层亮出来、所有画芯统一指向当前图集的第 0 格占位（纸色或占位图），图集画好后 applyAtlas 再写真图。
+function showPendingFrameFloor(floor) {
+  if (!mats || !frameFloors || !atlasSlots.length || frameFloorShown === floor) return;
+  mats.setUv(blankUv());
+  showFrameFloor(floor);
+}
 let baseColors = [];
 let hoverColors = [];
 let hoverIndex = -1;
@@ -309,6 +326,7 @@ let doors = null;
 let liftDoors = null;
 let lift = null;
 let doorOpen = [];
+let liftOpen = [];
 let doorHeld = [];
 let liftShared = false;
 const liftWish = new Map();
@@ -316,9 +334,13 @@ const hallNear = [];
 let shownFloor = -1;
 let pictureGrid = null;
 const imageCache = new Map();
-// 低/中档的 FIFO 顺序表：只记 URL，超上限就丢最老的引用（不 close，正在画的那几张
-// 还被 paintIntoSlot 握着，交给 GC 回收更稳）。
-const imageOrder = [];
+// 图片缓存做成真 LRU：Map 的插入顺序就是新旧顺序（最老在前）。命中、切到该层或图片完成时
+// 把条目挪到末尾，超上限时从最老的开始淘汰。值仍是 Promise<ImageBitmap|null>，不 close：
+// 图集绘制和上层调用可能还握着位图，交给 GC 回收更稳。
+// 淘汰时跳过两类：还没 settle 的（在途/排队，保证同一 URL 只拉一次，不会把正在等的任务踢掉），
+// 以及当前层的图（含占位图）：换层回来直接命中，不用重下。
+const imagePinned = new Set();
+const imageLoading = new Set();
 let loadWait = [];
 let loadActive = 0;
 let loadPumping = false;
@@ -750,6 +772,7 @@ let sizedW = 0;
 let sizedH = 0;
 // 4K 屏上 DPR 1.25 会把画布撑到 4800×2700，像素数翻倍。总像素封在 3840×2160：
 // 1080p、2K 都碰不到这条线，只有 4K 会从 1.25 收到 1.0，抗锯齿仍然保留。
+// 这是硬上限：超大窗口下 capDpr 可能低于 0.75，此时允许实际倍率低于低档的 0.75。
 const MAX_BUFFER_PIXELS = 3840 * 2160;
 resize();
 renderer.clear();
@@ -776,6 +799,15 @@ function viewBox() {
   return { w: Math.round(w), h: Math.max(1, Math.round(h)) };
 }
 
+// 实际渲染倍率：wanted 是先按档位/设备像素比想要的值（不低于 0.75），
+// capDpr 是总像素预算给出的硬上限。两者取小，而不是先封顶再把 0.75 这个下限抬回去：
+// 这样 4K 屏照旧从 1.25 收到 1.0，1080p/2K 不动；只有超宽/超大的盒子在 capDpr < 0.75 时
+// 才会让实际倍率低于 0.75，保证缓冲像素数始终不超过 MAX_BUFFER_PIXELS。
+function fitPixelRatio(wanted, boxW, boxH) {
+  const capDpr = Math.sqrt(MAX_BUFFER_PIXELS / Math.max(1, boxW * boxH));
+  return Math.min(Math.max(0.75, wanted), capDpr);
+}
+
 // 只对尺寸。轮询时每一帧都调它，盒子没变就读两个数走开。
 function fitView() {
   const box = viewBox();
@@ -784,10 +816,8 @@ function fitView() {
   sizedW = box.w;
   sizedH = box.h;
   // 高档 dpr=0：跟改之前一样按设备像素比、最多 1.25；低/中档用档位里写死的倍率。
-  // 再按总像素封顶：只让 4K 屏把 DPR 收到 1.0，1080p/2K 一个像素都不动。
   const wanted = quality.plan.dpr || Math.min(window.devicePixelRatio || 1, 1.25);
-  const capDpr = Math.sqrt(MAX_BUFFER_PIXELS / Math.max(1, box.w * box.h));
-  renderer.setPixelRatio(Math.max(0.75, Math.min(wanted, capDpr)));
+  renderer.setPixelRatio(fitPixelRatio(wanted, box.w, box.h));
   renderer.setSize(box.w, box.h, false);
   const aspect = box.w / box.h;
   camera.aspect = aspect;
@@ -825,7 +855,7 @@ function setHover(index) {
   } else {
     hoverEl.hidden = true;
   }
-  mats.instanceColor.needsUpdate = true;
+  mats.flushColors();
 }
 
 function gateOpen() {
@@ -3777,16 +3807,25 @@ function stepCurtain(dt) {
 
 function step(dt, now) {
   if (flyBoot && built && hallReady && beginFly()) flyBoot = false;
+  let doorsMoved = false;
+  // 各门共用同一个 dt，指数只算一次；原先每层各调一次 Math.exp。
+  const doorRate = 1 - Math.exp(-dt * 8);
   for (let f = 0; f < built.floors; f++) {
     const want = floorDoorWanted(f);
     doorHeld[f] = want;
     hallNear[f] = hallDoorNear(px, py, pz, f);
     const aim = want ? 1 : 0;
-    doorOpen[f] += (aim - (doorOpen[f] || 0)) * (1 - Math.exp(-dt * 8));
-    if (doorOpen[f] < 0.0008) doorOpen[f] = 0;
-    else if (doorOpen[f] > 0.9992) doorOpen[f] = 1;
+    const before = doorOpen[f] || 0;
+    let next = before + (aim - before) * doorRate;
+    if (next < 0.0008) next = 0;
+    else if (next > 0.9992) next = 1;
+    if (next !== before) {
+      doorOpen[f] = next;
+      doorsMoved = true;
+    }
   }
-  if (doors) doors.update(doorOpen);
+  // 全部门都停稳的帧不再进 doorRig；开合中的层由 rig 内部的 shown 缓存逐层比对。
+  if (doors && doorsMoved) doors.update(doorOpen);
   if (artCurtain && artCurtain.userData.open) stepCurtain(dt);
   if (lift) {
     if (liftShared) lift.present(now);
@@ -3795,9 +3834,8 @@ function step(dt, now) {
       lift.tick(dt, holdingLiftDoor());
     }
     if (liftDoors) {
-      const opens = [];
-      for (let f = 0; f < built.floors; f++) opens.push(liftOpenVisual(f));
-      liftDoors.update(opens, lift.y);
+      for (let f = 0; f < built.floors; f++) liftOpen[f] = liftOpenVisual(f);
+      liftDoors.update(liftOpen, lift.y);
     }
   }
   const touchOn = document.body.classList.contains("touch-play");
@@ -5468,13 +5506,14 @@ async function buildScene(data, arrange) {
   const deckRail = deckRailMesh(built.lobes, glassMat, railMat);
   if (deckRail) hold(deckRail);
   doorOpen = new Array(built.floors).fill(0);
+  liftOpen = new Array(built.floors).fill(0);
   doorHeld = new Array(built.floors).fill(false);
   doors = doorRig(doorGlass, doorFrame, built.floors);
   doors.update(doorOpen);
   hold(doors.root);
   lift = createLift(built.floors, STORY);
   liftDoors = liftRig(doorGlass, doorFrame, roomMat, ceilMat, built.floors, plateMat);
-  liftDoors.update(doorOpen, 0);
+  liftDoors.update(liftOpen, 0);
   hold(liftDoors.root);
   fillLiftPad();
   if (params.has("car") && lift) {
@@ -5656,16 +5695,20 @@ async function buildScene(data, arrange) {
         framesReady = true;
         return;
       }
-      const framePair = allocFrameMeshes(built.frames, null, matMat, frameKit);
-      await paceRanges(built.frames.length, (from, to) => {
-        writeFrameMeshes(built.frames, framePair, from, to);
-      }, 1, 1);
-      finishFrameMeshes(framePair);
-      stage(framePair.stone);
-      stage(framePair.plaque);
-      stage(framePair.plaqueFace);
-      stage(framePair.mat);
-      mats = framePair.mat;
+      // 第231轮：每层一组画框（洞石/铜牌/铭牌/画芯各一个 InstancedMesh），按层切换可见性。
+      frameFloors = allocFrameFloors(built.frames, null, matMat, frameKit);
+      frameFloorShown = null;
+      for (const group of frameFloors.groups) {
+        await paceRanges(group.frames.length, (from, to) => {
+          writeFrameMeshes(group.frames, group.meshes, from, to);
+        }, 1, 1);
+        finishFrameMeshes(group.meshes);
+        stage(group.meshes.stone);
+        stage(group.meshes.plaque);
+        stage(group.meshes.plaqueFace);
+        stage(group.meshes.mat);
+      }
+      mats = frameFloors;
       const white = new THREE.Color("#f7f3ec");
       baseColors = new Array(built.frames.length);
       hoverColors = new Array(built.frames.length);
@@ -5677,11 +5720,13 @@ async function buildScene(data, arrange) {
       }, 1, 1);
       framesReady = true;
       const indoorShadow = frameShadowMaterial();
-      let frameShade = null;
-      await paceRanges(built.frames.length, (from, to) => {
-        frameShade = frameShadowMesh(built.frames, indoorShadow, from, to, frameShade);
-      }, 1, 1);
-      if (frameShade) stage(frameShade);
+      // 框下软影也按层分组，随画框一起只显示当前层。
+      for (const group of frameFloors.groups) {
+        const shade = frameShadowMesh(group.frames, indoorShadow, 0, group.frames.length, null);
+        if (!shade) continue;
+        frameShadeFloors.set(group.floor, shade);
+        stage(shade);
+      }
       await shown();
       try { await prepareAtlases(); }
       catch (err) { console.error(err); }
@@ -5961,6 +6006,8 @@ async function buildScene(data, arrange) {
     paceBoot = false;
     hallReady = true;
     for (let i = 0; i < parked.length; i++) parked[i].visible = true;
+    // parked 恢复会把所有画框/软影组一起点亮；这里重新按当前层收回来。
+    if (frameFloors && frameFloorShown !== null) showFrameFloor(frameFloorShown);
     stopVista();
     applyDay(DAYS[dayCursor]);
     renderer.setRenderTarget(null);
@@ -6390,6 +6437,7 @@ function dropQueued() {
     if (job.token === buildSerial) keep.push(job);
     else {
       if (imageCache.get(job.url) === job.pending) imageCache.delete(job.url);
+      imageLoading.delete(job.pending);
       job.resolve(null);
     }
   }
@@ -6403,6 +6451,7 @@ function pumpLoads() {
     const job = loadWait.shift();
     if (job.token !== buildSerial) {
       if (imageCache.get(job.url) === job.pending) imageCache.delete(job.url);
+      imageLoading.delete(job.pending);
       job.resolve(null);
       continue;
     }
@@ -6425,29 +6474,64 @@ function pumpLoads() {
   loadPumping = false;
 }
 
+function touchImage(url) {
+  const pending = imageCache.get(url);
+  if (!pending) return;
+  imageCache.delete(url);
+  imageCache.set(url, pending);
+}
+
+// 换到/开始建某层时调用：当前层的全部配图和占位图受保护，并把已缓存的那部分刷成最近使用。
+// 即使图集已经缓存、startBuild 会提前返回，也要先调用它更新保护集合。
+function pinFloorImages(floor) {
+  imagePinned.clear();
+  const jobs = floorPictureJobs(floor);
+  for (let i = 0; i < jobs.length; i++) {
+    imagePinned.add(jobs[i].src);
+    touchImage(jobs[i].src);
+  }
+  if (FALLBACK_SRC) {
+    imagePinned.add(FALLBACK_SRC);
+    touchImage(FALLBACK_SRC);
+  }
+  trimImageCache();
+}
+
 function trimImageCache() {
   const cap = quality.plan.cache;
   if (!cap) return;
-  while (imageCache.size > cap && imageOrder.length) {
-    const url = imageOrder.shift();
-    if (imageCache.has(url)) imageCache.delete(url);
+  // Map 迭代顺序从最老到最新；在迭代中删除当前项是安全的。
+  // 受保护条目跳过，直到剩下的可淘汰条目让总数回到上限以内；保护条目本身永不因超限被踢。
+  for (const [url, pending] of imageCache) {
+    if (imageCache.size <= cap) break;
+    if (imageLoading.has(pending) || imagePinned.has(url)) continue;
+    imageCache.delete(url);
   }
 }
 
 function loadImage(url) {
   const cached = imageCache.get(url);
-  if (cached) return cached;
+  if (cached) {
+    touchImage(url);
+    return cached;
+  }
   let resolve;
   const pending = new Promise((done) => {
     resolve = done;
   });
   const job = { url, resolve, token: buildSerial, pending };
   imageCache.set(url, pending);
-  imageOrder.push(url);
+  imageLoading.add(pending);
+  trimImageCache();
   loadWait.push(job);
   pumpLoads();
   return pending.then((bmp) => {
-    if (!bmp && imageCache.get(url) === pending) imageCache.delete(url);
+    // 只认自己这一条 pending：同 URL 若已被新一次加载替换，旧任务收尾不能删掉新条目。
+    imageLoading.delete(pending);
+    if (imageCache.get(url) === pending) {
+      if (bmp) touchImage(url);
+      else imageCache.delete(url);
+    }
     trimImageCache();
     return bmp;
   });
@@ -6513,6 +6597,9 @@ function paperStrip(width, height) {
 
 async function uploadPaper(texture, w, h) {
   const stripH = Math.min(64, h);
+  // 每帧最多铺几条：高档保持原来的 4 条；中/低档少排几条，把纸色上传摊到更多帧里，减少低配机开机那一下的长任务。
+  // 总字节数不变，只影响铺完要几帧，不改图集内容或画面。
+  const bandCap = Math.max(1, Math.min(4, Number(quality.plan.paperBands) || 4));
   const full = paperStrip(w, stripH);
   const tailH = h % stripH;
   const tail = tailH ? paperStrip(w, tailH) : null;
@@ -6532,7 +6619,7 @@ async function uploadPaper(texture, w, h) {
         }
         y += row;
         bands += 1;
-      } while (y < h && bands < 4 && performance.now() < limit);
+      } while (y < h && bands < bandCap && performance.now() < limit);
     }
   } finally {
     full.dispose();
@@ -6576,9 +6663,7 @@ async function prepareAtlases() {
   atlasSlots[0] = first;
   await uploadPaper(first.texture, w, h);
   ensureScratch(grid.cellW, grid.cellH);
-  const attr = new THREE.InstancedBufferAttribute(blankUv(), 4);
-  attr.setUsage(THREE.DynamicDrawUsage);
-  mats.geometry.setAttribute("frameUv", attr);
+  mats.setUv(blankUv());
   mats.material.map = atlasSlots[0].texture;
   mats.material.needsUpdate = true;
   const white = new THREE.Color("#ffffff");
@@ -6590,7 +6675,7 @@ async function prepareAtlases() {
     mats.setColorAt(i, white);
     if ((i + 1) % 64 === 0) await nextFrame();
   }
-  mats.instanceColor.needsUpdate = true;
+  mats.flushColors();
   shownAtlas = 0;
   pictureGrid = grid;
   await nextFrame();
@@ -6617,11 +6702,11 @@ function ensurePaper(holder) {
 }
 
 function applyAtlas(pack) {
-  const attr = mats.geometry.getAttribute("frameUv");
-  if (!attr) return;
-  attr.array.set(pack.uv);
-  attr.needsUpdate = true;
+  if (!mats) return;
+  mats.setUv(pack.uv);
   if (mats.material.map !== pack.texture) mats.material.map = pack.texture;
+  // 图集内容换成哪一层，画框与框下软影就只显示哪一层。
+  showFrameFloor(pack.floor);
   pictureGrid = atlasGridSize;
   shownAtlas = pack.slot;
   markPictures(pack.count);
@@ -6733,6 +6818,8 @@ function flushPictureDefer() {
 
 function startBuild(floor, showWhenDone) {
   if (!built || floor < 0 || floor >= built.floors) return;
+  // 先更新 LRU 的当前层保护集合，再走缓存命中或新建图集（缓存命中的提前返回也要保护当前层）。
+  pinFloorImages(floor);
   if (showWhenDone) revealFloor = floor;
   const cached = atlasReady.get(floor);
   if (cached) {
@@ -6823,13 +6910,19 @@ function trackPictures() {
   if (pictureAim !== standing) {
     pictureAim = standing;
     revealFloor = standing;
+    if (!atlasReady.has(standing)) showPendingFrameFloor(standing);
     startBuild(standing, true);
     if (floorLoaded === standing) prefetchAround(standing);
     return;
   }
   revealFloor = standing;
   const pack = atlasReady.get(standing);
-  if (pack && mats && mats.material.map !== pack.texture) applyAtlas(pack);
+  if (pack && mats) {
+    if (mats.material.map !== pack.texture || frameFloorShown !== standing) applyAtlas(pack);
+  } else if (!pack) {
+    // 电梯到站时新层图集可能还没画完：立刻先亮出该层的占位画框，别留白墙。
+    showPendingFrameFloor(standing);
+  }
   if (floorLoaded === standing) prefetchAround(standing);
 }
 

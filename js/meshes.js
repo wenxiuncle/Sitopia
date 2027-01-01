@@ -124,7 +124,7 @@ export function createTravertineMaterials(renderer, shared, role, anisotropy = 8
   return { stone, plaque, plaqueFace, envMap, textures: tex };
 }
 
-export function allocFrameMeshes(frames, borderMat, matMat, kit) {
+export function allocFrameMeshes(frames, borderMat, matMat, kit, plaqueNumbers = null) {
   const mat = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(FRAME_MAT.w, FRAME_MAT.h),
     matMat,
@@ -138,8 +138,9 @@ export function allocFrameMeshes(frames, borderMat, matMat, kit) {
   const geo = buildTravertineGeometries();
   // 铭牌流水号：frames[i] 的索引就是挂画顺序，编号取 i+1（全馆 0001–2513）。
   // 切排序只改 siteIndex、不动位置，编号天然仍是按挂画顺序递增。
+  // 按层拆组后传入的是每帧的全局流水号（第231轮），缺省仍取 i+1。
   const plaqueNos = new THREE.InstancedBufferAttribute(new Float32Array(frames.length), 1);
-  for (let i = 0; i < frames.length; i++) plaqueNos.array[i] = i + 1;
+  for (let i = 0; i < frames.length; i++) plaqueNos.array[i] = plaqueNumbers ? plaqueNumbers[i] : i + 1;
   geo.plaqueFace.setAttribute("aPlaqueNo", plaqueNos);
   const stone = new THREE.InstancedMesh(geo.stone, kit.stone, frames.length);
   const plaque = new THREE.InstancedMesh(geo.plaque, kit.plaque, frames.length);
@@ -212,6 +213,92 @@ export function frameMeshes(frames, borderMat, matMat, kit) {
   const meshes = allocFrameMeshes(frames, borderMat, matMat, kit);
   writeFrameMeshes(frames, meshes, 0, frames.length);
   return finishFrameMeshes(meshes);
+}
+
+// 第231轮：画框按楼层拆成独立 InstancedMesh 组，平时只显示当前层（换层时由馆里切换可见性）。
+// 画芯图集只画当前层，其它层的画芯本来是占位纸色、洞石/铜牌/铭牌在馆内又看不到别层，
+// 所以只有一个层的组可见时，画面与整馆一起画一致，但顶点数和实例提交量按层摊薄。
+// 返回的 facade 保有原来 mats 用到的接口：material / setColorAt / flushColors / setUv。
+export function allocFrameFloors(frames, borderMat, matMat, kit) {
+  const buckets = new Map();
+  for (let i = 0; i < frames.length; i++) {
+    const floor = frames[i].floor;
+    let bucket = buckets.get(floor);
+    if (!bucket) {
+      bucket = { floor, indices: [], frames: [] };
+      buckets.set(floor, bucket);
+    }
+    bucket.indices.push(i);
+    bucket.frames.push(frames[i]);
+  }
+  const groups = [];
+  const groupOf = new Int32Array(frames.length).fill(-1);
+  const localOf = new Int32Array(frames.length).fill(-1);
+  for (const bucket of buckets.values()) {
+    const plaqueNumbers = bucket.indices.map((i) => i + 1);
+    const meshes = allocFrameMeshes(bucket.frames, borderMat, matMat, kit, plaqueNumbers);
+    const slot = groups.length;
+    for (let k = 0; k < bucket.indices.length; k++) {
+      groupOf[bucket.indices[k]] = slot;
+      localOf[bucket.indices[k]] = k;
+    }
+    groups.push({ floor: bucket.floor, indices: bucket.indices, frames: bucket.frames, meshes, uv: null });
+  }
+  const facade = {
+    material: matMat,
+    groups,
+    // 只让某一层的画框可见；floor 不在 frames 里（如 -1）时全部隐藏。
+    showFloor(floor) {
+      for (const g of groups) {
+        const on = g.floor === floor;
+        const m = g.meshes;
+        if (m.stone) {
+          m.stone.visible = on;
+          m.plaque.visible = on;
+          m.plaqueFace.visible = on;
+        } else {
+          m.border.visible = on;
+        }
+        m.mat.visible = on;
+      }
+    },
+    // 全馆图集 uv（长度 frames.length*4）按楼层切片，写进各组自己的 frameUv 实例属性。
+    // 首次调用时建属性（等价于旧版 prepareAtlases 里 geometry.setAttribute 那一步）。
+    setUv(source) {
+      for (const g of groups) {
+        const count = g.frames.length;
+        let attr = g.uv;
+        if (!attr) {
+          attr = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4);
+          attr.setUsage(THREE.DynamicDrawUsage);
+          g.meshes.mat.geometry.setAttribute("frameUv", attr);
+          g.uv = attr;
+        }
+        const dst = attr.array;
+        for (let k = 0; k < count; k++) {
+          const o = g.indices[k] * 4;
+          const d = k * 4;
+          dst[d] = source[o];
+          dst[d + 1] = source[o + 1];
+          dst[d + 2] = source[o + 2];
+          dst[d + 3] = source[o + 3];
+        }
+        attr.needsUpdate = true;
+      }
+    },
+    // 仍按全馆下标的帧序号上色，内部换算到所在层的组内下标。
+    setColorAt(index, color) {
+      const slot = groupOf[index];
+      if (slot < 0) return;
+      groups[slot].meshes.mat.setColorAt(localOf[index], color);
+    },
+    flushColors() {
+      for (const g of groups) {
+        if (g.meshes.mat.instanceColor) g.meshes.mat.instanceColor.needsUpdate = true;
+      }
+    },
+  };
+  return facade;
 }
 
 // 整张原图放进画芯。比画芯宽则上下留白，比画芯高则左右留白。
@@ -513,6 +600,7 @@ const SPOT_BEAM_FRAG = `
 `;
 
 export function spotBeamMaterial() {
+  // 射灯体积光步数：高档不覆盖，沿用老规矩（桌面 12、粗指针 8）；中/低档由 js/quality.js 在进场前写 8 / 6。
   const forced = Number(globalThis.__sitopiaSpotSteps);
   const steps = forced > 0 ? Math.min(16, forced) : (coarsePointer() ? 8 : 12);
   return new THREE.ShaderMaterial({
@@ -2157,6 +2245,9 @@ export function doorRig(glassMat, frameMat, floors) {
     root.add(pair[0], pair[1]);
     leaves.push(pair[0], pair[1]);
   }
+  // 门扇的矩阵只由开度决定：开度没变的层不重算碰撞盒、不重写变换。首帧用 NaN，
+  // 保证每一层至少摆一次；静止时整馆只剩一次数组比较，门一个像素不动。
+  const shown = new Array(count).fill(NaN);
   return {
     root,
     leaves,
@@ -2164,6 +2255,8 @@ export function doorRig(glassMat, frameMat, floors) {
       const list = Array.isArray(open) ? open : null;
       for (let f = 0; f < count; f++) {
         const value = list ? list[f] || 0 : f === 0 ? open : 0;
+        if (value === shown[f]) continue;
+        shown[f] = value;
         const boxes = doorBoxes(value, f);
         for (let i = 0; i < 2; i++) {
           const leaf = leaves[f * 2 + i];
@@ -2218,12 +2311,18 @@ export function liftRig(glassMat, frameMat, cabMat, ceilMat, floors, floorMat) {
   const cabSideL = new THREE.Mesh(new THREE.BoxGeometry(wide, sideH, 0.06), cabMat);
   const cabSideR = new THREE.Mesh(new THREE.BoxGeometry(wide, sideH, 0.06), cabMat);
   root.add(cabFloor, cabCeil, cabSideL, cabSideR);
+  // 各层门扇只看本层开度，轿厢四件只看 carY。没变的部分原地不动：
+  // 停靠时整组不写；行驶时只有轿厢跟随，靠站开合时才摆对应那层的两扇门。
+  const shown = new Array(count).fill(NaN);
+  let shownCarY = NaN;
   return {
     root,
     update(open, carY) {
       const list = Array.isArray(open) ? open : [];
       for (let f = 0; f < count; f++) {
         const t = list[f] || 0;
+        if (t === shown[f]) continue;
+        shown[f] = t;
         const boxes = liftLeaves(t, f);
         for (let i = 0; i < boxes.length; i++) {
           const leaf = leaves[f * boxes.length + i];
@@ -2234,6 +2333,8 @@ export function liftRig(glassMat, frameMat, cabMat, ceilMat, floors, floorMat) {
           leaf.position.y += FLOOR_COVER / 2;
         }
       }
+      if (carY === shownCarY) return;
+      shownCarY = carY;
       const zOff = LIFT.carW / 2 - 0.03;
       cabFloor.position.set(cabX, carY + 0.04, LIFT.cz);
       cabCeil.position.set(cabX, carY + LIFT.cabH + 0.025, LIFT.cz);

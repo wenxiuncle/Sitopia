@@ -491,9 +491,18 @@ export function createArtHall(art, screenMesh, hooks) {
   const pxPerM = 100;
   anchor.position.set(screen.x, screen.y, screen.z);
   anchor.scale.set(0.01, 0.01, 0.01);
+  // anchor 是 createArtHall 内部的固定节点，位置和缩放只在上面设这一次；世界矩阵算一次就够，
+  // 不再在每帧 present() 里强制更新，也不重复往 CSS 写同一个画面矩阵。
+  anchor.updateMatrixWorld(true);
+  const objectCss = getObjectCSSMatrix(anchor.matrixWorld);
   // 幕布是满尺寸的白板，画面按片源比例缩进去，空出来的地方就是黑边。
   // 投光口那束光也只张到画面四角，所以两边必须是同一个矩形。
   const picture = { ratio: 16 / 9, w: screen.w, h: screen.h };
+  // #screen-plane 的布局尺寸（CSS px 取整，和 offsetWidth/offsetHeight 同口径）。
+  // applyAspect 往内联样式写宽高、摊平首帧按屏幕上的实际大小重设，都会同步这两项；
+  // 手机摊平后每帧直接读这里，不再读 offsetWidth/offsetHeight 逼浏览器同步排版。
+  let planeBoxW = 0;
+  let planeBoxH = 0;
   function applyAspect(ratio) {
     const r = Math.min(6, Math.max(0.2, Number(ratio) || 16 / 9));
     let w = screen.w;
@@ -508,6 +517,8 @@ export function createArtHall(art, screenMesh, hooks) {
     if (plane) {
       plane.style.width = (w * pxPerM) + "px";
       plane.style.height = (h * pxPerM) + "px";
+      planeBoxW = Math.round(w * pxPerM);
+      planeBoxH = Math.round(h * pxPerM);
     }
     if (hooks && hooks.onPicture) hooks.onPicture({ w, h });
   }
@@ -584,6 +595,23 @@ export function createArtHall(art, screenMesh, hooks) {
   let flatPicture = false;
   // 摊平后元素尺寸要不要按屏幕上的实际大小重设——每次重新挂画面只做一次。
   let flatSized = false;
+  // 上一帧真正写进 DOM 的画面变换（按「哪个属性最后被写成了什么」记账）。
+  // 镜头、幕布、尺寸和摊平状态都没变时，present() 直接跳过；变化时也只重写真的变了的属性，
+  // 不把同一个 transform / transform-style / transform-origin 每帧再写一遍。
+  let shownViewTransform = null;
+  let shownViewStyle = null;
+  let shownPlaneOrigin = null;
+  let shownPlaneTransform = null;
+  // 上一次摆完画面时的输入快照。全部相同 → 画面矩阵与 CSS 串必然相同，不用重算。
+  let presented = false;
+  const lastInverse = new Float64Array(16);
+  const lastProjection = new Float64Array(16);
+  let lastWidth = 0;
+  let lastHeight = 0;
+  let lastPictureW = 0;
+  let lastPictureH = 0;
+  let lastFlat = false;
+  let lastFlatSized = false;
   let playlist = [];
   let index = 0;
   let duration = 0;
@@ -643,36 +671,51 @@ export function createArtHall(art, screenMesh, hooks) {
 
   function clearBodyHole() {
     if (!mount) return;
-    mount.style.clipPath = "";
-    mount.style.webkitClipPath = "";
+    // 现在没人再往 mount 上剪洞（occludeBody 已删），清查只在真的还留着内联裁切时写。
+    if (mount.style.clipPath) mount.style.clipPath = "";
+    if (mount.style.webkitClipPath) mount.style.webkitClipPath = "";
   }
 
   // 幕布露出来／收起来时告诉外面：画布上那块「洞」（`js/meshes.js` 的 art-screen-hole）
   // 跟着开关。洞关着的时候，画布在画面矩形里照旧不透明，什么也不会透出来。
+  // 记住上一次通知的值：tick 每帧都会 showMount/hideMount，状态没换就不再重复写 uniform。
+  let mountNotified = null;
   function notifyMount(on) {
-    if (hooks && hooks.onMount) hooks.onMount(!!on);
+    const next = !!on;
+    if (next === mountNotified) return;
+    mountNotified = next;
+    if (hooks && hooks.onMount) hooks.onMount(next);
   }
 
   // 手机：画面这一层要不要接手指。只在真的挂上片源时开——空幕布、收起来的幕布
   // 不该拦着人转视角看四周。
   function liveMount(on) {
     const live = !!on && touchScreen();
-    if (mount) mount.classList.toggle("live", live);
+    // 只在类名真的不同时才动 classList（离开大厅时 hideMount 每帧都会走到这里）。
+    if (mount && mount.classList.contains("live") !== live) mount.classList.toggle("live", live);
     // 看片时画面摊满整块屏幕，右上角那几块 HUD 的「空盒子」（`#rail` 有 168px 宽、通高，
     // `#day` 的楼层条也有一整块）照样算命中目标，手指落在盒子空白处就传给它们、传不到
     // 播放器上——手机上报的「有时点不到视频里的播放键」就是它。只在看片时给 body 挂个
     // `watching`，CSS 把这些容器放行，里面的按钮仍然能点。
-    if (document.body) document.body.classList.toggle("watching", live);
+    if (document.body && document.body.classList.contains("watching") !== live) {
+      document.body.classList.toggle("watching", live);
+    }
     flatPicture = live;
-    // 换了一支片（或重挂同一支）就重新按屏幕大小摆一次元素尺寸。
-    if (live) flatSized = false;
+    // 换了一支片（或重挂同一支）就重新按屏幕大小摆一次元素尺寸，下一次 present() 必须重摆。
+    if (live) {
+      flatSized = false;
+      presented = false;
+    }
   }
 
   function hideMount() {
     clearBodyHole();
     liveMount(false);
     hideVeil(true);
-    if (mount) mount.hidden = true;
+    if (mount && !mount.hidden) {
+      mount.hidden = true;
+      presented = false;
+    }
     notifyMount(false);
   }
 
@@ -701,8 +744,17 @@ export function createArtHall(art, screenMesh, hooks) {
   }
 
   function showMount() {
-    if (mount) mount.hidden = false;
-    if (plane) plane.hidden = false;
+    let revealed = false;
+    if (mount && mount.hidden) {
+      mount.hidden = false;
+      revealed = true;
+    }
+    if (plane && plane.hidden) {
+      plane.hidden = false;
+      revealed = true;
+    }
+    // 刚露出来这一帧一定把矩阵重新摆一遍（幕布收起期间镜头可能已经动过）。
+    if (revealed) presented = false;
     notifyMount(true);
   }
 
@@ -732,16 +784,19 @@ export function createArtHall(art, screenMesh, hooks) {
   // immediate 用在「画面已经换掉」的地方（收播放器、换下一首、回播放），那边没有可等的帧。
   function hideVeil(immediate) {
     if (!veil) return;
+    // hideMount 每帧都会带着 immediate=true 来收幕；已经收干净（隐藏、透明、没有待触发的计时器）
+    // 就别再递增代号、清空计时器、重写样式。
+    if (immediate && veil.hidden && !veilFade && !veilGuard && veil.style.opacity === "0") return;
     veilGen += 1;
     clearVeilTimers();
     if (immediate) {
-      veil.style.opacity = "0";
-      veil.hidden = true;
+      if (veil.style.opacity !== "0") veil.style.opacity = "0";
+      if (!veil.hidden) veil.hidden = true;
       return;
     }
     if (veil.hidden) return;
     veil.style.opacity = "0";
-    veilFade = setTimeout(() => { veilFade = 0; if (veil) veil.hidden = true; }, 300);
+    veilFade = setTimeout(() => { veilFade = 0; if (veil && !veil.hidden) veil.hidden = true; }, 300);
   }
 
   function clearIframe() {
@@ -1043,12 +1098,16 @@ export function createArtHall(art, screenMesh, hooks) {
       if (qw > 80 && qh > 45) {
         plane.style.width = qw + "px";
         plane.style.height = qh + "px";
+        planeBoxW = qw;
+        planeBoxH = qh;
         w = qw;
         h = qh;
       }
-    } else if (plane.offsetWidth > 0 && plane.offsetHeight > 0) {
-      w = plane.offsetWidth;
-      h = plane.offsetHeight;
+    } else if (planeBoxW > 0 && planeBoxH > 0) {
+      // 尺寸在 applyAspect / 摊平首帧写入时就记下了，和 offsetWidth/offsetHeight 一样是取整后的
+      // 布局尺寸；不再每帧读 offsetWidth 强迫浏览器先排版再算矩阵。
+      w = planeBoxW;
+      h = planeBoxH;
     }
     const A = p1[0] - p3[0];
     const B = p2[0] - p3[0];
@@ -1064,31 +1123,84 @@ export function createArtHall(art, screenMesh, hooks) {
     const a21 = p2[0] - p0[0] + t * p2[0];
     const a12 = p1[1] - p0[1] + s * p1[1];
     const a22 = p2[1] - p0[1] + t * p2[1];
-    view.style.transform = "none";
-    view.style.transformStyle = "flat";
-    plane.style.transformOrigin = "0 0";
+    applyViewTransform("none");
+    applyViewStyle("flat");
+    applyPlaneOrigin("0 0");
     // 元素像素坐标要折进分母：u = X / w、v = Y / h。
-    plane.style.transform = "matrix3d(" +
+    applyPlaneTransform("matrix3d(" +
       (a11 / w) + "," + (a12 / w) + ",0," + (s / w) + "," +
       (a21 / h) + "," + (a22 / h) + ",0," + (t / h) + "," +
       "0,0,1,0," +
-      p0[0] + "," + p0[1] + ",0,1)";
+      p0[0] + "," + p0[1] + ",0,1)");
     return true;
+  }
+
+  // 四个样式属性各自记住最后一次亲手写进去的值，同值不重写。只在 present()/presentFlat()
+  // 里改这三层元素的 transform 相关属性，所以这份账不会和 DOM 走散。
+  function applyViewTransform(value) {
+    if (value === shownViewTransform) return;
+    shownViewTransform = value;
+    view.style.transform = value;
+  }
+  function applyViewStyle(value) {
+    if (value === shownViewStyle) return;
+    shownViewStyle = value;
+    view.style.transformStyle = value;
+  }
+  function applyPlaneOrigin(value) {
+    if (value === shownPlaneOrigin) return;
+    shownPlaneOrigin = value;
+    plane.style.transformOrigin = value;
+  }
+  function applyPlaneTransform(value) {
+    if (value === shownPlaneTransform) return;
+    shownPlaneTransform = value;
+    plane.style.transform = value;
+  }
+
+  // 输入快照完全一致时跳过整段重算与样式写入：镜头没动、幕布没动、画布尺寸和画面矩形没变，
+  // 写进去的 CSS 矩阵必然和上一帧一模一样。逐项用严格相等比，不用拼字符串当指纹。
+  function samePresentation(camera) {
+    if (!presented || lastFlat !== flatPicture || lastFlatSized !== flatSized) return false;
+    if (lastWidth !== width || lastHeight !== height) return false;
+    if (lastPictureW !== picture.w || lastPictureH !== picture.h) return false;
+    const inv = camera.matrixWorldInverse.elements;
+    const proj = camera.projectionMatrix.elements;
+    for (let i = 0; i < 16; i++) {
+      if (lastInverse[i] !== inv[i] || lastProjection[i] !== proj[i]) return false;
+    }
+    return true;
+  }
+  function rememberPresentation(camera) {
+    presented = true;
+    lastFlat = flatPicture;
+    lastFlatSized = flatSized;
+    lastWidth = width;
+    lastHeight = height;
+    lastPictureW = picture.w;
+    lastPictureH = picture.h;
+    lastInverse.set(camera.matrixWorldInverse.elements);
+    lastProjection.set(camera.projectionMatrix.elements);
   }
 
   function present(camera) {
     if (!mount || mount.hidden || !view || !plane) return;
-    anchor.updateMatrixWorld(true);
+    // camera.updateMatrixWorld(true) 会同时刷新 camera.matrixWorldInverse（Camera 的覆写），
+    // 以前这里又 copy + invert 了一遍是重复的。anchor 的世界矩阵在创建时已经算好、之后不变。
     camera.updateMatrixWorld(true);
-    camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
-    if (flatPicture && presentFlat(camera)) return;
-    plane.style.transformOrigin = "";
-    view.style.transformStyle = "";
+    if (samePresentation(camera)) return;
+    if (flatPicture && presentFlat(camera)) {
+      rememberPresentation(camera);
+      return;
+    }
+    applyPlaneOrigin("");
+    applyViewStyle("");
     const fov = camera.projectionMatrix.elements[5] * (height / 2);
-    view.style.transform = "perspective(" + fov + "px) translateZ(" + fov + "px)" +
+    applyViewTransform("perspective(" + fov + "px) translateZ(" + fov + "px)" +
       getCameraCSSMatrix(camera.matrixWorldInverse) +
-      "translate(" + (width / 2) + "px," + (height / 2) + "px)";
-    plane.style.transform = getObjectCSSMatrix(anchor.matrixWorld);
+      "translate(" + (width / 2) + "px," + (height / 2) + "px)");
+    applyPlaneTransform(objectCss);
+    rememberPresentation(camera);
   }
 
   // 这里原来有 bodyBeforeScreen() + occludeBody()：第三人称站到幕布前时，把

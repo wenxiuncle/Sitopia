@@ -57,10 +57,8 @@ jobs:
             echo "::warning::仓库里没有 CLOUDFLARE_API_TOKEN，跳过部署，线上展厅不会更新"
             exit 0
           fi
-          rm -rf /tmp/site && mkdir -p /tmp/site
-          cp index.html 404.html copyright.html museum.css manifest.json favicon.ico apple-touch-icon.png \
-             icon-192.png icon-512.png logo.svg og-cover.jpg robots.txt sitemap.xml CNAME /tmp/site/
-          cp -R js data vendor audio /tmp/site/
-          rm -rf /tmp/site/data/frames
+          rm -rf /tmp/site
+          # 统一走发布组装脚本：脚本与样式带内容哈希、index.html 改写入口、附上 _headers。
+          node tools/stage-pages.mjs /tmp/site
           npx --yes wrangler@4.169.1 pages deploy /tmp/site \
             --project-name sitopia --branch main --commit-dirty=true
