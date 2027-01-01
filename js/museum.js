@@ -4136,7 +4136,7 @@ function animate(now) {
   }
   // 落地后的第一帧先揭开。update 在这一帧的 render 之前，人已经在真实位置。
   if (hallVeiled) veilHallBodies(false);
-  // 低/中档：白卡打开、看画或看留言时，3D 只是背景，降到 30 帧；卡里的动画、滚动不受影响。
+  // 三档一致（第232轮起高档也节流）：白卡打开、看画或看留言时，3D 只是背景，降到 30 帧；卡里的动画、滚动不受影响。
   if (quality.plan.idleFps > 0 && document.body.classList.contains("reading")) {
     if (now - lastFrameAt < 1000 / quality.plan.idleFps - 1) {
       requestAnimationFrame(animate);

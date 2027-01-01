@@ -4531,23 +4531,18 @@ uniform float uTime;
 uniform float uSteps;
 uniform float uGain;
 uniform float uPulse;
+uniform sampler3D uNoise;
 varying vec3 vWorld;
+out vec4 beamOut;
 
-float beamHash(vec3 p) {
-  p = fract(p * 0.3183099 + vec3(0.1));
-  p *= 17.0;
-  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-}
+// 雾纹查预先生成的 32³ 噪声表：还是原来的格点、smoothstep 权重和三线性插值，
+// 把每步 8 次 beamHash 现算换成一次硬件线性采样（表坐标先过 smoothstep 就等价）。
+// 表可平铺、由 IntegerHash 生成，和原散列一样是均匀随机格点；只省功耗，不改雾的形态。
 float beamNoise(vec3 x) {
   vec3 i = floor(x);
   vec3 f = fract(x);
   f = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(mix(beamHash(i), beamHash(i + vec3(1.0, 0.0, 0.0)), f.x),
-        mix(beamHash(i + vec3(0.0, 1.0, 0.0)), beamHash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
-    mix(mix(beamHash(i + vec3(0.0, 0.0, 1.0)), beamHash(i + vec3(1.0, 0.0, 1.0)), f.x),
-        mix(beamHash(i + vec3(0.0, 1.0, 1.0)), beamHash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y),
-    f.z);
+  return texture(uNoise, (i + f + 0.5) / 32.0).r;
 }
 
 void main() {
@@ -4597,7 +4592,7 @@ void main() {
   // 外扫，看着像水波纹。加半级白噪把轮廓磨成颗粒：明暗照样跟着 pulse 走，边看不见了。
   float bandHash = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
   vec3 beamColor = acc * uLevel * uGain * uPulse + vec3((bandHash - 0.5) / 255.0);
-  gl_FragColor = vec4(beamColor, 1.0);
+  beamOut = vec4(beamColor, 1.0);
 }`;
 
 const BOOTH_TRIM = 0x24272d;
@@ -4758,6 +4753,30 @@ function projectorRig(booth, darkMat, trimMat, lensMat) {
   return { root, reels, lensHalo };
 }
 
+// 放映光束雾纹的格点表：32³、单通道、固定种子逐格散列（不是运行时随机，换机换次图案不变）。
+// 三维纹理开硬件线性过滤 + RepeatWrapping，着色器里的 smoothstep 坐标负责还原老噪声的软边。
+function beamNoiseTexture() {
+  const size = 32;
+  const data = new Uint8Array(size * size * size);
+  for (let i = 0; i < data.length; i++) {
+    let h = (i + 0x9e3779b9) >>> 0;
+    h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
+    h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
+    data[i] = ((h ^ (h >>> 16)) >>> 24) & 255;
+  }
+  const tex = new THREE.Data3DTexture(data, size, size, size);
+  tex.format = THREE.RedFormat;
+  tex.type = THREE.UnsignedByteType;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.wrapR = THREE.RepeatWrapping;
+  tex.unpackAlignment = 1;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 // 光从投光口张到画面四角。画面换比例时只改这 5 个点。
 function beamRig(art) {
   const booth = art.booth;
@@ -4784,11 +4803,13 @@ function beamRig(art) {
     uGain: { value: 0.42 },
     // 读不到画面像素，就用这口气代替"片子变了"：低频闪烁 + 每几秒一次的假切镜。
     uPulse: { value: 1 },
+    uNoise: { value: beamNoiseTexture() },
   };
   const material = new THREE.ShaderMaterial({
     uniforms,
     vertexShader: BEAM_VERT,
     fragmentShader: BEAM_FRAG,
+    glslVersion: THREE.GLSL3,
     transparent: true,
     // 颜色照旧加法叠，但 alpha 一动不动：幕布那块「洞」得留着透明，视频才透得出来。
     // 叠在视频上的这层光就是画布的 RGB 直接加到下面的 iframe 上，和单独一层加法一样。
