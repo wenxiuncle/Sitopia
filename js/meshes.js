@@ -218,8 +218,11 @@ export function frameMeshes(frames, borderMat, matMat, kit) {
 // 第231轮：画框按楼层拆成独立 InstancedMesh 组，平时只显示当前层（换层时由馆里切换可见性）。
 // 画芯图集只画当前层，其它层的画芯本来是占位纸色、洞石/铜牌/铭牌在馆内又看不到别层，
 // 所以只有一个层的组可见时，画面与整馆一起画一致，但顶点数和实例提交量按层摊薄。
+// 第233轮：走楼梯换层途中要同时亮「离开的旧层」和「正在进入的新层」。旧层继续用主材质 matMat，
+// 新层临时改用同一套着色逻辑的第二份画芯材质 incomingMat（图集纹理与 frameUv 各自独立），到站后再并回主材质。
+// 每个组仍只有 4 个 InstancedMesh；全局多出的只有馆里那一份 incomingMat，不给单件展品建材质。
 // 返回的 facade 保有原来 mats 用到的接口：material / setColorAt / flushColors / setUv。
-export function allocFrameFloors(frames, borderMat, matMat, kit) {
+export function allocFrameFloors(frames, borderMat, matMat, kit, incomingMat = null) {
   const buckets = new Map();
   for (let i = 0; i < frames.length; i++) {
     const floor = frames[i].floor;
@@ -242,48 +245,90 @@ export function allocFrameFloors(frames, borderMat, matMat, kit) {
       groupOf[bucket.indices[k]] = slot;
       localOf[bucket.indices[k]] = k;
     }
-    groups.push({ floor: bucket.floor, indices: bucket.indices, frames: bucket.frames, meshes, uv: null });
+    groups.push({
+      floor: bucket.floor, indices: bucket.indices, frames: bucket.frames, meshes, uv: null,
+      mode: "primary", primaryUv: null, altUv: null,
+    });
   }
+  // 全馆图集 uv（长度 frames.length*4）按楼层切片成局部数组。主层与途中进入层各存一份，
+  // 谁在用哪份由 g.mode 决定；切换材质时把对应那份写回 geometry 上唯一的 frameUv 实例属性。
+  const sliceUv = (g, source) => {
+    const out = new Float32Array(g.frames.length * 4);
+    for (let k = 0; k < g.frames.length; k++) {
+      const o = g.indices[k] * 4;
+      const d = k * 4;
+      out[d] = source[o];
+      out[d + 1] = source[o + 1];
+      out[d + 2] = source[o + 2];
+      out[d + 3] = source[o + 3];
+    }
+    return out;
+  };
+  const ensureAttr = (g) => {
+    if (g.uv) return g.uv;
+    const attr = new THREE.InstancedBufferAttribute(new Float32Array(g.frames.length * 4), 4);
+    attr.setUsage(THREE.DynamicDrawUsage);
+    g.meshes.mat.geometry.setAttribute("frameUv", attr);
+    g.uv = attr;
+    return attr;
+  };
+  const writeUv = (g, local) => {
+    const attr = ensureAttr(g);
+    attr.array.set(local);
+    attr.needsUpdate = true;
+  };
+  const useMode = (g, mode) => {
+    const alt = mode === "alt" && !!incomingMat;
+    g.mode = alt ? "alt" : "primary";
+    g.meshes.mat.material = alt ? incomingMat : matMat;
+    if (!g.uv) return;
+    const local = alt ? g.altUv : g.primaryUv;
+    if (local) g.uv.array.set(local);
+    g.uv.needsUpdate = true;
+  };
+  // 只改可见性与材质归属，不重算 uv；单层与「旧层 + 进入层」共用这一处。
+  const showFloors = (primaryFloor, incomingFloor = -1) => {
+    for (const g of groups) {
+      const alt = !!incomingMat && g.floor === incomingFloor && incomingFloor !== primaryFloor;
+      const on = g.floor === primaryFloor || alt;
+      useMode(g, alt ? "alt" : "primary");
+      const m = g.meshes;
+      if (m.stone) {
+        m.stone.visible = on;
+        m.plaque.visible = on;
+        m.plaqueFace.visible = on;
+      } else {
+        m.border.visible = on;
+      }
+      m.mat.visible = on;
+    }
+  };
   const facade = {
     material: matMat,
+    incomingMaterial: incomingMat,
     groups,
-    // 只让某一层的画框可见；floor 不在 frames 里（如 -1）时全部隐藏。
+    // 平时只让某一层的画框可见；floor 不在 frames 里（如 -1）时全部隐藏。
     showFloor(floor) {
-      for (const g of groups) {
-        const on = g.floor === floor;
-        const m = g.meshes;
-        if (m.stone) {
-          m.stone.visible = on;
-          m.plaque.visible = on;
-          m.plaqueFace.visible = on;
-        } else {
-          m.border.visible = on;
-        }
-        m.mat.visible = on;
-      }
+      showFloors(floor, -1);
     },
+    // 换层途中：primaryFloor 继续用主材质/主图集，incomingFloor 临时切到 incomingMat。
+    // incomingFloor 与 primaryFloor 相同或为 -1 时退回单层。
+    showFloors,
     // 全馆图集 uv（长度 frames.length*4）按楼层切片，写进各组自己的 frameUv 实例属性。
     // 首次调用时建属性（等价于旧版 prepareAtlases 里 geometry.setAttribute 那一步）。
+    // 正在用 incomingMat 的组只更新主层缓存，不覆盖它当前显示的进入层 uv。
     setUv(source) {
       for (const g of groups) {
-        const count = g.frames.length;
-        let attr = g.uv;
-        if (!attr) {
-          attr = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4);
-          attr.setUsage(THREE.DynamicDrawUsage);
-          g.meshes.mat.geometry.setAttribute("frameUv", attr);
-          g.uv = attr;
-        }
-        const dst = attr.array;
-        for (let k = 0; k < count; k++) {
-          const o = g.indices[k] * 4;
-          const d = k * 4;
-          dst[d] = source[o];
-          dst[d + 1] = source[o + 1];
-          dst[d + 2] = source[o + 2];
-          dst[d + 3] = source[o + 3];
-        }
-        attr.needsUpdate = true;
+        g.primaryUv = sliceUv(g, source);
+        if (g.mode !== "alt") writeUv(g, g.primaryUv);
+      }
+    },
+    // 只给某一层（正在进入的新层）准备独立的 uv；此刻它若正用 incomingMat 就立即生效。
+    setAltUv(floor, source) {
+      for (const g of groups) {
+        if (g.floor !== floor) continue;
+        g.altUv = sliceUv(g, source);
+        if (g.mode === "alt") writeUv(g, g.altUv);
       }
     },
     // 仍按全馆下标的帧序号上色，内部换算到所在层的组内下标。

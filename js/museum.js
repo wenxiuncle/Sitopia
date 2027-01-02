@@ -221,20 +221,26 @@ let built = null;
 let hangArrange = null;
 let hangSort = "cat";
 let mats = null;
+// 第233轮：走楼梯换层途中，新层画框先用这份画芯材质提前亮出来；旧层仍用主材质 matMat。
+let frameMatAlt = null;
 // 第231轮：画框/框下软影按楼层分组，只显示当前已应用图集的层（frameFloorShown 记录最后显示层）。
+// 第233轮：走楼梯离地后 frameIncomingShown 记着「已经提前亮出来的新层」，它临时用 frameMatAlt；
+// 旧层 frameFloorShown 继续用主材质/主图集，两层画框和软影一起可见，直到真正到站才交班。
 let frameFloors = null;
 let frameFloorShown = null;
+let frameIncomingShown = -1;
 const frameShadeFloors = new Map();
-function showFrameFloor(floor) {
+function showFrameFloor(floor, incoming = -1) {
   if (!frameFloors) return;
   frameFloorShown = floor;
-  frameFloors.showFloor(floor);
-  for (const [f, mesh] of frameShadeFloors) mesh.visible = f === floor;
+  frameIncomingShown = incoming !== floor && frameMatAlt ? incoming : -1;
+  frameFloors.showFloors(floor, frameIncomingShown);
+  for (const [f, mesh] of frameShadeFloors) mesh.visible = f === floor || f === frameIncomingShown;
 }
 // 换到还没画好图集的一层时，不能把那一层的画框藏着——整面墙会空，像这层什么都没有。
 // 先把这一层亮出来、所有画芯统一指向当前图集的第 0 格占位（纸色或占位图），图集画好后 applyAtlas 再写真图。
 function showPendingFrameFloor(floor) {
-  if (!mats || !frameFloors || !atlasSlots.length || frameFloorShown === floor) return;
+  if (!mats || !frameFloors || !atlasSlots.length || (frameFloorShown === floor && frameIncomingShown === -1)) return;
   mats.setUv(blankUv());
   showFrameFloor(floor);
 }
@@ -353,6 +359,8 @@ let liftChoiceSig = "";
 let doorCall = false;
 let revealFloor = -1;
 let pictureAim = -1;
+// 脚最后真正站定的楼层地面。换层途中它仍是离开的那层：旧层画框保留，直到完全到达新层地面才交班。
+let pictureGround = -1;
 let prefetchFloor = -2;
 let prefetchTimer = 0;
 let floorLoaded = -2;
@@ -5093,6 +5101,8 @@ function rehangFrames() {
   if (!panel.hidden) closePanel(false);
   if (hoverIndex >= 0) setHover(-1);
   refreshLiftNames();
+  // 换排序时重画本层：先把途中提前亮出的新层收起来，回到只剩主层，免得旧槽纹理被重画时还挂在 incoming 上。
+  if (frameFloors && frameFloorShown !== null) showFrameFloor(frameFloorShown);
   atlasReady.clear();
   prefetchFloor = -2;
   floorLoaded = -2;
@@ -5289,6 +5299,9 @@ async function buildScene(data, arrange) {
   const frameKit = createTravertineMaterials(renderer, sunShared, sunRoles.room, renderer.capabilities.getMaxAnisotropy());
   const matMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   attachFramePicture(matMat, sunShared, sunRoles.room);
+  // 第233轮：走楼梯换层途中给「新层」用的第二份画芯材质；与 matMat 同着色逻辑，只在过场时临时挂到新层组上。
+  frameMatAlt = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  attachFramePicture(frameMatAlt, sunShared, sunRoles.room);
   const leafMat = lit(0x7f957c, "room");
   // 每层楼梯角的四款低面数植栽：顶点色自带盆、土、枝、叶，叶片用单三角双面呈现。
   const galleryPlantMat = lit(0xffffff, "room", { vertexColors: true, side: THREE.DoubleSide });
@@ -5696,7 +5709,7 @@ async function buildScene(data, arrange) {
         return;
       }
       // 第231轮：每层一组画框（洞石/铜牌/铭牌/画芯各一个 InstancedMesh），按层切换可见性。
-      frameFloors = allocFrameFloors(built.frames, null, matMat, frameKit);
+      frameFloors = allocFrameFloors(built.frames, null, matMat, frameKit, frameMatAlt);
       frameFloorShown = null;
       for (const group of frameFloors.groups) {
         await paceRanges(group.frames.length, (from, to) => {
@@ -6007,7 +6020,7 @@ async function buildScene(data, arrange) {
     hallReady = true;
     for (let i = 0; i < parked.length; i++) parked[i].visible = true;
     // parked 恢复会把所有画框/软影组一起点亮；这里重新按当前层收回来。
-    if (frameFloors && frameFloorShown !== null) showFrameFloor(frameFloorShown);
+    if (frameFloors && frameFloorShown !== null) showFrameFloor(frameFloorShown, frameIncomingShown);
     stopVista();
     applyDay(DAYS[dayCursor]);
     renderer.setRenderTarget(null);
@@ -6666,6 +6679,10 @@ async function prepareAtlases() {
   mats.setUv(blankUv());
   mats.material.map = atlasSlots[0].texture;
   mats.material.needsUpdate = true;
+  if (frameMatAlt) {
+    frameMatAlt.map = atlasSlots[0].texture;
+    frameMatAlt.needsUpdate = true;
+  }
   const white = new THREE.Color("#ffffff");
   if (built.frames.length) mats.setColorAt(0, white);
   await nextFrame();
@@ -6710,6 +6727,32 @@ function applyAtlas(pack) {
   pictureGrid = atlasGridSize;
   shownAtlas = pack.slot;
   markPictures(pack.count);
+}
+
+// 走楼梯离地后，把「正在进入的新层」用第二份画芯材质亮出来；旧层主材质、主图集、主 uv 一概不动。
+// 新层还没缓存就先用当前主图集的第 0 格（纸色/占位图）亮出整层画框与软影，已有缓存则直接上真图。
+function showIncomingFrameFloor(floor) {
+  if (!mats || !frameFloors || !atlasSlots.length || !frameMatAlt) return;
+  const base = frameFloorShown;
+  if (base === null || base === floor || !mats.material.map) return;
+  const pack = atlasReady.get(floor);
+  mats.setAltUv(floor, pack ? pack.uv : blankUv());
+  const texture = pack ? pack.texture : mats.material.map;
+  if (frameMatAlt.map !== texture) {
+    frameMatAlt.map = texture;
+    frameMatAlt.needsUpdate = true;
+  }
+  showFrameFloor(base, floor);
+}
+
+// 途中新层的图集画完了：只把它升级成真图，旧层继续留在原地；真正到站后走 applyAtlas 才交班。
+function applyIncomingAtlas(pack) {
+  if (!mats || !frameMatAlt || frameIncomingShown !== pack.floor || frameFloorShown === pack.floor) return;
+  mats.setAltUv(pack.floor, pack.uv);
+  if (frameMatAlt.map !== pack.texture) {
+    frameMatAlt.map = pack.texture;
+    frameMatAlt.needsUpdate = true;
+  }
 }
 
 function claimSlot() {
@@ -6763,6 +6806,7 @@ function paintIntoSlot(token, floor, pictures, fallback) {
         const pack = { floor, texture: holder.texture, uv, slot, count: pictures.length };
         atlasReady.set(floor, pack);
         if (revealFloor === floor) applyAtlas(pack);
+        else applyIncomingAtlas(pack);
         return false;
       }
       const cell = cells[cursor];
@@ -6882,7 +6926,10 @@ function commitPlain(floor) {
     const pack = { floor, texture: holder.texture, uv: blankUv(), slot, count: 0 };
     atlasReady.set(floor, pack);
     if (revealFloor === floor) applyAtlas(pack);
-    else markPictures(0);
+    else {
+      applyIncomingAtlas(pack);
+      markPictures(0);
+    }
   };
   const holder = atlasSlots[slot];
   if (holder && holder.paper) {
@@ -6893,37 +6940,94 @@ function commitPlain(floor) {
   ensureSlot(slot).then((created) => ensurePaper(created)).then(() => commit(atlasSlots[slot]));
 }
 
+// 换层画框的交接：离开旧层地面就开始备新层的图，但旧层画框留到脚完全落到新层地面才换。
+// pictureGround 只在脚贴到某层楼面（或轿厢到站落地）时更新；同一层的家具顶面、观影台坐席不改它。
+const PICTURE_GROUND_EPS = 0.01;
+const PICTURE_RAMP_EPS = 0.05;
+
+// 已经站在（或落回）某一层地面：把该层画框亮出来；图集没好先亮占位画框，画完再换真图。
+function settleFloorPictures(floor) {
+  shownFloor = floor;
+  if (pictureAim !== floor) {
+    pictureAim = floor;
+    revealFloor = floor;
+    if (!atlasReady.has(floor)) showPendingFrameFloor(floor);
+    startBuild(floor, true);
+    if (floorLoaded === floor) prefetchAround(floor);
+    return;
+  }
+  revealFloor = floor;
+  const pack = atlasReady.get(floor);
+  if (pack && mats) {
+    if (mats.material.map !== pack.texture || frameFloorShown !== floor || frameIncomingShown !== -1) applyAtlas(pack);
+  } else if (!pack) {
+    // 电梯到站时新层图集可能还没画完：立刻先亮出该层的占位画框，别留白墙。
+    showPendingFrameFloor(floor);
+  }
+  if (floorLoaded === floor) prefetchAround(floor);
+}
+
+// 离开地面去新层的路上：开始备新层，旧层画框先不换。提前把 revealFloor 让出来，画完那刻不会误切主层。
+// showIncoming：走楼梯时新层要当场亮出来（占位或缓存真图）；电梯仍只在后台备图，到站落地才显示。
+function aimFloorPictures(floor, showIncoming = false) {
+  if (floor < 0 || floor >= built.floors) return;
+  if (floor !== pictureAim) {
+    pictureAim = floor;
+    revealFloor = -1;
+    startBuild(floor, false);
+  }
+  // 缓存命中或零张图的同步完成不会经过 paintIntoSlot/commitPlain，这里补亮；已经亮着就每帧只做一次判断。
+  if (showIncoming && frameIncomingShown !== floor && frameFloorShown !== floor) showIncomingFrameFloor(floor);
+}
+
 function trackPictures() {
   if (!built) return;
   beginHang();
-  const riding = !fly.on && !!(lift && inLiftCar(px, pz) && lift.phase === "moving");
-  if (riding) {
-    const dest = lift.dest;
-    if (dest === pictureAim) return;
-    pictureAim = dest;
-    revealFloor = -1;
-    startBuild(dest, false);
+  if (fly.on) {
+    // 本机自由飞行看整馆：镜头独立于脚，仍按镜头所在层即时切换。
+    const seen = viewFloor();
+    pictureGround = seen;
+    settleFloorPictures(seen);
     return;
   }
-  const standing = viewFloor();
-  shownFloor = standing;
-  if (pictureAim !== standing) {
-    pictureAim = standing;
-    revealFloor = standing;
-    if (!atlasReady.has(standing)) showPendingFrameFloor(standing);
-    startBuild(standing, true);
-    if (floorLoaded === standing) prefetchAround(standing);
+  const inCar = !!(lift && inLiftCar(px, pz));
+  // 轿厢正在行驶时即使高度恰好掠过某层楼面，也不算到站；到站时 phase 会离开 moving 且高度贴地。
+  const riding = inCar && lift.phase === "moving";
+  const nearest = Math.round(py / STORY);
+  const onGround = nearest >= 0 && nearest < built.floors && Math.abs(py - nearest * STORY) <= PICTURE_GROUND_EPS;
+  // 腾空下落时脚高可能恰好掠过某个楼层高度，必须真正落地（airborne 已清除）才算到达。
+  if (onGround && !riding && !airborne) {
+    pictureGround = nearest;
+    settleFloorPictures(nearest);
     return;
   }
-  revealFloor = standing;
-  const pack = atlasReady.get(standing);
-  if (pack && mats) {
-    if (mats.material.map !== pack.texture || frameFloorShown !== standing) applyAtlas(pack);
-  } else if (!pack) {
-    // 电梯到站时新层图集可能还没画完：立刻先亮出该层的占位画框，别留白墙。
-    showPendingFrameFloor(standing);
+  // 腾空（跳跃/下落）期间不换层，落在哪层地面再按落点交班。
+  if (airborne) return;
+  if (inCar) {
+    // 电梯已经选好下一停靠层（可能跨多层）：离开地面就备它，到站落地才换图。
+    aimFloorPictures(lift.dest);
+    return;
   }
-  if (floorLoaded === standing) prefetchAround(standing);
+  // 步行上下楼：只有正在楼梯/坡道面上（不是家具顶面）才算换层途中。
+  const prev = pictureGround;
+  if (prev >= 0) {
+    const ramp = stairSupport(px, pz, py, built.floors);
+    if (ramp != null && Math.abs(ramp - py) <= PICTURE_RAMP_EPS) {
+      if (py > prev * STORY) {
+        // 上楼：脚一离开旧层地面，就立刻加载并显示上一层（旧层留到踩到新层地面）；顶层观影台没有更上一层，保持顶层。
+        if (prev + 1 < built.floors) aimFloorPictures(prev + 1, true);
+        else settleFloorPictures(prev);
+        return;
+      }
+      if (py < prev * STORY) {
+        // 下楼：脚一离开旧层地面，就立刻加载并显示下一层。
+        if (prev - 1 >= 0) aimFloorPictures(prev - 1, true);
+        return;
+      }
+    }
+    // 同一层的家具顶面、坐席等：仍按脚最后站定的那一层处理，不触发换层。
+    settleFloorPictures(prev);
+  }
 }
 
 for (let i = 0; i < DAYS.length; i++) {
