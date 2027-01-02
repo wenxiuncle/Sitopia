@@ -7,8 +7,10 @@
 //   1. 把 js/、museum.css、vendor/three.module.min.js 复制成带内容哈希的文件，放进 assets/；
 //      复制 JS 时把相对 import 改写成带哈希的依赖文件名（依赖先算，导入方哈希跟着变）。
 //   2. 改写发布目录里的 index.html，样式和入口模块指向带哈希的文件。
-//   3. 按发布白名单复制根静态文件、data/（不含 frames）、audio/，带上 _headers。
+//   3. 按发布白名单复制根静态文件、textures/、data/（不含 frames）、audio/，带上 _headers。
 // 这样 /assets/* 才能安全地设一年 immutable：文件内容一变，文件名就变，旧缓存不会拿到新内容。
+// textures/ 是运行时按固定路径读的原图（如展厅地面的 gallery-stone-1024.png），文件名不带哈希，
+// 所以在 _headers 里要求浏览器每次走缓存校验，换了烘焙贴图能及时拿到新图而不是吃旧缓存。
 import { createHash } from "node:crypto";
 import { cp, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -126,6 +128,8 @@ const ROOT_FILES = [
 ];
 for (const name of ROOT_FILES) await cp(path.join(ROOT, name), path.join(OUT, name));
 await cp(path.join(ROOT, "audio"), path.join(OUT, "audio"), { recursive: true });
+// 普通展厅石纹（tools/bake-gallery-stone.py 产出）；固定文件名，靠 _headers 的 must-revalidate 更新。
+await cp(path.join(ROOT, "textures"), path.join(OUT, "textures"), { recursive: true });
 await cp(path.join(ROOT, "data"), path.join(OUT, "data"), {
   recursive: true,
   filter: (src) => path.basename(src) !== "frames",

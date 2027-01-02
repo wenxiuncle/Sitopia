@@ -5145,6 +5145,17 @@ async function buildScene(data, arrange) {
   entryView = captureView();
   await bootMark(0.2);
   const lamps = lampTexture(built.cones.concat(built.leds, built.sconces, (built.art && built.art.foots) || []));
+  // 普通展厅地面石纹：离线烘焙的 1024²（4 m × 4 m，16 块 1 m 砖），整馆只用这一张。
+  // 贴图保存的是显示域反照率，所以必须 NoColorSpace 原样读入；着色器最后再乘灯并转线性。
+  // 三线性 mipmap 负责远处石纹的平滑收细，各向异性过滤按档位收一点，低配不多吃采样。
+  const galleryStone = await new THREE.TextureLoader().loadAsync("textures/gallery-stone-1024.png");
+  galleryStone.colorSpace = THREE.NoColorSpace;
+  galleryStone.wrapS = THREE.RepeatWrapping;
+  galleryStone.wrapT = THREE.RepeatWrapping;
+  galleryStone.magFilter = THREE.LinearFilter;
+  galleryStone.minFilter = THREE.LinearMipmapLinearFilter;
+  galleryStone.generateMipmaps = true;
+  galleryStone.anisotropy = Math.min(quality.resolved === "high" ? 8 : 4, renderer.capabilities.getMaxAnisotropy());
   bodyRoom = {
     minX: Math.min(built.interior.minX, LIFT.xRear) - 0.35,
     maxX: built.interior.maxX + 0.25,
@@ -5187,6 +5198,8 @@ async function buildScene(data, arrange) {
     screenGlow: { value: new THREE.Color(0x000000) },
     // 普通展厅新光层的最高世界高度：放映厅（最高一层）整层保留原有材质与灯效。
     galleryTop: { value: (built.art && Number.isFinite(built.art.floor) ? built.art.floor : built.floors - 1) * STORY },
+    // 普通地台的石材反照率（离线烘焙，见 tools/bake-gallery-stone.py）；只有 gallery="floor" 的着色器用它。
+    stoneMap: { value: galleryStone },
   };
   if (built.art && built.art.lit) {
     const box = built.art.lit;
@@ -5443,9 +5456,9 @@ async function buildScene(data, arrange) {
   // 楼板往镜头这边推出一整像素，压到东墙墙皮上，墙根就多出一条发白的缝。常数偏移
   // 已经够压住同面的 z-fighting，不乘斜率就不会在墙根翻出来。
   // 普通厅的地台：保留原角色/真实灯具，由 gallery="floor" 在着色器里把朝上的
-  // 普通展层地面换成 1 m 一块的暖灰程序石；放映厅在 uGalleryTop 之上走原路。
+  // 普通展层地面换成一张离线烘焙的暖灰石纹（4 m × 4 m，16 块 1 m 砖）；放映厅在 uGalleryTop 之上走原路。
   // 厅外朝上的楼板面（各层观景台顶面、门口外半截门槛、外圈板沿）在 gallery="floor" 里
-  // 改用室外 open 的 fill/gain 与当日 tint，只吃自然光；室内程序石、轿厢和室内灯照不受影响。
+  // 改用室外 open 的 fill/gain 与当日 tint，只吃自然光；室内烘焙石纹、轿厢和室内灯照不受影响。
   const plateMat = lit(storyFloor, "room", {
     // 楼板不再做负多边形偏移。那 1 个深度单位会把地面顶到墙皮前，
     // 在北墙、东墙、西墙的墙根各压出一条比地面还亮的细白线（远看尤其明显）。

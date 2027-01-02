@@ -982,187 +982,26 @@ const UNIT_DIM = { value: 1 };
 const NO_WASH = { value: 0 };
 
 // ── 普通展厅的新光：只挂在普通地台和普通天棚上 ──────────────────────────────
-// 不铺贴图，也不开阴影贴图或后处理。石面完全是世界坐标的算术；光只改写原有
-// MeshBasic 材质的 outgoingLight（已经过真实灯具 uLamps 的照射），所以放映厅、
-// 馆外、天空、广场、人物和其它所有没有显式挂 gallery 的材质一位都不变。
+// 不铺实时算术噪声，也不开阴影贴图或后处理。普通地台的石面改为采样离线烘焙的
+// textures/gallery-stone-1024.png：一张 1024² 贴图对应 4 m × 4 m 的连续铺装，
+// 里面是 4 × 4 块独立取石的 1 m 砖（共 16 块）。烘焙只包含石材反照率——云斑、
+// 冷暖、主次矿脉、方解石丝、砖块色差、磨圆砖棱和 4 mm 灰缝；现场灯池与门外
+// 自然光仍在这里实时叠加，所以不再需要原程序石那约 46 次噪声/像素的算术。
+// 光只改写原有 MeshBasic 材质的 outgoingLight（已经过真实灯具 uLamps 的照射），
+// 所以放映厅、馆外、天空、广场、人物和其它所有没有显式挂 gallery 的材质一位都不变。
 // 白墙、墙框不叠这里的手绘冷暖：它们继续吃原有灯照，避免同一面墙上下分色，
 // 也让展墙和楼梯井的南、东墙保持同一种材质反应。
 // 命名统一带 gy / uGallery，免得和阳光、灯具已有的 GLSL 重名。
-const GALLERY_TILE = 1.0;
-
-// 无贴图的梯度噪声。返回值约 [-1,1]，四个八度已经够做石纹的大块云斑与褶曲，
-// 不再叠更细的倍频；细颗粒的强度按屏幕像素覆盖的地面宽度衰减，远处不会闪。
-function galleryNoiseGLSL() {
-  return `
-vec2 gyHash(vec2 p, float seed) {
-  vec3 p3 = fract(vec3(p.xy, seed) * vec3(0.1031, 0.1030, 0.0973));
-  p3 += dot(p3, p3.yxz + 33.33);
-  return fract((p3.xxy + p3.yxx) * p3.zyx).xy;
-}
-float gyNoise(float px, float py, float seed) {
-  vec2 p = vec2(px, py);
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-  float a = dot(gyHash(i, seed) * 2.0 - 1.0, f);
-  float b = dot(gyHash(i + vec2(1.0, 0.0), seed) * 2.0 - 1.0, f - vec2(1.0, 0.0));
-  float c = dot(gyHash(i + vec2(0.0, 1.0), seed) * 2.0 - 1.0, f - vec2(0.0, 1.0));
-  float d = dot(gyHash(i + vec2(1.0, 1.0), seed) * 2.0 - 1.0, f - vec2(1.0, 1.0));
-  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y) * 1.41;
-}
-float gyFbm2(float px, float py, float seed) {
-  vec2 p = vec2(px, py);
-  float total = gyNoise(p.x, p.y, seed);
-  float norm = 1.0;
-  float amp = 0.5;
-  vec2 q = p * 2.02 + vec2(7.13, -3.71);
-  total += amp * gyNoise(q.x, q.y, seed + 131.0);
-  norm += amp;
-  return total / norm;
-}
-float gyFbm3(float px, float py, float seed) {
-  vec2 p = vec2(px, py);
-  float total = gyNoise(p.x, p.y, seed);
-  float norm = 1.0;
-  float amp = 0.5;
-  vec2 q = p * 2.02 + vec2(7.13, -3.71);
-  total += amp * gyNoise(q.x, q.y, seed + 131.0);
-  norm += amp;
-  amp = 0.25;
-  q = p * 4.0804 + vec2(14.26, -7.42);
-  total += amp * gyNoise(q.x, q.y, seed + 262.0);
-  norm += amp;
-  return total / norm;
-}
-float gyFbm4(float px, float py, float seed) {
-  vec2 p = vec2(px, py);
-  float total = gyNoise(p.x, p.y, seed);
-  float norm = 1.0;
-  float amp = 0.5;
-  vec2 q = p * 2.02 + vec2(7.13, -3.71);
-  total += amp * gyNoise(q.x, q.y, seed + 131.0);
-  norm += amp;
-  amp = 0.25;
-  q = p * 4.0804 + vec2(14.26, -7.42);
-  total += amp * gyNoise(q.x, q.y, seed + 262.0);
-  norm += amp;
-  amp = 0.125;
-  q = p * 8.242408 + vec2(21.39, -11.13);
-  total += amp * gyNoise(q.x, q.y, seed + 393.0);
-  norm += amp;
-  return total / norm;
-}
-`;
-}
-
-// 1 m × 1 m 一块的暖灰程序石。返回显示域 RGB（0..1），由调用处转回线性工作域。
-// 每块砖：独立的取石偏移 + 可选镜像、云斑、矿物色温、烟灰色石英脉、浅色方解石细丝；
-// 边缘有很轻的磨圆暗边、2 mm 半缝（4 mm 灰缝）。石纹到砖边即止，不跨缝，
-// 但照明是连续的：玻璃质砖缝与石面接受同一片现场灯光，所以远看还是一整片地面。
+// 改了烘焙脚本 tools/bake-gallery-stone.py 的公式后，要重新生成贴图才能生效。
 function galleryStoneGLSL() {
-  const T = glslNum(GALLERY_TILE);
-  // 现场灯具在朝上的地面已经由原 lampSamples 求和。这里把它的相对强弱当作
-  // 连续光池的驱动：背光处有较亮的漫射底光，灯下的增益则柔和收顶。
+  // 贴图是显示域数据，加载时设成 NoColorSpace；这里按原程序石的顺序叠灯再转线性。
   return `
+uniform sampler2D uStoneMap;
 vec3 gyStoneDisplay(vec2 wp, float rawLamp) {
-  const float T = ${T};
-  vec2 g = wp / T + vec2(0.5);
-  vec2 ti = floor(g);
-  vec2 l = (g - ti) * T;
-  vec2 hOff = gyHash(ti, 1201.0);
-  vec2 hMir = gyHash(ti, 1301.0);
-  vec2 hTone = gyHash(ti, 1409.0);
-  // 同一块板内是一个连续的坐标补丁；翻面、平移都只属于这一块。
-  float Xw = (l.x - 0.5 * T) * (hMir.x > 0.5 ? -1.0 : 1.0) + (hOff.x - 0.5) * 9.5;
-  float Zw = (l.y - 0.5 * T) * (hMir.y > 0.5 ? -1.0 : 1.0) + (hOff.y - 0.5) * 9.5;
-
-  // 屏幕像素在地面上的世界足迹。细纹和砖缝都靠它抗锯齿，跟相机朝向、远近无关。
-  float fwX = max(fwidth(wp.x), 1e-5);
-  float fwZ = max(fwidth(wp.y), 1e-5);
-  float footprint = max(fwX, fwZ);
-  float grainFade = 1.0 - smoothstep(0.025, 0.070, footprint);
-
-  // —— 石基质：暖灰底，低对比的云斑 ——
-  float cloud = gyFbm4(Xw * 0.78 + 13.1, Zw * 0.78 + 6.7, 301.0);
-  float cloud2 = gyFbm4(Xw * 2.45 + 4.2, Zw * 2.45 + 9.8, 517.0);
-  float cloud3 = gyFbm3(Xw * 6.6 + 3.3, Zw * 6.6 + 2.1, 541.0);
-  float grain = gyNoise(Xw * 64.0 + 1.3, Zw * 64.0 + 5.8, 811.0);
-  float grain2 = gyNoise(Xw * 117.0 + 8.3, Zw * 117.0 + 2.8, 829.0);
-  // 云斑只做很轻的明暗；展厅的材质语言是柔和低对比，不追照片级石头的重花。
-  float mottling = 1.0 + 0.118 * cloud + 0.052 * cloud2 + 0.028 * cloud3 * grainFade;
-  mottling += (0.042 * grain + 0.020 * grain2) * grainFade;
-  vec3 albedo = vec3(180.0, 175.0, 165.0) / 255.0 * mottling;
-  float tintField = gyFbm3(Xw * 1.15 + 2.9, Zw * 1.15 + 5.4, 967.0);
-  albedo.r *= 1.0 + 0.018 * tintField;
-  albedo.b *= 1.0 - 0.025 * tintField;
-
-  // —— 主脉：各向异性域扭曲把一族流纹折成烟灰色矿脉 ——
-  float warpX = gyFbm4(Xw * 0.52 + 8.3, Zw * 0.52 + 1.7, 41.0);
-  float warpZ = gyFbm4(Xw * 0.52 + 2.1, Zw * 0.52 + 9.4, 97.0);
-  float U = Xw + 0.28 * warpX + 0.10 * warpZ;
-  float V = Zw + 0.29 * warpZ - 0.06 * warpX;
-  float a = 0.84 * U + 0.54 * V;
-  float b = -0.54 * U + 0.84 * V;
-  float turb = gyFbm4(a * 0.98 + 7.0, b * 1.10 + 3.0, 173.0);
-  float turbFine = gyFbm3(a * 2.7 + 1.0, b * 1.9 + 4.0, 211.0);
-  float phase1 = 2.08 * a + 0.86 * turb + 0.25 * turbFine;
-  float s1 = abs(sin(3.14159265 * phase1));
-  float swell = gyFbm3(a * 0.46 + 5.1, b * 0.78 + 1.2, 223.0);
-  float width1 = 0.030 + 0.076 * smoothstep(-0.12, 0.32, swell);
-  float wax = gyFbm3(a * 0.62 + 3.6, b * 1.04 + 8.4, 271.0);
-  float amp1 = 0.34 + 0.66 * smoothstep(-0.24, 0.30, wax);
-  float q1 = s1 / width1;
-  float halo1 = exp(-q1 * q1 / 12.96);
-  float core1 = exp(-q1 * q1);
-  float nucleus1 = exp(-q1 * q1 / 0.1156);
-  float echoD = (s1 - 0.072) / (width1 * 0.29);
-  float echo1 = exp(-echoD * echoD);
-  float veinTex = 1.0 + (0.10 * grain + 0.05 * grain2) * grainFade;
-  // 墨色只到浅烟灰的程度：看得清流纹，但不压过墙面和画框。
-  float veinA = clamp(amp1 * (0.085 * halo1 + 0.175 * core1 + 0.100 * nucleus1 + 0.040 * echo1), 0.0, 0.42);
-  veinA = clamp(veinA * veinTex, 0.0, 0.50);
-  albedo = mix(albedo, vec3(112.0, 106.0, 96.0) / 255.0, veinA);
-
-  // —— 次脉：更细、更稀的一组冷灰丝，斜穿主流纹 ——
-  float c = -0.42 * U + 0.91 * V;
-  float d2 = 0.91 * U + 0.42 * V;
-  float turb2 = gyFbm4(c * 1.22 + 2.2, d2 * 1.22 + 6.1, 389.0);
-  float phase2 = 1.94 * c + 0.82 * turb2;
-  float s2 = abs(sin(3.14159265 * phase2));
-  float wax2 = gyFbm3(c * 0.72 + 1.4, d2 * 0.95 + 8.2, 449.0);
-  float amp2 = 0.24 + 0.76 * smoothstep(-0.12, 0.36, wax2);
-  float swell2 = gyFbm3(c * 0.55 + 6.8, d2 * 0.52 + 3.3, 457.0);
-  float width2 = 0.017 + 0.036 * smoothstep(-0.10, 0.32, swell2);
-  float q2 = s2 / width2;
-  float core2 = exp(-q2 * q2);
-  float halo2 = exp(-q2 * q2 / 10.24);
-  float veinB = clamp(amp2 * (0.042 * halo2 + 0.105 * core2), 0.0, 0.16);
-  albedo = mix(albedo, vec3(128.0, 128.0, 123.0) / 255.0, veinB);
-
-  // 少量浅色方解石细丝，让暗脉里还能透出一点亮，而不是全是黑线。
-  float wispD = (s1 - 0.105) / (width1 * 0.18);
-  float brightWisp = clamp(amp1 * exp(-wispD * wispD) * 0.090, 0.0, 0.070);
-  albedo = mix(albedo, vec3(218.0, 212.0, 198.0) / 255.0, brightWisp);
-
-  // —— 每一块的采石/烧成差异：只是一点点的明度、冷暖，不拼成花棋盘 ——
-  float tileGain = 0.975 + 0.050 * hTone.x;
-  float tileWarmth = hTone.y - 0.5;
-  albedo *= tileGain;
-  albedo.r *= 1.0 + 0.024 * tileWarmth;
-  albedo.b *= 1.0 - 0.032 * tileWarmth;
-
-  // 磨圆的砖棱：靠边最后 8 mm 很轻地收暗。
-  float edge = min(min(l.x, T - l.x), min(l.y, T - l.y));
-  albedo *= 1.0 - 0.035 * exp(-edge / 0.008);
-
-  // —— 2 mm 半缝、砖两侧合成 4 mm 凹缝，解析抗锯齿 ——
-  float distX = min(l.x, T - l.x);
-  float distZ = min(l.y, T - l.y);
-  float covX = clamp((0.002 + 0.5 * fwX - distX) / fwX, 0.0, 1.0);
-  float covZ = clamp((0.002 + 0.5 * fwZ - distZ) / fwZ, 0.0, 1.0);
-  float joint = covX + covZ - covX * covZ;
-  joint *= 1.0 - 0.32 * smoothstep(0.008, 0.024, footprint);
-  albedo = mix(albedo, vec3(132.0, 125.0, 115.0) / 255.0, joint);
+  // wp 以米为单位。平铺周期 4 m，UV = (wp + 0.5) / 4：1 m 砖边正好落在 0.25
+  // 的整数倍上，RepeatWrapping 在周期边界首尾相接。纹理走三线性 mipmap，远处
+  // 的石纹颗粒随 mip 平均下去，不会像逐像素噪声那样闪烁。
+  vec3 albedo = texture2D(uStoneMap, (wp + vec2(0.5)) / 4.0).rgb;
 
   // —— 照明：抬亮的漫射底光 + 现场灯位驱动的暖白光池 ——
   // 用的是朝上石面已经采到的现场灯光强度 rawLamp；底光先把无灯与弱灯处从灰黑里托起来，
@@ -1180,7 +1019,7 @@ vec3 gyStoneDisplay(vec2 wp, float rawLamp) {
 function galleryMainGLSL(mode) {
   if (mode === "floor") {
     // plateMat 也供电梯轿厢地面、各层观景台顶面、门口外半截门槛和楼板外沿使用。
-    // 内墙围出的真正厅内楼板（轿厢底部单独让开）才换程序石；轿厢仍吃室内灯，
+    // 内墙围出的真正厅内楼板（轿厢底部单独让开）才换烘焙石纹；轿厢仍吃室内灯，
     // 其余朝上的厅外楼板面（观景台、外门槛、外圈板沿）只吃当前时辰的自然光。
     const cabDeep = LIFT.carW - 0.08;
     return `
@@ -1193,7 +1032,7 @@ function galleryMainGLSL(mode) {
     bool gyIndoors = vSunW.x > ${glslNum(-INNER - 0.02)} && vSunW.x < ${glslNum(INNER + 0.32)}
       && vSunW.z > ${glslNum(NORTH - 0.02)} && vSunW.z < ${glslNum(SOUTH + 0.32)}
       && !(vSunW.z >= ${glslNum(SOUTH)} && abs(vSunW.x) < ${glslNum(DOOR)});
-    // 程序石只铺普通展层（放映厅在 uGalleryTop 之上，仍走原地面）；厅外朝上的板面不限层高，
+    // 烘焙石纹只铺普通展层（放映厅在 uGalleryTop 之上，仍走原地面）；厅外朝上的板面不限层高，
     // 最高一层观景台也在 uGalleryTop 之上，所以外面那一支不能套进这个层高范围。
     bool gyGalleryY = vSunW.y < uGalleryTop - 0.25;
     if (gyGalleryY && nrm.y > 0.90 && gyIndoors && !gyInCab) {
@@ -1228,7 +1067,7 @@ function galleryMainGLSL(mode) {
   throw new Error("未知的展厅光层：" + mode);
 }
 
-// 各层门厅石地面的自然光加份：只在 patchSunShader 给程序石地面挂门口光时生效，其它材质仍按各自底材吃光。
+// 各层门厅石地面的自然光加份：只在 patchSunShader 给烘焙石纹地面挂门口光时生效，其它材质仍按各自底材吃光。
 const DOOR_FLOOR_GAIN = 2.8;
 
 // 入口自然光向厅内自然淡出的距离曲线：从南门内面向北到肩部沿用原有的距门渐弱曲线，
@@ -1317,6 +1156,9 @@ function patchSunShader(shader, shared, role, extra) {
   if (gallery === "floor") {
     shader.uniforms.uOutdoorFill = (extra && extra.outdoorFill) || role.fill;
     shader.uniforms.uOutdoorGain = (extra && extra.outdoorGain) || role.gain;
+    // 普通地台的离线石纹反照率贴图。和地面共用同一张 1024² 图，灯池仍由下面的
+    // gyStoneDisplay 用 rawLamp 实时叠上去，所以这一只 uniform 只负责石材底色。
+    shader.uniforms.uStoneMap = shared.stoneMap;
   }
   if (sunIndexLoops) {
     shader.uniforms.uLampN = { value: LAMPS_PER_FLOOR };
@@ -1580,7 +1422,7 @@ function patchSunShader(shader, shared, role, extra) {
       vec3 doorTake = diffuseColor.rgb;
       float doorGain = 1.0;
       ${gallery === "floor" ? `
-      // 石砖地已被程序石色接管，不再用底材 diffuseColor 估光；直接让门口天光落在已经算好的
+      // 石砖地已由离线烘焙石纹接管，不再用底材 diffuseColor 估光；直接让门口天光落在已经算好的
       // 石面上，并按向上、贴地的本层地面加一份，门内越近越亮，仍是同一盏随天色的自然光。
       float doorFloorK = smoothstep(0.90, 0.99, nrm.y) * (1.0 - smoothstep(0.12, 0.35, doorY));
       doorTake = mix(doorTake, outgoingLight, doorFloorK);
@@ -1612,11 +1454,12 @@ function patchSunShader(shader, shared, role, extra) {
     );
     if (fragment.indexOf("bandHash") < 0) throw new Error("幕布反光的抖动没有挂上 colorspace_fragment");
   }
-  // 门外暖灯溢光函数只给吃溢光的地面材质（含普通石地台的室外分支）；石纹仍只给 floor 那一个 program。
+  // 门外暖灯溢光函数只给吃溢光的地面材质（含普通石地台的室外分支）；烘焙石纹只给 floor 那一个 program。
+  // 普通地台的石纹采样器从 uStoneMap 读烘焙反照率，不再把程序石噪声注入 GPU。
   const galleryCode = (useSpill || gallery === "floor" ? doorLampSpillGLSL() : "")
     + (gallery
       ? "uniform float uGalleryTop;\n" + (gallery === "floor"
-        ? "uniform float uOutdoorFill;\nuniform float uOutdoorGain;\n" + galleryNoiseGLSL() + galleryStoneGLSL()
+        ? "uniform float uOutdoorFill;\nuniform float uOutdoorGain;\n" + galleryStoneGLSL()
         : "")
       : "");
   shader.fragmentShader = `uniform vec3 uSunDir;
@@ -1731,7 +1574,7 @@ export function attachSun(material, shared, role, extra) {
   const stoneGrade = !!(extra && extra.stoneGrade);
   // Basic 与 Standard/Physical 的片元源码不同、注入锚点不同，缓存键必须分开。
   const physical = !!(extra && extra.physical);
-  material.customProgramCacheKey = () => "museum-sun-24" + sunVariant(role) + (washed ? "-wash" : "") + (gallery ? "-gal-" + gallery : "") + (avatar ? "-avatar" : "") + (physical ? "-phys" : "") + (stoneGrade ? "-trav-grade2" : "");
+  material.customProgramCacheKey = () => "museum-sun-25" + sunVariant(role) + (washed ? "-wash" : "") + (gallery ? "-gal-" + gallery : "") + (avatar ? "-avatar" : "") + (physical ? "-phys" : "") + (stoneGrade ? "-trav-grade2" : "");
 }
 
 // 画芯共用一张图集。frameUv 是格子偏移和缩放。

@@ -11,6 +11,11 @@
 /data/*
   Cache-Control: public, max-age=0, must-revalidate
 
+# 展厅石纹等静态贴图文件名固定、不带内容哈希：可缓存，但每次使用前向服务器确认，
+# 重新烘焙同名贴图后不会长期吃旧图。不要放进 /assets/* 的 immutable 规则。
+/textures/*
+  Cache-Control: public, max-age=0, must-revalidate
+
 # 配乐文件名固定、体积大，重复访问不必每次整首重下；一天内允许先用旧缓存再后台更新。
 /audio/*
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
