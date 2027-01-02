@@ -1869,6 +1869,10 @@ const FRAME_SHADE = {
   // 影面贴在真实墙面外 2mm，避开与墙面同面闪烁。第226轮起框背与墙齐平，
   // 影面不能再随框背退进墙里，否则整片软影会被墙吃掉（北墙还会被内衬盖住）。
   lift: 0.002,
+  // 第234轮起影深跟随所在墙面灯照缩放（相对原 0.36 不透明度）：只有填充光时退到 dim，
+  // 灯照顶满时到 bright。调影深只动这两个数，别改影面尺寸或基础贴图。
+  dim: 0.12,
+  bright: 1.30,
 };
 
 let frameBlob = null;
@@ -1915,14 +1919,101 @@ function frameShadowMap() {
   return frameBlob;
 }
 
-export function frameShadowMaterial() {
-  return new THREE.MeshBasicMaterial({
-    // 暖灰不是纯黑；透明度由贴图控制，紧贴下沿处最深也只有约三分之一，往下化淡，不抢画框本身。
-    color: 0x30251f,
-    map: frameShadowMap(),
+// 画框软影脚下的墙面受灯量：只读墙体同一张灯图集，按影面世界位置所在楼层取行，
+// 用 patchSunShader() 同一条灯量公式求和。脚灯（L.a <= 0.5）在墙面不贡献照亮，跳过。
+// 13 盏展开写，WebGL1 / WebGL2 都能编译；结果只用来缩放影深，不参与真实遮挡。
+function frameShadowLampGLSL() {
+  const parts = [];
+  for (let i = 0; i < LAMPS_PER_FLOOR; i++) {
+    parts.push(`{
+      vec4 L = texture2D(uLamps, vec2(${glslNum(i + 0.5)} * uLampInv.x, rowV));
+      if (L.a > 0.5) {
+        vec3 lampPos = vec3(L.r * ${glslNum(LAMP_PACK_XZ * 2)} - ${glslNum(LAMP_PACK_XZ)}, L.g * ${glslNum(LAMP_PACK_Y)}, L.b * ${glslNum(LAMP_PACK_XZ * 2)} - ${glslNum(LAMP_PACK_XZ)});
+        vec3 toL = lampPos - vWallPos;
+        float dist2 = dot(toL, toL);
+        float dist = sqrt(max(dist2, 1e-6));
+        vec3 ldir = toL / dist;
+        float wrap = clamp(dot(nrm, ldir) * ${glslNum(LAMP_WRAP)} + ${glslNum(LAMP_BIAS)}, 0.0, 1.0);
+        float aim = max(ldir.y, 0.0);
+        float down = smoothstep(${glslNum(LAMP_CONE_IN)}, ${glslNum(LAMP_CONE_OUT)}, aim);
+        float atten = 1.0 / (1.0 + dist2 * ${glslNum(LAMP_ATTEN)});
+        float ambi = smoothstep(${glslNum(LAMP_AMBI_FAR)}, ${glslNum(LAMP_AMBI_NEAR)}, dist) * ${glslNum(LAMP_AMBI)};
+        float add = wrap * down * atten * ${glslNum(LAMP_DIRECT)};
+        if (L.a < 0.9) {
+          float face = smoothstep(${glslNum(LAMP_WASH_IN)}, ${glslNum(LAMP_WASH_OUT)}, wrap);
+          if (L.a > 0.7) {
+            float wide = smoothstep(${glslNum(LAMP_CONE_IN)}, ${glslNum(LAMP_LED_CONE)}, aim);
+            add = wrap * wide * atten * ${glslNum(LAMP_LED_DIRECT)} + face * atten * ${glslNum(LAMP_LED_WASH)};
+          } else {
+            add = wrap * down * atten * ${glslNum(LAMP_SCONCE_DIRECT)} + face * atten * ${glslNum(LAMP_SCONCE_WASH)};
+          }
+        }
+        lamp += add + ambi;
+      }
+    }`);
+  }
+  return parts.join("\n");
+}
+
+export function frameShadowMaterial(shared) {
+  // 第234轮轻量版：同一张 256×128 遮罩、同一片 0.18m 影面、同一个基础透明度，不写深度。
+  // 只把片元不透明度乘上所在墙面的灯照权重：暗处退淡，灯下略实，和墙面冷暖明暗保持同源。
+  // 不新增几何、纹理、渲染通道或阴影贴图；每层画框共用这一份材质与灯图集 uniform。
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: frameShadowMap() },
+      uLamps: shared.lamps,
+      uLampInv: shared.lampInv,
+      uStory: shared.story,
+      // 暖灰不是纯黑；贴图给出位置/软边，uOpacity 是满强度处的基准，再由灯照在 dim..bright 间缩放。
+      uColor: { value: new THREE.Color(0x30251f) },
+      uOpacity: { value: 0.36 },
+    },
+    vertexShader: `
+      varying vec2 vShadeUv;
+      varying vec3 vWallPos;
+      varying vec3 vWallNrm;
+      void main() {
+        vShadeUv = uv;
+        #ifdef USE_INSTANCING
+          mat4 wm = modelMatrix * instanceMatrix;
+          vec3 wn = mat3(instanceMatrix) * normal;
+        #else
+          mat4 wm = modelMatrix;
+          vec3 wn = normal;
+        #endif
+        vec4 wp = wm * vec4(position, 1.0);
+        vWallPos = wp.xyz;
+        vWallNrm = normalize(mat3(modelMatrix) * wn);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: `
+      uniform sampler2D uMap;
+      uniform sampler2D uLamps;
+      uniform vec2 uLampInv;
+      uniform float uStory;
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec2 vShadeUv;
+      varying vec3 vWallPos;
+      varying vec3 vWallNrm;
+      void main() {
+        float a = texture2D(uMap, vShadeUv).a;
+        vec3 nrm = normalize(vWallNrm);
+        float rows = uLampInv.y > 0.0 ? 1.0 / uLampInv.y : 1.0;
+        float fy = clamp(floor((vWallPos.y + 0.05) / uStory), 0.0, rows - 1.0);
+        float rowV = (fy + 0.5) * uLampInv.y;
+        float lamp = 0.0;
+        ${frameShadowLampGLSL()}
+        // 与 patchSunShader() 同一条灯量→墙亮度曲线；只含填充光时 lit=0，灯照顶到上限时 lit=1。
+        float shade = min(${glslNum(LAMP_FILL)} + ${glslNum(LAMP_GAIN)} * lamp, ${glslNum(LAMP_CLAMP)});
+        float lit = clamp((shade - ${glslNum(LAMP_FILL)}) / ${glslNum(LAMP_CLAMP - LAMP_FILL)}, 0.0, 1.0);
+        float strength = mix(${glslNum(FRAME_SHADE.dim)}, ${glslNum(FRAME_SHADE.bright)}, lit);
+        gl_FragColor = vec4(uColor, a * uOpacity * strength);
+        #include <colorspace_fragment>
+      }`,
     transparent: true,
     depthWrite: false,
-    opacity: 0.36,
   });
 }
 

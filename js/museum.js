@@ -5732,7 +5732,8 @@ async function buildScene(data, arrange) {
         }
       }, 1, 1);
       framesReady = true;
-      const indoorShadow = frameShadowMaterial();
+      // 软影的浓淡跟随所在墙面的现场灯照，读取的是 sunShared 里同一张灯图集。
+      const indoorShadow = frameShadowMaterial(sunShared);
       // 框下软影也按层分组，随画框一起只显示当前层。
       for (const group of frameFloors.groups) {
         const shade = frameShadowMesh(group.frames, indoorShadow, 0, group.frames.length, null);
